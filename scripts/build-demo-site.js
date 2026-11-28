@@ -159,8 +159,26 @@ function refs(html) {
   return [...html.matchAll(/(?:href|src)="([^"]+)"/g)].map((m) => m[1].split("#")[0].split("?")[0]);
 }
 
+/**
+ * Every relative module specifier in a file: single or double quoted, static
+ * `… from '…'`, side-effect `import '…'` and dynamic `import('…')`.
+ *
+ * Each of those forms is a URL a browser will request. Matching only
+ * double-quoted `from "…"` — which this did — meant a single-quoted import
+ * reached the published preview unguarded, and the build reported success.
+ * `public/` uses double quotes today, so the hole was invisible until someone
+ * wrote `import { x } from '../src/…'` in the repo's other style.
+ */
 function imports(js) {
-  return [...js.matchAll(/(?:from|import)\s*\(?\s*"(\.[^"]+)"/g)].map((m) => m[1]);
+  const code = js.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`])\/\/[^\n]*/g, "$1");
+  const found = new Set();
+  const patterns = [
+    /\bfrom\s*(["'])(\.[^"']*)\1/g,                     // import x from '…'
+    /\bimport\s*\(?\s*(["'])(\.[^"']*)\1/g,             // import '…' and import('…')
+    /\bexport\s*\*\s*from\s*(["'])(\.[^"']*)\1/g,       // re-exports
+  ];
+  for (const pattern of patterns) for (const match of code.matchAll(pattern)) found.add(match[2]);
+  return [...found];
 }
 
 function build(outDir) {
@@ -314,7 +332,7 @@ function check() {
   return { missing, drift };
 }
 
-export { ASSETS, PAGES, NAV, build, check, rewrite };
+export { ASSETS, PAGES, NAV, build, check, rewrite, imports };
 
 const invokedDirectly =
   process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);

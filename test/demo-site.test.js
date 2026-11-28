@@ -22,7 +22,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { ASSETS, PAGES, build, rewrite } from "../scripts/build-demo-site.js";
+import { ASSETS, PAGES, build, rewrite, imports } from "../scripts/build-demo-site.js";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const demo = join(root, "site", "demo");
@@ -110,4 +110,47 @@ test("rewrite moves a root-relative link under the preview instead of leaving a 
   );
   assert.match(html, /href="visualizer\.css"/);
   assert.doesNotMatch(html, /href="\/visualizer\.css"/);
+});
+
+test("the preview guard sees every import form, not just double-quoted ones", () => {
+  // A contributor's patch added a single-quoted import to public/cosmic.js, ran
+  // `npm run demo:site` as CI told them to, and the build reported success: the
+  // guard's regex only matched `from "…"`. The import then shipped in the
+  // published preview, where the browser 404s on ../src/… and the demo goes
+  // blank. Each form below is a URL a browser will request, so each must be
+  // seen; SIBLING_MODULE then rejects it in build().
+  const SIBLING = /^\.\/[A-Za-z0-9_-][A-Za-z0-9._-]*\.js$/;
+  for (const [source, ...expected] of [
+    [`import { x } from '../src/voice/event-bus.js';`, "../src/voice/event-bus.js"],
+    [`import { x } from "../src/voice/event-bus.js";`, "../src/voice/event-bus.js"],
+    [`import '../src/voice/event-bus.js';`, "../src/voice/event-bus.js"],
+    [`import "../src/voice/event-bus.js";`, "../src/voice/event-bus.js"],
+    [`const m = await import('../src/voice/event-bus.js');`, "../src/voice/event-bus.js"],
+    [`const m = await import("./audio-input.js");`, "./audio-input.js"],
+    [`export * from '../src/voice/event-bus.js';`, "../src/voice/event-bus.js"],
+    [`import { a } from "./visualizer.js";\nimport { b } from './demo-signal.js';`, "./visualizer.js", "./demo-signal.js"],
+  ]) {
+    const seen = imports(source);
+    for (const spec of expected) {
+      assert.ok(seen.includes(spec), `the guard missed ${spec} in: ${source}`);
+      // And the sibling rule is what turns "seen" into a build failure.
+      if (spec.startsWith("./")) assert.match(spec, SIBLING);
+      else assert.doesNotMatch(spec, SIBLING, `${spec} must not pass as a sibling module`);
+    }
+  }
+});
+
+test("a specifier mentioned in a comment is not treated as an import", () => {
+  // The comment style in this repository explains paths. A guard that fails the
+  // build over its own documentation is a guard someone deletes.
+  assert.deepEqual(imports("/* import { x } from '../src/not-a-module.js'; */"), []);
+  assert.deepEqual(imports("// import y from '../src/also-not.js';"), []);
+  // A URL in a comment keeps its `//`: stripping comments must not eat the
+  // scheme and leave a specifier-shaped fragment behind.
+  assert.deepEqual(imports("// see https://example.invalid/spec.html"), []);
+  // The guard reads source, it does not parse it: a string literal that spells
+  // out an import statement is still matched. That is a documented limit, not a
+  // property to assert — the case worth protecting against is a comment, which
+  // this repository writes constantly.
+  assert.deepEqual(imports('const note = "plain prose about modules";'), []);
 });
