@@ -1,5 +1,5 @@
 import { desktop } from "./desktop.js";
-import { AUDIO_MAX_BYTES, AUDIO_TYPES, transcribeAudio } from "./voice.js";
+import { AUDIO_MAX_BYTES, AUDIO_TYPES, TranscribeCancelled, transcribeAudio } from "./voice.js";
 import { resolveStream, describeFallback, transcribeStream, VoiceStreamError, STREAM_LIMITS } from "./voice/stream.js";
 /**
  * server.js — Quasnooze's local HTTP surface: web panel, REST API, SSE stream.
@@ -384,10 +384,19 @@ async function handleApi(req, res, url) {
     // transcript. It is bounded and flattened in src/voice.js, and it never
     // reaches a log — only the form field that carries it.
     const prompt = String(req.headers["x-quasnooze-prompt"] || "");
+    // A client that hangs up — the tab closed, the turn was cancelled, a new
+    // clip replaced this one — releases the upstream upload instead of holding
+    // the transcription server to a 5 s deadline nobody is waiting for. Same
+    // shape as the voice-stream route above; the adapter turns the abort into a
+    // TranscribeCancelled so this handler can answer 499 instead of blaming
+    // WHISPER_URL for a request the client abandoned.
+    const abort = new AbortController();
+    res.on("close", () => { if (!res.writableEnded) abort.abort(); });
     try {
-      const text = await transcribeAudio(raw, mime, config.whisperUrl, { prompt });
+      const text = await transcribeAudio(raw, mime, config.whisperUrl, { prompt, signal: abort.signal });
       return json(res, 200, { text });
     } catch (err) {
+      if (err instanceof TranscribeCancelled) return json(res, 499, { error: err.message, cancelled: true });
       const timedOut = err.name === "TimeoutError" || err.name === "AbortError";
       return json(res, 502, { error: timedOut
         ? "Whisper timed out after 5 seconds; check WHISPER_URL or try a shorter recording."

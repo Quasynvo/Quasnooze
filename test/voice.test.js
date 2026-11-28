@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { checkVoice, cleanPrompt, transcribeAudio } from "../src/voice.js";
+import { checkVoice, cleanPrompt, TranscribeCancelled, transcribeAudio } from "../src/voice.js";
 
 async function serve(fn, testFn) {
   const server = http.createServer(fn);
@@ -117,4 +117,67 @@ test("voice adapter: prompts are bounded and stripped of control characters", as
   const long = cleanPrompt(`${"head ".repeat(200)}the last words`);
   assert.ok(long.length <= 400);
   assert.match(long, /the last words$/, "the tail is the part that carries continuity");
+});
+
+test("voice adapter: a cancelled transcription is cancelled, not a failure", async () => {
+  // A Whisper endpoint that answers correctly but slowly — the case a barge-in
+  // or a closed tab interrupts mid-request.
+  let upstreamClosed = false;
+  await serve((req, res) => {
+    req.resume();
+    res.writeHead(200, { "content-type": "application/json" });
+    res.write('{"text":"half a sen');
+    res.on("close", () => { upstreamClosed = true; });
+    setTimeout(() => { if (!res.writableEnded) res.end('tence"}'); }, 2_000);
+  }, async (url) => {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), 120);
+    await assert.rejects(
+      transcribeAudio(Buffer.from("a"), "audio/wav", url, { signal: controller.signal }),
+      (err) => {
+        // The distinction is the whole point: an interrupted request must not be
+        // reported as "the whisper server returned garbage".
+        assert.equal(err.name, "TranscribeCancelled");
+        assert.ok(err instanceof TranscribeCancelled);
+        assert.doesNotMatch(err.message, /invalid JSON|no text field/);
+        return true;
+      },
+    );
+    // And the release reaches the wire rather than being dropped client-side.
+    await new Promise((r) => setTimeout(r, 150));
+    assert.ok(upstreamClosed, "the upstream request was never released");
+  });
+});
+
+test("voice adapter: already-aborted caller never opens a request", async () => {
+  let calls = 0;
+  const controller = new AbortController();
+  controller.abort();
+  await serve((req, res) => { calls++; req.resume(); res.end(JSON.stringify({ text: "late" })); }, async (url) => {
+    await assert.rejects(
+      transcribeAudio(Buffer.from("a"), "audio/wav", url, { signal: controller.signal }),
+      (err) => err instanceof TranscribeCancelled,
+    );
+  });
+  assert.equal(calls, 0, "an aborted caller still reached the transcription server");
+});
+
+test("voice adapter: the 5 s deadline still reads as a timeout, with or without a caller signal", async () => {
+  // The deadline and the caller's cancellation share one signal; that must not
+  // turn a real timeout into a cancellation.
+  const original = globalThis.fetch;
+  const server = http.createServer(() => {});
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    globalThis.fetch = async () => { throw Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError" }); };
+    const controller = new AbortController(); // present but never aborted
+    await assert.rejects(
+      transcribeAudio(Buffer.from("a"), "audio/wav", `http://127.0.0.1:${server.address().port}/t`, { signal: controller.signal }),
+      (err) => { assert.equal(err.name, "TimeoutError"); return true; },
+    );
+  } finally {
+    globalThis.fetch = original;
+    server.closeAllConnections();
+    await new Promise((r) => server.close(r));
+  }
 });

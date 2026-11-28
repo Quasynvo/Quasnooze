@@ -360,3 +360,61 @@ test("voice: chunked dictation passes the previous transcript as bounded prompt 
     await new Promise((r) => upstream.close(r));
   }
 });
+
+test("voice: a client that hangs up releases the upstream transcription", async () => {
+  // The buffered dictation path used to keep its 5 s upstream deadline running
+  // after the tab was gone: the upload finished, the transcript was thrown away,
+  // and a transcription server on this machine paid for it. Closing the client
+  // must end the upstream request.
+  let upstreamStarted = false, upstreamClosed = false;
+  const upstream = http.createServer((req, res) => {
+    upstreamStarted = true;
+    req.resume();
+    res.writeHead(200, { "content-type": "application/json" });
+    res.write('{"text":"half a sen');
+    res.on("close", () => { upstreamClosed = true; });
+    // Long enough that only a release can explain the test finishing.
+    setTimeout(() => { if (!res.writableEnded) res.end('tence"}'); }, 10_000);
+  });
+  await new Promise((r) => upstream.listen(0, "127.0.0.1", r));
+  const port = PORT + 300;
+  const proc = spawn(process.execPath, [join(root, "src/index.js")], {
+    cwd: root,
+    env: { ...process.env, LLM_PROVIDER: "mock", PINCH_KEY: "", PINCH_HOST: "127.0.0.1", PINCH_PORT: String(port), TELEGRAM_TOKEN: "", PINCH_DATA: mkdtempSync(join(tmpdir(), "pinch-voice-hangup-")), WHISPER_URL: `http://127.0.0.1:${upstream.address().port}/transcribe` },
+    stdio: "ignore",
+  });
+  try {
+    let ready = false;
+    for (let i = 0; i < 100; i++) {
+      try { if ((await fetch(`http://127.0.0.1:${port}/api/health`)).ok) { ready = true; break; } } catch {}
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.ok(ready);
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), 250);
+    await assert.rejects(
+      fetch(`http://127.0.0.1:${port}/api/transcribe`, {
+        method: "POST",
+        headers: { "content-type": "audio/wav" },
+        body: "audio",
+        signal: controller.signal,
+      }),
+      (err) => err.name === "AbortError",
+    );
+    // The window matters: the existing 5 s WHISPER_TIMEOUT_MS would close the
+    // upstream on its own, so a generous wait cannot tell the two apart. The
+    // release has to happen because the client left, not because a deadline ran.
+    const hungUpAt = Date.now();
+    for (let i = 0; i < 20 && !upstreamClosed; i++) await new Promise((r) => setTimeout(r, 100));
+    const releasedAfter = Date.now() - hungUpAt;
+    assert.ok(upstreamStarted, "the request never reached the transcription server");
+    assert.ok(upstreamClosed, "the upstream upload outlived the client that asked for it");
+    assert.ok(releasedAfter < 3_000, `upstream was held for ${releasedAfter} ms after the client hung up`);
+    // The gateway is still healthy after abandoning a request.
+    assert.equal((await fetch(`http://127.0.0.1:${port}/api/health`)).status, 200);
+  } finally {
+    proc.kill("SIGKILL");
+    upstream.closeAllConnections();
+    await new Promise((r) => upstream.close(r));
+  }
+});

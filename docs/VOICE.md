@@ -276,6 +276,29 @@ same status sequence, the same final callback, no partials. That is the
 "no behavioural difference" test — the caller cannot tell which path ran except by
 counting requests.
 
+### Hanging up releases the upload
+
+`/api/transcribe` used to keep its full 5 s `WHISPER_TIMEOUT_MS` deadline after the
+tab was already gone: the clip was uploaded, the transcript was produced, and both
+were thrown away. A transcription server on this machine paid for an answer nobody
+was waiting for.
+
+The route now aborts the upstream request when the client disconnects, and the
+adapter reports that as `TranscribeCancelled` rather than an upstream failure: the
+route answers **499** with `cancelled: true`, not a 502 blaming `WHISPER_URL` for a
+request you abandoned. A caller may also pass its own `signal` to
+`transcribeAudio()`; the deadline and that signal are merged, and a *deadline* is
+still reported as a timeout, so the two causes never collapse into one error. The
+distinction is tested in `test/voice.test.js` and, end to end over TCP, in
+`test/http-surface.test.js` with so narrow a temporal window that a 5 s deadline
+cannot produce the observed result.
+
+This is still **not barge-in**: nothing here listens while the assistant talks.
+It is the half of interruption that can be honest today — the request you asked
+for stops when you stop waiting for it — and the listening half stays unimplemented,
+per [CONVERSATION.md](CONVERSATION.md#spoken-back-and-forth) and the claim list
+below.
+
 ## Local streaming speech, and what "local" is allowed to mean
 
 The buffered path above uploads a clip and waits. `harness-13` adds a streaming
