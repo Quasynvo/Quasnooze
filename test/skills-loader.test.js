@@ -730,3 +730,17 @@ test("a routing fixture fails loudly when a second skill cannot take the slot", 
   assert.equal(result.failed, 1);
   assert.match(registryRows.find((r) => !r.ok).detail, /not selected/);
 });
+
+test("a backup can never carry an approval: the instruction registry is not in the payload", async () => {
+  // The compiled-skill registry lives under data/, so it is backed up. The
+  // instruction registry deliberately does not: restoring an archive must not be
+  // able to enable a note, because "approved by me" is the only thing standing
+  // between a file and the prompt. Same reason there is no import subcommand.
+  const { readFileSync } = await import("node:fs");
+  const source = readFileSync(join(ROOT, "src", "backup.js"), "utf8");
+  for (const banned of ["instruction-manifest", "skills/loader", "skills/select", "instruction-skills"]) {
+    assert.equal(source.includes(banned), false, `src/backup.js references ${banned}`);
+  }
+  const payloadKeys = source.slice(source.indexOf("const payload = {"), source.indexOf("if (includeTelemetry)"));
+  assert.equal(/instruction|skillsDir|enabled/i.test(payloadKeys), false, "the backup payload mentions instruction skills");
+});

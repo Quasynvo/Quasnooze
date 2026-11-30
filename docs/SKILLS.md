@@ -305,7 +305,7 @@ reading the code.
 
 ## What is measured
 
-`node --test test/skills-loader.test.js test/skills-agent.test.js` — 32 tests:
+`node --test test/skills-loader.test.js test/skills-agent.test.js` — 45 tests:
 
 - **off is off**: no directory, a relative path, `..`, the workspace itself, a
   symlinked path — each refused with a reason a human can act on;
@@ -317,6 +317,13 @@ reading the code.
   "changed" and loads nothing; re-enabling binds the new digest; `disable` is
   immediate; a corrupt or hostile `skills-enabled.json` enables nothing
   (fail-closed) and cannot pollute a prototype;
+- **routing fixtures**: 16 assertions runnable by the owner
+  (`quasnooze skills fixtures`) — nine sentences that must name a task, seven
+  traps that must name nothing; writing them found two real matcher bugs (a
+  negation leaking across a comma, and "skip" not counting as a negation);
+- **one descriptor**: `O_NOFOLLOW` + `fstat` + read on the same fd, so the
+  digest approved is the text loaded; a FIFO named like a skill is refused
+  without blocking; a group-writable file is refused on POSIX and only there;
 - **matching**: 10 positive cases and 8 negatives ("send me the code", "don't
   review this", a pasted log, a slash command), determinism, exclusions beating
   a task match, the per-turn cap, an explicit task override vetted against the
@@ -334,9 +341,12 @@ reading the code.
   `src/skills/`, and the one door (`src/agent/instruction-skills.js`) cannot
   approve, enable or replay anything.
 
-`npm run audit` adds three adversarial probes: a skill file cannot grant a tool
-or change policy, no skills module can execute or fetch, and a registry inside
-the workspace is refused before any read.
+`npm run audit` adds four adversarial probes: a skill file cannot grant a tool
+or change policy, no skills module can execute or fetch, a registry inside the
+workspace is refused before any read, and the routing fixtures hold.
+
+`src/backup.js` never learns about this registry, asserted by a test: an archive
+that could enable a note would be a way to grant authority by restoring a file.
 
 ## Not measured, not claimed
 
