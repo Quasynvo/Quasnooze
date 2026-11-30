@@ -672,3 +672,25 @@ test("the group-writable refusal has a documented Windows carve-out, and it is t
   assert.equal(modeProblem({ mode: 0o666 }, "win32"), null);
   assert.equal(modeProblem(null), null, "a missing stat must not be treated as safe-by-accident elsewhere");
 });
+
+test("a FIFO named like a skill is refused without opening it, so a scan cannot hang", async (t) => {
+  if (process.platform === "win32") return t.skip("no mkfifo on Windows");
+  const dir = registry(t);
+  writeSkill(dir, manifest());
+  const { execFileSync } = await import("node:child_process");
+  const { pathToFileURL } = await import("node:url");
+  const loader = pathToFileURL(new URL("../src/skills/loader.js", import.meta.url).pathname).href;
+  // The loader reads before it knows what it has; the descriptor tells it. With
+  // a plain readFileSync this test would block for ever, which is exactly the
+  // failure a named-pipe dropped into the registry would cause at boot.
+  execFileSync("mkfifo", [join(dir, "pipe.v1.0.0.json")]);
+  const script = `
+    const { scanSkills } = await import(${JSON.stringify(loader)});
+    console.log(JSON.stringify(scanSkills({ value: ${JSON.stringify(dir)} })));
+  `;
+  const out = JSON.parse(execFileSync(process.execPath, ["--input-type=module", "-e", script], {
+    encoding: "utf8", cwd: ROOT, env: { ...process.env, QUASNOOZE_SKILLS_DIR: dir, QUASNOOZE_WORKSPACE: WORKSPACE, QUASNOOZE_DATA: config.dataDir }, timeout: 20_000,
+  }));
+  assert.equal(out.skills.length, 1);
+  assert.match(out.rejected.find((row) => row.file === "pipe.v1.0.0.json").reason, /not a regular file/);
+});

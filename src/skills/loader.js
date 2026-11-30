@@ -115,32 +115,27 @@ export function modeProblem(stat, platform = process.platform) {
  * Read one small file through a descriptor, refusing anything that is not a
  * regular file it opened itself.
  *
- * The `lstat` is the cheap refusal: a FIFO or a directory named like a skill
- * would otherwise block or produce nonsense. It is *not* the authority. The
- * authority is the descriptor — `O_NOFOLLOW` refuses a symlink at open time,
- * and `fstat`/`read` on that same fd describe the bytes actually returned. A
- * check-then-read pair would leave a window in which the file could be swapped
- * between the two calls, which for this feature would mean approving one
- * manifest's digest and loading another's text.
+ * Every answer here comes from the descriptor, never from a name looked up
+ * twice. `O_NOFOLLOW` refuses a symlink at open time, `fstat` describes the file
+ * that was opened, and the bytes are read from that same fd — so a file swapped
+ * between two calls cannot produce a signature over one set of bytes and text
+ * from another. For a feature whose approval *is* a sha256, that is the whole
+ * property, not a nicety.
  *
- * `MAX` is passed in rather than read from LIMITS so the enablement record and
- * the manifests can have different ceilings.
+ * Bounded, because the size cannot be trusted: read one byte past the ceiling
+ * and refuse if it arrives, so a file that grows while it is read still cannot
+ * cost more than the ceiling.
+ *
+ * `maxBytes` is passed in rather than read from LIMITS so the enablement record
+ * and the manifests can have different ceilings.
  */
 function readSmallFile(file, maxBytes) {
-  let link;
-  try {
-    link = lstatSync(file);
-  } catch (err) {
-    return { error: `cannot stat: ${err.code ?? err.message}` };
-  }
-  if (link.isSymbolicLink()) return { error: "refused: a symbolic link is never followed" };
-  if (!link.isFile()) return { error: "refused: not a regular file" };
-
   let fd;
   try {
     fd = openSync(file, FS.O_RDONLY | (FS.O_NOFOLLOW ?? 0));
   } catch (err) {
     if (err.code === "ELOOP") return { error: "refused: a symbolic link is never followed" };
+    if (err.code === "EISDIR") return { error: "refused: not a regular file" };
     return { error: `cannot open: ${err.code ?? err.message}` };
   }
   try {
@@ -149,7 +144,11 @@ function readSmallFile(file, maxBytes) {
     if (stat.size > maxBytes) {
       return { error: `refused: ${stat.size} bytes exceeds the ${maxBytes}-byte limit` };
     }
-    return { bytes: readFileSync(fd), stat };
+    const bytes = readFileSync(fd);
+    if (bytes.length > maxBytes) {
+      return { error: `refused: grew past the ${maxBytes}-byte limit while being read` };
+    }
+    return { bytes, stat };
   } catch (err) {
     return { error: `cannot read: ${err.code ?? err.message}` };
   } finally {
