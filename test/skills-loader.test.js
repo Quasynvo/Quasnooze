@@ -69,6 +69,7 @@ const {
   modeProblem,
 } = await import("../src/skills/loader.js");
 const { selectSkills, renderSelection, renderSkillBlock, compactSelection, renderSkillIndex, fitWithSkills } = await import("../src/skills/select.js");
+const { runFixtures, TASK_FIXTURES } = await import("../src/skills/fixtures.js");
 
 /** A scratch registry per test, so one test's refusal cannot hide another's. */
 function registry(t) {
@@ -381,7 +382,10 @@ test("a coding task is recognised; a mere mention of code is not", () => {
     "read this file for me",
     "what time is it",
     "hi there",
-    "don't review this, just push it",
+    // A negation governs its own clause, so "don't review this, just push it"
+    // now selects ship-pr — the user asked for the push. This case is the
+    // single-clause version, where the "don't" covers both verbs.
+    "don't review or push this",
     "no tests needed, just tell me if it runs",
     "/review something",
     "x".repeat(2500),
@@ -693,4 +697,36 @@ test("a FIFO named like a skill is refused without opening it, so a scan cannot 
   }));
   assert.equal(out.skills.length, 1);
   assert.match(out.rejected.find((row) => row.file === "pipe.v1.0.0.json").reason, /not a regular file/);
+});
+
+test("the bundled routing fixtures pass, and the registry half really uses the registry", () => {
+  const bare = runFixtures();
+  assert.equal(bare.failed, 0, bare.rows.filter((r) => !r.ok).map((r) => `${r.label}: ${r.detail}`).join("; "));
+  assert.equal(bare.total, 16);
+
+  // The registry half is not a repeat of the task half: with a skill enabled,
+  // a sentence naming its task selects it, and a greeting still selects nothing.
+  const review = { manifest: validateInstructionManifest(manifest()), digest: "a".repeat(64), state: "enabled", file: "review-style.v1.0.0.json" };
+  const withRegistry = runFixtures({ skills: [review] });
+  assert.equal(withRegistry.failed, 0, withRegistry.rows.filter((r) => !r.ok).map((r) => `${r.label}: ${r.detail}`).join("; "));
+  const labels = withRegistry.rows.map((r) => r.label);
+  assert.ok(labels.some((l) => l.includes("review-style")));
+  assert.ok(labels.includes("a greeting selects nothing"));
+});
+
+test("a routing fixture fails loudly when a second skill cannot take the slot", () => {
+  // Three skills for one task, and the turn cap is two: the third can never be
+  // selected for that sentence, so its fixture must fail rather than pass by
+  // accident. This is the regression the command exists to catch — an owner who
+  // believes three notes load when the budget allows two.
+  const sameTask = (id, digest) => ({
+    manifest: validateInstructionManifest(manifest({ id, name: id, when: { task: "review", triggers: [], excludes: [] } })),
+    digest, state: "enabled", file: `${id}.v1.0.0.json`,
+  });
+  const result = runFixtures({ skills: [sameTask("a-review", "a".repeat(64)), sameTask("b-review", "b".repeat(64)), sameTask("c-review", "c".repeat(64))] });
+  const registryRows = result.rows.filter((r) => r.kind === "registry" && r.label.includes("\u2192"));
+  assert.equal(registryRows.length, 3);
+  assert.equal(registryRows.filter((r) => r.ok).length, 2);
+  assert.equal(result.failed, 1);
+  assert.match(registryRows.find((r) => !r.ok).detail, /not selected/);
 });

@@ -127,7 +127,10 @@ const compiled = new Map(
 );
 
 /** Negations that flip a signal into "not asked for". Bounded look-behind window. */
-const NEGATION_RE = /\b(?:don'?t|do not|never|stop|without|no need to|not)\b/i;
+const NEGATION_RE = /\b(?:don'?t|dont|do not|never|stop|skip|forget|without|no need to|no need|not)\b/i;
+
+/** Where a negation stops governing: a clause boundary. */
+const CLAUSE_BREAK = /[,;:.!?\u2014\u2013\n]/;
 
 /** "code" + a verb is not a task. This is the trap the matcher exists to avoid. */
 const CODE_NOUN_RE = /\b(?:the|this|some) (?:code|script|file|snippet)\b/i;
@@ -135,10 +138,24 @@ const CODE_NOUN_RE = /\b(?:the|this|some) (?:code|script|file|snippet)\b/i;
 const wordCount = (text) => String(text ?? "").trim().split(/\s+/).filter(Boolean).length;
 
 function negated(text, index) {
-  // Look at the eight words before the match. A negation further away than that
-  // ("never mind — now review this") is answering a different clause.
-  const before = text.slice(Math.max(0, index - 60), index);
-  return NEGATION_RE.test(before);
+  // Look behind the match, but only inside its own clause. A negation governs
+  // what it is attached to: "don't review this, explain it instead" negates the
+  // review and requests the explanation, while "never mind the review, explain
+  // this function" must not have its second half cancelled by a "never" that
+  // belongs to the first. Punctuation — comma, semicolon, dash, newline — is the
+  // cheapest honest boundary; "but"/"then" were tried and rejected because they
+  // appear inside the clauses they would split ("no need to review, but do
+  // explain it" contains "but" in the part that matters).
+  const before = text.slice(Math.max(0, index - 80), index);
+  let cut = -1;
+  for (let i = before.length - 1; i >= 0; i--) {
+    if (CLAUSE_BREAK.test(before[i])) {
+      cut = i;
+      break;
+    }
+  }
+  const clause = cut >= 0 ? before.slice(cut + 1) : before;
+  return NEGATION_RE.test(clause);
 }
 
 /**

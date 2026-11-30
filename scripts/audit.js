@@ -444,6 +444,16 @@ await check("skills-outside-workspace", "a registry inside the workspace is refu
   return "workspace-local and relative registries refused before any read";
 });
 
+await check("skills-routing-fixtures", "routing fixtures hold: nine tasks recognised, six traps refused", async () => {
+  const { runFixtures } = await import(join(root, "src", "skills", "fixtures.js"));
+  const result = runFixtures();
+  if (result.failed) {
+    throw new Error(result.rows.filter((r) => !r.ok).map((r) => `${r.label}: ${r.detail}`).join("; "));
+  }
+  if (result.total !== 16) throw new Error(`expected 16 fixtures, ran ${result.total}`);
+  return "16/16 — a greeting, a paste, a slash command and three negations all select nothing";
+});
+
 // ── 3. the panel ────────────────────────────────────────────────────────────
 await check("panel-xss", "panel renderer cannot be escaped", async () => {
   const html = readFileSync(join(root, "public", "index.html"), "utf8");

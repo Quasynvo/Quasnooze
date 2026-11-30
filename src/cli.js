@@ -63,6 +63,7 @@ quasnooze skills enable <id>         approve this CONTENT (bound to its sha256)
 quasnooze skills disable <id>        revoke; the file stays on disk
 quasnooze skills scan                every refusal, with the file and the reason
 quasnooze skills test "<message>"    what a turn with this message would load (no model, no tools)
+quasnooze skills fixtures            run the bundled routing fixtures (no model, no tools)
 quasnooze skills tasks               the task vocabulary a manifest may name
 quasnooze skills example [id]        print a starter manifest (writes nothing)
 
@@ -191,6 +192,27 @@ async function runInstructionSkillsCli(sub, name, args) {
     }
     return;
   }
+  if (sub === "fixtures") {
+    // The routing decision this feature makes is the one thing an owner cannot
+    // see by reading a manifest: does *this* sentence select *that* skill? Nine
+    // positive cases (one per task) and negative cases that must select
+    // nothing, all through the same matcher a real turn uses. No model, no
+    // tools, no network — a fixture that needed a model would not be a test.
+    const { FIXTURES, runFixtures } = await import("./skills/fixtures.js");
+    const result = runFixtures({ skills: report.dir ? report.skills : [] });
+    if (argv.includes("--json")) {
+      console.log(JSON.stringify(result, null, 2));
+    } else {
+      for (const row of result.rows) {
+        const mark = row.ok ? C.teal("ok  ") : C.red("FAIL");
+        console.log(`  ${mark} ${row.label}${row.detail ? C.dim(` — ${row.detail}`) : ""}`);
+      }
+      console.log(`\n${result.failed ? C.red(`${result.failed} of ${result.total} failed`) : `${result.total} fixture(s) pass`}`);
+      if (!report.dir) console.log(C.dim(`  registry ${report.reason} — routing was checked against the matcher only`));
+    }
+    if (result.failed) process.exitCode = 1;
+    return;
+  }
   if (sub === "tasks") {
     console.log(describeTasks());
     return;
@@ -233,7 +255,7 @@ async function runSkillsCli(args) {
   // writes the file (or `example >`), reads it, then enables it by digest. An
   // install/import subcommand does not exist — there is no marketplace to
   // fetch from and no path in this build that could reach one.
-  const INSTRUCTION_SUBCOMMANDS = new Set(["ls", "list", "show", "enable", "disable", "scan", "test", "tasks", "example"]);
+  const INSTRUCTION_SUBCOMMANDS = new Set(["ls", "list", "show", "enable", "disable", "scan", "test", "fixtures", "tasks", "example"]);
   // `show` exists in both worlds: an instruction id is lowercase-and-dashes and
   // so is a compiled skill name, so `show` means the compiled skill when a file
   // of that name exists and the instruction skill otherwise. The registry the

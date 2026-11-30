@@ -142,6 +142,12 @@ QUASNOOZE_SKILLS_MODE=auto                        # auto | explicit | off
   A "trusted" directory reached through a link is a directory somebody else
   chose.
 - `off` → the loader is never called, whatever is on disk.
+- `quasnooze skills fixtures` runs the routing decision as assertions — nine
+  sentences that must name a task, six that must name nothing (a greeting, a
+  request for code, two negations, a pasted log, a slash command) — plus, when a
+  registry is configured, one row per enabled skill proving *that file* is the
+  one selected. No model, no tools, no network.
+
 - Anything that is not exactly `auto` or `explicit` — including an empty
   string, and including a typo — is `off`. A misspelled setting must not switch
   a feature on, and the safe default is already off.

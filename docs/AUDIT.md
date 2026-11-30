@@ -892,3 +892,61 @@ execute an action, and its result goes through the unchanged risk classifier,
 command screen and approval gate. Unknown tools and unsuccessful repairs fail
 closed with `BAD_TOOL_ARGS`. The telemetry allowlist in `src/guard.js` now
 permits the numeric `argumentRepairs` count; honesty checks are unchanged.
+
+### Instruction skills: a note cannot become a permission
+
+Issue #151 adds a registry of owner-written task notes. The threat it introduces
+is not code execution — nothing in `src/skills/` may import, evaluate or fetch,
+and `skills-no-exec` fails the audit if that ever changes — but **authority
+laundering**: a file that reads like documentation and behaves like a grant,
+either because a field name suggests one ("permissions", "tools", "env") or
+because the note's text is read by a model that can act.
+
+What is now guaranteed, and how it is checked:
+
+- **Authority-shaped fields are refused by name.** `permissions`, `grants`,
+  `tools`, `allow`, `system`, `hooks`, `env`, `install`, `network` and the rest
+  of `FORBIDDEN_KEYS` are refused with the field named, not silently dropped, so
+  a manifest author learns why. `skills-no-authority` iterates nine of them and
+  then asserts `toolSchemas()` is byte-identical before and after a valid
+  manifest is loaded.
+- **The registry cannot live where the agent can write.** A directory inside the
+  workspace is refused (`inside-workspace`) before any read: a skill the agent
+  can rewrite is a skill that can rewrite its own approval. Every ancestor is
+  walked for symlinks, and a symlinked file is refused by the descriptor.
+- **Approval is a content digest, not a name.** Enablement records the sha256 of
+  the canonical manifest; an edit after approval reads as `changed`, which is
+  not enabled. The digest is computed over the bytes read from the descriptor
+  that was opened (`O_NOFOLLOW`), so a swap between check and read cannot
+  produce a signature over one manifest and text from another — the class of
+  bug CodeQL flags as a file-system race.
+- **A tool result cannot smuggle a skill.** Skill-shaped authority arriving as
+  tool output is labelled as untrusted file content, and a second occurrence in
+  the same turn ends the turn. Instructions are only ever read from the
+  owner-configured directory.
+- **A note is data, and the prompt says so.** Notes are a separate lower-priority
+  message with a visible wrapper; the system prompt and the tool gates are
+  untouched. `budget.fit` keeps the notes and the current turn while evicting
+  history, and truncates from the middle so the closing tag and the approved
+  constraints survive.
+- **The matcher is tested where it is dangerous.** `skills-routing-fixtures` runs
+  16 assertions: nine sentences that must name a task, and six traps that must
+  name nothing — a greeting, a bare request for code, a pasted log, a slash
+  command, and two negations. Writing those fixtures found two real bugs in the
+  matcher: a negation leaked across a comma into a *later* request ("don't
+  review this, just push it" loaded review notes), and "skip" was not treated as
+  a negation at all. A negation now governs only its own clause.
+- **Nothing loads for a chat turn.** Selection happens after `classifyTalk` says
+  "act", so a greeting, a question or a pasted log never reaches the matcher; a
+  static test keeps `agent.js`, `brain.js`, `fast-path.js` and `tools.js` unable
+  to reach `src/skills/` except through the one door in
+  `src/agent/instruction-skills.js`.
+
+Residual risk, stated plainly: this is not an OS sandbox and not a defence
+against a model that decides to disobey. The boundary is that a note cannot
+*act* — permissions live in `src/risk.js` and the approval gate, never in
+Markdown — and that the model's only path to a tool still runs through the same
+classifier and the same prompt. A skill file owned by another local user is
+refused on POSIX (`mode & 0o022`) because the digest an owner approves must be
+one only they can change; on Windows the mode bits are synthetic, so that check
+stands down rather than refusing every manifest for a reason that is not true.
