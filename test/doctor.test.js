@@ -301,7 +301,7 @@ test("an old Node is a failure, not a warning", async () => {
 /* ───────────── instruction skills: presence, never evaluation ──────────── */
 
 test("the skills check reports the registry, refuses to hide bad files, and cannot load anything", async () => {
-  const { mkdirSync, writeFileSync, symlinkSync } = await import("node:fs");
+  const { writeFileSync } = await import("node:fs");
   const registry = mkdtempSync(join(tmpdir(), "pinch-doctor-skills-"));
   const ok = {
     kind: "quasnooze-instruction-skill", schema_version: 1, id: "review-style", name: "R", version: "1.0.0",

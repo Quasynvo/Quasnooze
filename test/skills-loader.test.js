@@ -50,10 +50,8 @@ process.env.QUASNOOZE_KEY = "";
 const { config } = await import("../src/config.js");
 const {
   validateInstructionManifest,
-  parseInstructionManifest,
   manifestDigest,
   canonicalJson,
-  exampleManifest,
   InstructionSkillError,
   LIMITS,
   INSTRUCTION_KIND,
@@ -67,7 +65,8 @@ const {
   disableSkill,
   resolveSkillsDir,
   isRealDirectoryChain,
-  SKILL_FILE_RE,
+  exampleManifest,
+  modeProblem,
 } = await import("../src/skills/loader.js");
 const { selectSkills, renderSelection, renderSkillBlock, compactSelection, renderSkillIndex, fitWithSkills } = await import("../src/skills/select.js");
 
@@ -648,4 +647,28 @@ test("the three modes are the contract: auto loads by task, explicit only by com
   for (const mode of ["off", "nonsense", ""]) {
     assert.deepEqual(runMode(mode), { mode, auto: null, explicit: null, chat: null, unattended: null });
   }
+});
+
+test("the shipped example manifest is valid, and its digest is stable across key order", () => {
+  const example = exampleManifest("review-my-style");
+  // `skills example` is how an owner starts, so the example must survive the
+  // same door everything else goes through: no throw, and no complaints.
+  assert.doesNotThrow(() => validateInstructionManifest(example), "the shipped example does not validate");
+  assert.equal(manifestDigest(example), manifestDigest({ ...example }));
+  const reordered = Object.fromEntries(Object.entries(example).reverse());
+  assert.equal(manifestDigest(reordered), manifestDigest(example), "key order changed the digest");
+  assert.notEqual(manifestDigest({ ...example, version: "1.0.1" }), manifestDigest(example));
+});
+
+test("the group-writable refusal has a documented Windows carve-out, and it is the only one", () => {
+  // Two lines that matter: a POSIX file anyone can edit is refused, and on
+  // Windows the mode bits are synthetic so the check stands down rather than
+  // refusing every manifest for a reason that is not true. Stated as a test so
+  // a later "tighten this" cannot quietly make the feature unusable on Windows.
+  assert.match(modeProblem({ mode: 0o666 }), /writable by group or others/);
+  assert.match(modeProblem({ mode: 0o664 }), /writable by group or others/);
+  assert.equal(modeProblem({ mode: 0o644 }), null);
+  assert.equal(modeProblem({ mode: 0o600 }), null);
+  assert.equal(modeProblem({ mode: 0o666 }, "win32"), null);
+  assert.equal(modeProblem(null), null, "a missing stat must not be treated as safe-by-accident elsewhere");
 });

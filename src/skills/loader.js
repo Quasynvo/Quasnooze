@@ -21,17 +21,21 @@
  * which is why an edit cannot silently inherit an approval — the same rule the
  * compiled-skill registry uses for its manifests.
  */
-import { lstatSync, readdirSync, readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
-import { isAbsolute, join, resolve, sep, dirname, basename } from "node:path";
-import { homedir } from "node:os";
-import { config } from "../config.js";
 import {
-  ID_PATTERN,
-  LIMITS,
-  InstructionSkillError,
-  parseInstructionManifest,
-  manifestDigest,
-} from "./instruction-manifest.js";
+  lstatSync,
+  openSync,
+  fstatSync,
+  closeSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+  mkdirSync,
+  existsSync,
+  constants as FS,
+} from "node:fs";
+import { isAbsolute, join, resolve, sep, dirname } from "node:path";
+import { config } from "../config.js";
+import { ID_PATTERN, LIMITS, InstructionSkillError, parseInstructionManifest } from "./instruction-manifest.js";
 import { isKnownTask, describeTasks } from "./task-match.js";
 
 export const ENABLED_FILE = "skills-enabled.json";
@@ -107,25 +111,55 @@ export function modeProblem(stat, platform = process.platform) {
   return null;
 }
 
-/** Read one file: regular, not a link, small enough, then parsed. */
-function readSkillBytes(dir, fileName) {
-  const file = join(dir, fileName);
-  let stat;
+/**
+ * Read one small file through a descriptor, refusing anything that is not a
+ * regular file it opened itself.
+ *
+ * The `lstat` is the cheap refusal: a FIFO or a directory named like a skill
+ * would otherwise block or produce nonsense. It is *not* the authority. The
+ * authority is the descriptor — `O_NOFOLLOW` refuses a symlink at open time,
+ * and `fstat`/`read` on that same fd describe the bytes actually returned. A
+ * check-then-read pair would leave a window in which the file could be swapped
+ * between the two calls, which for this feature would mean approving one
+ * manifest's digest and loading another's text.
+ *
+ * `MAX` is passed in rather than read from LIMITS so the enablement record and
+ * the manifests can have different ceilings.
+ */
+function readSmallFile(file, maxBytes) {
+  let link;
   try {
-    stat = lstatSync(file);
+    link = lstatSync(file);
   } catch (err) {
     return { error: `cannot stat: ${err.code ?? err.message}` };
   }
-  if (stat.isSymbolicLink()) return { error: "refused: a symbolic link is never followed" };
-  if (!stat.isFile()) return { error: "refused: not a regular file" };
-  if (stat.size > LIMITS.maxFileBytes) {
-    return { error: `refused: ${stat.size} bytes exceeds the ${LIMITS.maxFileBytes}-byte limit` };
+  if (link.isSymbolicLink()) return { error: "refused: a symbolic link is never followed" };
+  if (!link.isFile()) return { error: "refused: not a regular file" };
+
+  let fd;
+  try {
+    fd = openSync(file, FS.O_RDONLY | (FS.O_NOFOLLOW ?? 0));
+  } catch (err) {
+    if (err.code === "ELOOP") return { error: "refused: a symbolic link is never followed" };
+    return { error: `cannot open: ${err.code ?? err.message}` };
   }
   try {
-    return { bytes: readFileSync(file), stat };
+    const stat = fstatSync(fd);
+    if (!stat.isFile()) return { error: "refused: not a regular file" };
+    if (stat.size > maxBytes) {
+      return { error: `refused: ${stat.size} bytes exceeds the ${maxBytes}-byte limit` };
+    }
+    return { bytes: readFileSync(fd), stat };
   } catch (err) {
     return { error: `cannot read: ${err.code ?? err.message}` };
+  } finally {
+    closeSync(fd);
   }
+}
+
+/** Read one manifest: regular, not a link, small enough, then parsed. */
+function readSkillBytes(dir, fileName) {
+  return readSmallFile(join(dir, fileName), LIMITS.maxFileBytes);
 }
 
 /**
@@ -136,16 +170,10 @@ export function readEnablement(dir) {
   const out = Object.create(null);
   const file = join(dir, ENABLED_FILE);
   if (!existsSync(file)) return out;
-  let stat;
+  const read = readSmallFile(file, 256 * 1024);
+  if (read.error) return out;
   try {
-    stat = lstatSync(file);
-  } catch {
-    return out;
-  }
-  if (!stat.isFile() || stat.isSymbolicLink()) return out;
-  if (stat.size > 256 * 1024) return out;
-  try {
-    const doc = JSON.parse(readFileSync(file, "utf8"));
+    const doc = JSON.parse(read.bytes.toString("utf8"));
     if (!doc || typeof doc !== "object" || Array.isArray(doc)) return out;
     for (const key of Object.keys(doc)) {
       if (!ID_PATTERN.test(key)) continue;
