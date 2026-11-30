@@ -226,7 +226,10 @@ test("the human report names every check and ends with a verdict", async () => {
   assert.match(text, /ollama\/local:7b/);
   for (const row of report.checks) assert.ok(text.includes(row.id), `missing ${row.id} in the human output`);
   assert.match(text, /verdict: healthy/);
-  assert.match(text, /5 ok · ▲ 1 warn · ✖ 0 fail · 3 skipped/);
+  // The instruction-skill check is a SKIP on a machine that never configured a
+  // registry (issue #151) — the tally grows by exactly that one.
+  assert.match(text, /5 ok · ▲ 1 warn · ✖ 0 fail · 4 skipped/);
+  assert.ok(report.checks.some((row) => row.id === "skills" && row.status === STATUS.SKIP));
 });
 
 test("speech accuracy is printed as a corpus size with its caveat, never as a bare accuracy", async () => {
@@ -293,4 +296,48 @@ test("an old Node is a failure, not a warning", async () => {
   const row = byId(report, "runtime");
   assert.equal(row.status, STATUS.FAIL);
   assert.match(row.detail, /older than the supported >=22/);
+});
+
+/* ───────────── instruction skills: presence, never evaluation ──────────── */
+
+test("the skills check reports the registry, refuses to hide bad files, and cannot load anything", async () => {
+  const { mkdirSync, writeFileSync, symlinkSync } = await import("node:fs");
+  const registry = mkdtempSync(join(tmpdir(), "pinch-doctor-skills-"));
+  const ok = {
+    kind: "quasnooze-instruction-skill", schema_version: 1, id: "review-style", name: "R", version: "1.0.0",
+    description: "d", when: { task: "review", triggers: [] }, instructions: "Findings first.",
+    constraints: { require: [], forbid: [] },
+  };
+  writeFileSync(join(registry, "review-style.v1.0.0.json"), JSON.stringify(ok));
+
+  const scanOf = async (over = {}) => {
+    const report = await runDoctor({ cfg: cfgWith({ skillsDir: registry, skillsMode: "auto", ...over }), network: false });
+    return report.checks.find((row) => row.id === "skills");
+  };
+
+  const untouched = await scanOf();
+  assert.equal(untouched.status, STATUS.OK);
+  assert.match(untouched.detail, /1 manifest\(s\) · 0 enabled/);
+
+  // A refused file is reported by name, and the healthy one still counts.
+  writeFileSync(join(registry, "evil.v1.0.0.json"), JSON.stringify({ ...ok, id: "evil", permissions: ["shell"] }));
+  const refused = await scanOf();
+  assert.equal(refused.status, STATUS.WARN);
+  assert.match(refused.detail, /1 refused/);
+  assert.match(refused.hint, /evil\.v1\.0\.0\.json/);
+  assert.match(refused.hint, /refused by name/);
+
+  // A directory inside the workspace is not a registry at all.
+  const insideWorkspace = await runDoctor({
+    cfg: cfgWith({ skillsDir: process.cwd(), skillsMode: "auto" }),
+    network: false,
+  });
+  const inside = insideWorkspace.checks.find((row) => row.id === "skills");
+  assert.equal(inside.status, STATUS.WARN);
+  assert.match(inside.detail, /inside-workspace/);
+
+  // Mode off is an explicit OK: the owner turned it off, and nothing loads.
+  const off = await runDoctor({ cfg: cfgWith({ skillsDir: registry, skillsMode: "off" }), network: false });
+  assert.equal(off.checks.find((row) => row.id === "skills").status, STATUS.OK);
+  assert.match(off.checks.find((row) => row.id === "skills").detail, /mode off/);
 });

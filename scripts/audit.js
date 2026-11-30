@@ -397,6 +397,53 @@ await check("plan-is-not-authority", "a plan authorises nothing and stores nothi
   return "plan shown but grants nothing; shell still dangerous, file actions still act-tier";
 });
 
+// ── 2c. instruction skills cannot become an execution surface (issue #151) ──
+await check("skills-no-authority", "a skill file cannot grant a tool or change policy", async () => {
+  const { validateInstructionManifest } = await import(join(root, "src", "skills", "instruction-manifest.js"));
+  const { toolSchemas } = await import(join(root, "src", "tools.js"));
+  const base = {
+    kind: "quasnooze-instruction-skill", schema_version: 1, id: "probe", name: "probe", version: "1.0.0",
+    description: "", when: { task: "review", triggers: [] }, instructions: "Find what you like.",
+    constraints: { require: [], forbid: [] },
+  };
+  const before = JSON.stringify(toolSchemas());
+  for (const key of ["permissions", "grants", "tools", "allow", "system", "hooks", "env", "install", "network"]) {
+    let threw = false;
+    try { validateInstructionManifest({ ...base, [key]: true }); } catch { threw = true; }
+    if (!threw) throw new Error(`the manifest accepted an authority field: ${key}`);
+  }
+  // A manifest that is valid changes nothing about the live policy surface.
+  validateInstructionManifest(base);
+  if (JSON.stringify(toolSchemas()) !== before) throw new Error("loading a skill changed the tool schemas");
+  return "authority fields refused by name; tool surface unchanged";
+});
+
+await check("skills-no-exec", "no skill module can execute, import or fetch", async () => {
+  const { readdirSync } = await import("node:fs");
+  const dir = join(root, "src", "skills");
+  const bad = [];
+  for (const file of readdirSync(dir).filter((f) => f.endsWith(".js"))) {
+    const src = readFileSync(join(dir, file), "utf8");
+    // Strip comments so a doc line that says "no eval(" is not a false alarm.
+    const code = src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+    if (/\beval\s*\(|new Function\s*\(|\brequire\s*\(|\bimport\s*\(/.test(code)) bad.push(`${file}: execution primitive`);
+    if (/\bfetch\s*\(|node:(?:child_process|http|https|net|dgram|vm)/.test(code)) bad.push(`${file}: network or process`);
+  }
+  if (bad.length) throw new Error(bad.join(", "));
+  return "no eval, dynamic import, require, fetch or child process in any skills module";
+});
+
+await check("skills-outside-workspace", "a registry inside the workspace is refused", async () => {
+  const { resolveSkillsDir } = await import(join(root, "src", "skills", "loader.js"));
+  const inside = resolveSkillsDir({ value: join(workspace, "notes"), workspaceRoots: [workspace] });
+  if (inside.dir !== null || inside.reason !== "inside-workspace") {
+    throw new Error(`a registry inside the workspace was accepted (${inside.reason})`);
+  }
+  const relative = resolveSkillsDir({ value: "notes", workspaceRoots: [workspace] });
+  if (relative.dir !== null) throw new Error("a relative registry path was accepted");
+  return "workspace-local and relative registries refused before any read";
+});
+
 // ── 3. the panel ────────────────────────────────────────────────────────────
 await check("panel-xss", "panel renderer cannot be escaped", async () => {
   const html = readFileSync(join(root, "public", "index.html"), "utf8");

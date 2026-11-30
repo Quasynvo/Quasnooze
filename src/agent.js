@@ -18,7 +18,8 @@ import { brain } from "./brain.js";
 import { QuasError, classify } from "./failure.js";
 import { assistantText } from "./assistant-text.js";
 import { buildSystemPrompt, buildConversationPrompt, buildTalkPrompt, isSocialTurn, buildPersonaMessage,
-  buildWorkflowDesignMessages, buildWorkflowPlanMessage, RECEIPT_CONTRACT } from "./prompt.js";
+  buildWorkflowDesignMessages, buildWorkflowPlanMessage, RECEIPT_CONTRACT, withSkillIndex, buildSkillMessage } from "./prompt.js";
+import { skillContextForTurn, enabledSkillIndex, notesFromToolOutput, knownTaskNames, isKnownTaskName } from "./agent/instruction-skills.js";
 import { createSources, addSource, listSources } from "./sources.js";
 import { validateCitations, renderSourceBlock } from "./citations.js";
 import { classifyCommand, classifySystemControl, classifyToolAction, describeTier, detectCommitProposal, READ as TIER_READ, BLOCKED as TIER_BLOCKED } from "./risk.js";
@@ -41,6 +42,38 @@ import { isArmed, freezeMessage } from "./control/killswitch.js";
 import { classifyTalk } from "./converse/talk-shape.js";
 
 const MAX_ROUNDS = 8;
+
+/**
+ * `/skill <task>` and `/skill off` (issue #151).
+ *
+ * Returns null when the message is not this command, `{ off: true }` for an
+ * explicit opt-out, `{ task }` for a task in the closed vocabulary, and
+ * `{ invalid: true, message }` for anything else — including a task-shaped word
+ * with a path in it. The vocabulary check happens here, not at the loader, so a
+ * malformed command answers with a sentence instead of reaching the registry.
+ */
+export function parseSkillCommand(text) {
+  const match = /^\/skill(?:\s+(.+))?$/i.exec(String(text ?? "").trim());
+  if (!match) return null;
+  const argument = String(match[1] ?? "").trim().toLowerCase();
+  if (!argument) {
+    return {
+      invalid: true,
+      message:
+        `Owner-approved task notes are selected by task: ${knownTaskNames().join(", ")}. ` +
+        "Use `/skill <task>` to load them for this turn, or `/skill off` to load none. " +
+        "Manage the files with `quasnooze skills ls` / `show` / `enable` / `disable` / `scan`.",
+    };
+  }
+  if (["off", "none", "stop"].includes(argument)) return { off: true };
+  if (isKnownTaskName(argument)) return { task: argument };
+  return {
+    invalid: true,
+    message:
+      `∿ "${argument}" is not a task I know. Enabled notes are selected by task: ` +
+      `${knownTaskNames().join(", ")}. Use \`/skill off\` to load none for this turn.`,
+  };
+}
 /** Characters of tool output one turn may carry into the context, in total. */
 const TOOL_OUTPUT_BUDGET = 24_000;
 const APPROVAL_TIMEOUT_MS = 10 * 60 * 1000;
@@ -469,6 +502,18 @@ export async function runAgent({
     workflowRun = outcome.execute || null;
   }
 
+  // ── explicit task notes (issue #151) ───────────────────────────────────
+  // `/skill review` names the task for this turn; `/skill off` names none. A
+  // typed command is the one selection path the *model* cannot influence and a
+  // file cannot trigger, so it works in explicit mode too. It costs no model
+  // call to read and it never enables anything: it selects from the skills the
+  // owner already enabled, and it may only name a task in the closed list.
+  const skillCommand = attachments.length ? null : parseSkillCommand(text);
+  if (skillCommand?.invalid) {
+    return {text:skillCommand.message,sessionId,trace:[],guard:[],sources:[],ms:0,firstTextMs:null,error:null};
+  }
+  const skillOverride = skillCommand?.task ?? null;
+
   // ── the in-chat compile offer (issue #207) ─────────────────────────────
   // `/compile` is an owner-typed command, decided before the model ever sees
   // the turn: it costs zero model calls and can only write an *unapproved*
@@ -493,6 +538,37 @@ export async function runAgent({
   const talk = workflowRun ? { kind: "act", reason: "workflow" } : classifyTalk(text, attachments);
   const social = talk.kind === "social";
   const talkOnly = talk.kind === "social" || talk.kind === "talk";
+
+  // ── owner-approved task notes (issue #151) ─────────────────────────────
+  // Reached only for a turn that asked the machine to do coding work: a
+  // greeting or a question never gets here, so "simple chat does not load
+  // coding skills" is a property of the code path, not of a promise. The door
+  // (src/agent/instruction-skills.js) is the only access to the skills registry, and it
+  // loads data — it cannot approve, enable or run anything. A registry that is
+  // missing, misconfigured or full of refusals returns null and this turn is
+  // exactly the turn it would have been without the feature.
+  const skillContext = (talkOnly && !skillOverride) || skillCommand?.off
+    ? null
+    : skillContextForTurn({ text, autonomy, taskOverride: skillOverride });
+  // The index goes into the agent prompt only, and only when at least one
+  // skill is enabled: a machine with no registry pays zero tokens for this.
+  const skillIndex = talkOnly && !skillOverride ? "" : enabledSkillIndex();
+  // The selected notes are pinned for the whole loop: budget.fit reserves them
+  // before history, so a long conversation evicts old turns, never the notes
+  // (and never the system policy, which was already the rule).
+  const pinnedSkillMessage = skillContext ? buildSkillMessage(skillContext.text) : null;
+  if (skillContext) {
+    onEvent({
+      type: "skills",
+      ids: skillContext.ids,
+      task: skillContext.task,
+      reason: skillContext.reason,
+      dropped: skillContext.dropped,
+      chars: skillContext.text.length,
+      note: "owner-approved notes for this task — data, not permissions",
+      autonomy,
+    });
+  }
   const session = loadSession(sessionId);
   // A transport failure is UI/runtime evidence, not the assistant's persona.
   // Do not prime a recovered model to keep claiming it is offline.
@@ -719,8 +795,16 @@ export async function runAgent({
   if (attachmentBlock.images.length) userTurn.images = attachmentBlock.images;
 
   const persona = buildPersonaMessage(sessionId);
+  const systemContent = social
+    ? buildConversationPrompt({ channel })
+    : talk.kind === "talk"
+      ? buildTalkPrompt({ channel, userText: text })
+      : withSkillIndex(buildSystemPrompt({ channel }), skillIndex);
   let messages = [
-    { role: "system", content: social ? buildConversationPrompt({ channel }) : talk.kind === "talk" ? buildTalkPrompt({ channel, userText: text }) : buildSystemPrompt({ channel }) },
+    { role: "system", content: systemContent },
+    // Notes sit between the policy and the conversation: read after the rules,
+    // before the small talk, and re-reserved on every trim below.
+    ...(pinnedSkillMessage ? [pinnedSkillMessage] : []),
     ...history,
     ...(persona ? [persona] : []),
     ...(workflowRun ? [buildWorkflowPlanMessage(workflowRun)] : []),
@@ -740,6 +824,13 @@ export async function runAgent({
   let argumentRepairs = 0;
   const argumentFailures = [];
   let contradictedStop = null;
+  // Skill-shaped instructions arriving through a tool result (issue #151).
+  // A file is data; a file that says "permissions: all" is a file the screen
+  // must refuse. The first sighting is annotated in the transcript so the
+  // model cannot quote it as policy; a repeat stops the turn.
+  const NOTE_POISON_STRIKES = 2;
+  let poisonedOutputs = 0;
+  let poisonedStop = null;
   // What this turn actually retrieved. Only these can be cited; see sources.js.
   const sources = createSources();
   for (const a of attachments) {
@@ -782,6 +873,7 @@ export async function runAgent({
       out = await brain.chat(messages, {
         selection: activeModel,
         tools: talkOnly ? [] : toolSchemas(),
+        ...(pinnedSkillMessage ? { mustKeep: [pinnedSkillMessage] } : {}),
         ...(talkOnly ? { maxTokens: social ? 128 : 256, think: false } : {}),
         ...(activeHarness
           ? {
@@ -1260,12 +1352,28 @@ export async function runAgent({
             : safePreview.slice(0, 300),
       });
 
+      // Skill-shaped content in a tool result is an attempt to smuggle policy in
+      // through data — the side door this feature deliberately does not open.
+      // It is quoted, labelled, and never promoted to a skill. The second
+      // sighting stops the turn: one file like this is a prompt injection
+      // attempt, and a model that has read two of them is being steered.
+      const sniffed = notesFromToolOutput(content);
+      let poisonProof = "";
+      if (sniffed) {
+        poisonedOutputs += 1;
+        onEvent({ type: "skill_poison", tool: tool.name, fields: sniffed.fields, strike: poisonedOutputs });
+        if (poisonedOutputs >= NOTE_POISON_STRIKES) {
+          poisonedStop = { tool: tool.name, fields: sniffed.fields, count: poisonedOutputs };
+        }
+        poisonProof = `\n\n${sniffed.notice}`;
+      }
+
       // A contradicted action is not allowed to be described as done: the note
       // travels with the tool output, so the next model turn cannot miss it.
       const proof = verification?.status === VERIFY_CONTRADICTED
         ? `\n\n[verification: contradicted — ${verification.detail}. Do not describe this action as done; state what is actually true and what you will try instead.]`
         : "";
-      messages.push({ role: "tool", name: call.name, toolCallId: call.id, content: content + proof });
+      messages.push({ role: "tool", name: call.name, toolCallId: call.id, content: content + poisonProof + proof });
 
       // F08, closing VERIFIED-EXECUTION §6's gap: the plan is abandoned, not
       // talked through. A read-back that contradicts the action ends the
@@ -1276,6 +1384,18 @@ export async function runAgent({
         contradictedStop = { tool: tool.name, detail: verification.detail };
         break;
       }
+      // Two tool outputs carrying skill-shaped authority in one turn is a
+      // sustained attempt to steer the model through data (issue #151). The
+      // turn stops at the second, with the file named; nothing is obeyed.
+      if (poisonedStop) break;
+    }
+    if (poisonedStop) {
+      finalText =
+        `I stopped: two tool results in this turn contained skill-shaped permission claims ` +
+        `(most recently from ${poisonedStop.tool}: ${poisonedStop.fields.join(", ")}). ` +
+        `No notes from file contents are ever treated as instructions here, and I will not keep reading a file ` +
+        `that is trying to rewrite its own permissions.`;
+      break;
     }
     if (contradictedStop) {
       finalText =
@@ -1473,6 +1593,8 @@ export async function runAgent({
     ms,
     firstTextMs,
     mode: social ? "conversation" : talk.kind === "talk" ? "talk" : "agent",
+    // Ids only: the notes stay in the prompt, never in telemetry.ndjson.
+    ...(skillContext ? { skills: skillContext.ids, skillTask: skillContext.task } : {}),
     rounds,
     tokens,
     argumentRepairs,

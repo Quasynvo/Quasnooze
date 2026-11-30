@@ -656,7 +656,7 @@
     {
       "id": "agentic-05-skills",
       "title": "feat(skills): load owner-reviewed local workflow instructions",
-      "status": "backlog",
+      "status": "shipped",
       "difficulty": "hard",
       "labels": [
         "architecture",
@@ -667,7 +667,17 @@
       "time_estimate": "2–3 engineer-days",
       "files": [
         "src/prompt.js",
-        "src/budget.js"
+        "src/budget.js",
+        "src/skills/loader.js",
+        "src/skills/instruction-manifest.js",
+        "src/skills/select.js",
+        "src/skills/task-match.js",
+        "src/agent/instruction-skills.js",
+        "src/agent.js",
+        "src/cli.js",
+        "test/skills-loader.test.js",
+        "test/skills-agent.test.js",
+        "docs/SKILLS.md"
       ],
       "verify": "node --test test/skills-loader.test.js test/agent.test.js",
       "depends_on": [
@@ -678,7 +688,9 @@
         "src/skills/loader.js",
         "src/skills/registry.js",
         "test/skills-loader.test.js"
-      ]
+      ],
+      "shipped_at": "2026-11-30",
+      "issue": 151
     },
     {
       "id": "agentic-06-worker",

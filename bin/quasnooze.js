@@ -54,6 +54,7 @@ ${c.coral("✦ quasnooze")} — local, private, yours
   ${c.bold("quasnooze retention-plan")}  preview retention metadata; never deletes data
   ${c.bold("quasnooze providers")}       every brain preset, local and cloud, and what each needs
   ${c.bold("quasnooze tools")}           read-only capability and trust inventory; no plugin execution
+  ${c.bold("quasnooze skills")}          owner-approved task notes: ls, show, enable, disable, scan, test
   ${c.bold("quasnooze scout")}           opt-in scheduled source briefings
   ${c.bold("quasnooze export")}          write everything Quasnooze knows to one JSON file
   ${c.bold("quasnooze cost")}            what the last 30 days of turns would have cost
@@ -86,6 +87,9 @@ switch (command) {
   case "tools":
   case "tool-inventory":
     run("src/cli.js", ["tools", ...rest]);
+    break;
+  case "skills":
+    run("src/cli.js", ["skills", ...rest]);
     break;
   case "migrate-state":
     run("scripts/migrate-state.js", rest);

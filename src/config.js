@@ -148,6 +148,20 @@ export const config = Object.freeze({
   // user did not review.
   customToolsPath: env.PINCH_TOOLS || "",
   toolsDir: env.PINCH_TOOLS_DIR || "",
+  // Instruction-only skill registry (issue #151). Disabled while empty. When
+  // set, it must be an absolute path OUTSIDE the workspace: a skill the agent
+  // can write is a skill that can rewrite its own approval (src/skills/loader.js).
+  skillsDir: env.QUASNOOZE_SKILLS_DIR || "",
+  // Three modes: "auto" (default when a directory is configured — skills whose
+  // task matches the turn load automatically), "explicit" (only `/skill <id>`
+  // or `/skill auto` loads notes; the matcher never acts on its own), "off".
+  // Off is absolute: the loader is never called, whatever the directory holds.
+  // Normalised here, not at the door, so an empty or misspelled value is "off"
+  // at the one place every caller reads. A typo must not switch a feature on,
+  // and the safe default is already off.
+  skillsMode: /^(?:auto|explicit)$/.test(String(env.QUASNOOZE_SKILLS_MODE ?? "").trim().toLowerCase())
+    ? String(env.QUASNOOZE_SKILLS_MODE).trim().toLowerCase()
+    : "off",
   mcpTrusted: env.PINCH_MCP_TRUSTED || "",
   numCtx: Number(env.PINCH_NUM_CTX || 8192),
   numPredict: Number(env.PINCH_NUM_PREDICT || 2048),

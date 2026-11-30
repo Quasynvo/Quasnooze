@@ -48,6 +48,11 @@ const TELEMETRY_ALLOWED_KEYS = new Set([
   "argumentRepairs",
   "error",
   "stages",
+  // Which owner-approved instruction skills a turn used (issue #151) — ids and
+  // the task, never the notes. A count is not a diagnosis; an id says which
+  // file to look at, and an id is not secrets.
+  "skills",
+  "skillTask",
 ]);
 
 /**
