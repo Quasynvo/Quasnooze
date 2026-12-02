@@ -291,6 +291,45 @@ export async function runDoctor({
       : check("channels", "Messaging channels", STATUS.SKIP, "none configured — the web panel still works"),
   );
 
+  /* ── instruction-only skills (issue #151) ─────────────────────────────── */
+  // Presence only: the doctor reports where the registry is and whether the
+  // owner has enabled anything, and names every refused file by reason. It does
+  // not load notes, does not evaluate them and cannot enable anything — the
+  // report is a description of a directory, and the directory is data.
+  const skillsDir = String(cfg.skillsDir ?? "").trim();
+  if (!skillsDir) {
+    checks.push(check("skills", "Instruction skills", STATUS.SKIP, "none configured (QUASNOOZE_SKILLS_DIR is empty)"));
+  } else if (cfg.skillsMode === "off") {
+    checks.push(check("skills", "Instruction skills", STATUS.OK, `${skillsDir} configured, mode off — nothing loads`));
+  } else {
+    try {
+      const { scanSkills } = await import("./skills/loader.js");
+      const scan = scanSkills({ value: skillsDir, workspaceRoots: cfg.workspaceRoots });
+      if (!scan.dir) {
+        checks.push(check("skills", "Instruction skills", STATUS.WARN, `${skillsDir} is not usable (${scan.reason})`, scan.detail ?? undefined, { code: "SKILLS_UNUSABLE" }));
+      } else {
+        const enabled = scan.skills.filter((s) => s.state === "enabled").length;
+        const changed = scan.skills.filter((s) => s.state === "changed").length;
+        const detail = `${scan.skills.length} manifest(s) · ${enabled} enabled · mode ${cfg.skillsMode || "auto"}`;
+        if (scan.rejected.length || scan.duplicates.length) {
+          checks.push(check(
+            "skills",
+            "Instruction skills",
+            STATUS.WARN,
+            `${detail} · ${scan.rejected.length} refused, ${scan.duplicates.length} duplicate id(s)`,
+            `quasnooze skills scan — ${scan.rejected[0]?.file ?? scan.duplicates[0]?.kept}: ${(scan.rejected[0]?.reason ?? "duplicate id").slice(0, 160)}`,
+          ));
+        } else if (changed) {
+          checks.push(check("skills", "Instruction skills", STATUS.WARN, `${detail} · ${changed} changed since they were enabled`, "quasnooze skills scan, then re-read and enable the ones you still want."));
+        } else {
+          checks.push(check("skills", "Instruction skills", STATUS.OK, detail));
+        }
+      }
+    } catch (err) {
+      checks.push(check("skills", "Instruction skills", STATUS.WARN, `could not read ${skillsDir}`, String(err?.message ?? err)));
+    }
+  }
+
   /* ── regression: a check that used to pass and now does not ───────────── */
   for (const row of checks) {
     const before = previous.checks[row.id];

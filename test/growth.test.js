@@ -41,7 +41,11 @@ import {
 } from "../scripts/growth.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const TODAY = "2026-10-30";
+// historyFor() stamps unknown timestamps against the real clock, so a constant
+// written on the day of authorship turns this suite into a date bomb: three
+// tests started failing twenty days later because "yesterday" was measured
+// against a hard-coded day. The fixture follows the same clock the code does.
+const TODAY = new Date().toISOString().slice(0, 10);
 
 /** A candidate that would file, unless a test says otherwise. */
 function strong(over = {}) {
@@ -278,7 +282,7 @@ test("the same fingerprint is never filed twice while it is open", () => {
 });
 
 test("a closed proposal is not re-filed inside the window", () => {
-  const yesterday = new Date(Date.now() - 86400_000).toISOString();
+  const yesterday = new Date(Date.parse(`${TODAY}T00:00:00Z`) - 86_400_000).toISOString();
   const filed = [{ number: 4, state: "closed", body: "growth:fingerprint:tests:src-thing-js", updatedAt: yesterday }];
   const r = decide([strong()], filed);
   assert.equal(r.decision, "skip");
@@ -312,10 +316,9 @@ test("demand is answered on the issue, never duplicated as a new one", () => {
 /* ───────────────────────────── history lookup ──────────────────────────── */
 
 test("history matches on the fingerprint comment, not the title", () => {
-  const recent = new Date().toISOString();
   const issues = [
-    { number: 1, state: "closed", body: "no marker here", updatedAt: recent },
-    { number: 2, state: "closed", body: "<!-- growth:fingerprint:tests:src-thing-js -->", updatedAt: recent },
+    { number: 1, state: "closed", body: "no marker here", updatedAt: `${TODAY}T00:00:00Z` },
+    { number: 2, state: "closed", body: "<!-- growth:fingerprint:tests:src-thing-js -->", updatedAt: `${TODAY}T00:00:00Z` },
   ];
   assert.equal(historyFor("tests:src-thing-js", issues).number, 2);
   assert.equal(historyFor("not-a-fingerprint", issues), null);
@@ -502,8 +505,7 @@ test('uppercase OPEN growth issue fills the growth-specific cap of one', () => {
 });
 
 test('REST/gh open and closed inputs preserve cap and history semantics', () => {
-  const now = new Date().toISOString().slice(0, 10);
-  const recent = `${now}T00:00:00Z`, old = '2020-01-01T00:00:00Z';
+  const recent = `${TODAY}T00:00:00Z`, old = '2020-01-01T00:00:00Z';
   for (const state of ['open', 'OPEN', 'closed', 'CLOSED']) {
     const isOpen = state.toLowerCase() === 'open';
     const base = { number: 901, state, labels: ['growth'], body: '', updatedAt: old };
@@ -513,10 +515,10 @@ test('REST/gh open and closed inputs preserve cap and history semantics', () => 
     for (const updatedAt of [recent, old]) {
       const issue = { ...base, body: 'growth:fingerprint:tests:src-thing-js', updatedAt };
       const blocks = isOpen || updatedAt === recent;
-      assert.equal(Boolean(historyFor('tests:src-thing-js', [issue], now)), blocks);
+      assert.equal(Boolean(historyFor('tests:src-thing-js', [issue], TODAY)), blocks);
       assert.equal(plan([strong()], [issue], { maxOpen: 10 }).decision, blocks ? 'skip' : 'file');
       assert.equal(decide([strong()], [issue]).decision, blocks ? 'skip' : 'file');
-      if (blocks) assert.equal(historyFor('tests:src-thing-js', [issue], now).state, state.toLowerCase());
+      if (blocks) assert.equal(historyFor('tests:src-thing-js', [issue], TODAY).state, state.toLowerCase());
     }
   }
 });

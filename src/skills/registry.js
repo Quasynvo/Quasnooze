@@ -176,6 +176,17 @@ export function loadSkill(name) {
   };
 }
 
+/** True when a *compiled* skill of this name exists, without parsing it.
+ *  The CLI uses this to disambiguate `skills show <name>`, which exists in both
+ *  worlds: a compiled skill (executable memory) and an instruction skill (notes). */
+export function skillPathExists(name) {
+  try {
+    return skillPath(name, { mustExist: true }) !== null;
+  } catch {
+    return false;
+  }
+}
+
 /** List skills with their approval state. Never throws on one bad file: a
  *  corrupt skill is reported, not allowed to hide the healthy ones. */
 export function listSkills() {

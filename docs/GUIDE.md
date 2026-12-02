@@ -479,6 +479,7 @@ Installs only when you ask. `systemctl stop pinch` and it is gone; `data/` and `
 | `quasnooze doctor` | re-verify every token and connection |
 | `quasnooze health [--json] [--baseline]` | provider matrix + structured readiness with next actions; `--baseline` adds the synthetic, content-free latency artifact (see `docs/DIAGNOSTICS.md`) |
 | `quasnooze tools [--json] [--strict]` | read-only static capability and trust inventory across built-in, manifest, plugin and MCP sources without executing plugins or commands (see `docs/TOOL-INVENTORY.md`) |
+| `quasnooze skills …` | owner-approved task notes: `ls`, `show`, `enable`, `disable`, `scan`, `test`, `tasks`, `example` — data, never code (see `docs/SKILLS.md`) |
 | `quasnooze brain-test` | model speed **and** whether it can call tools at all |
 | `quasnooze chat` / `quasnooze ask "…"` | terminal use, same brain, same memory |
 | `quasnooze pair` | phone URL + locally-generated QR |

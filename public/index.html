@@ -1364,6 +1364,27 @@ async function send() {
             turnSources.push(...(data.items || []));
           } else if (data.type === "receipts") {
             turnReceipts = data;
+          } else if (data.type === "skills") {
+            // Owner-approved task notes for THIS turn (issue #151). Shown as a
+            // line, not a block: the notes are the owner's own file, and the
+            // panel's job is to say which one was used, not to repeat it.
+            const row = document.createElement("div");
+            row.className = "step";
+            row.innerHTML = `<span>◇</span><b>${(data.ids || []).map((id) => String(id).replace(/</g,"&lt;")).join(", ")}</b>` +
+              `<span>${String(data.note || "owner-approved notes for this task").replace(/</g,"&lt;")}` +
+              `${data.task ? ` · task ${String(data.task).replace(/</g,"&lt;")}` : ""}</span>`;
+            steps.insertBefore(row, thinking);
+            scrollDown();
+          } else if (data.type === "skill_poison") {
+            // A tool result that carried skill-shaped permission claims. The
+            // turn refuses to obey it; saying so is the point.
+            const row = document.createElement("div");
+            row.className = "step";
+            row.style.color = "var(--gold)";
+            row.innerHTML = `<span>⚑</span><span>${String(data.tool).replace(/</g,"&lt;")} returned skill-shaped permission claims ` +
+              `(${(data.fields || []).map((f) => String(f).replace(/</g,"&lt;")).join(", ")}) — treated as data, not instructions</span>`;
+            steps.insertBefore(row, thinking);
+            scrollDown();
           }
         } else if (event === "final") {
           answer = data.text;

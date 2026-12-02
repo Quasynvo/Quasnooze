@@ -1,7 +1,7 @@
 {
   "$comment": "Quasnooze's capability inventory. Every entry claims evidence — a file or symbol a reader can open. scripts/market.js refuses to credit a capability it cannot prove, and refuses to propose one marked out-of-scope however unanimous the market is. Update this file when a capability lands or dies; a stale inventory makes every comparison wrong in the flattering direction.",
   "$policy": "in-scope may be proposed. settled has been decided and is only shown so the decision stays visible. out-of-scope contradicts the product identity in .github/prompts/self-improvement.md; the researcher reports it and the proposer is forbidden from acting on it.",
-  "updated": "2026-11-07",
+  "updated": "2026-11-30",
   "capabilities": [
     {
       "id": "local-model",
@@ -704,6 +704,35 @@
         "docs/CONVERSATION.md"
       ],
       "note": "Does not replace the social greeting route or the deterministic fast path. False talk is treated as the expensive error; unmatched utterances keep tools."
+    },
+    {
+      "id": "instruction-skills",
+      "name": "Owner-approved instruction-only task notes, scoped to a task and loaded as data",
+      "keywords": [
+        "skills",
+        "instructions",
+        "workflow notes",
+        "coding style",
+        "task notes",
+        "prompt library",
+        "agent skills"
+      ],
+      "status": "have",
+      "policy": "settled",
+      "evidence": [
+        "src/skills/instruction-manifest.js: closed schema, authority fields refused by name",
+        "src/skills/loader.js: absolute, outside-workspace, symlink-free trusted directory; digest-bound enablement",
+        "src/skills/task-match.js: deterministic task classifier; null means no notes",
+        "src/skills/select.js: selection, labelled injection, pinned budget",
+        "src/agent/instruction-skills.js: the only door from the chat loop",
+        "src/budget.js: notes reserved before history trimming; current turn never dropped",
+        "src/prompt.js: index in the agent prompt, notes as a lower-priority message",
+        "src/cli.js: quasnooze skills ls|show|enable|disable|scan|test|tasks|example",
+        "test/skills-loader.test.js: contract",
+        "test/skills-agent.test.js: end-to-end wiring",
+        "docs/SKILLS.md: measured claims and explicit non-claims"
+      ],
+      "note": "Data, not authority: a skill cannot grant a tool, widen a permission or change the system prompt; off while QUASNOOZE_SKILLS_DIR is empty."
     }
   ]
 }
