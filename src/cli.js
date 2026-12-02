@@ -198,7 +198,7 @@ async function runInstructionSkillsCli(sub, name, args) {
     // positive cases (one per task) and negative cases that must select
     // nothing, all through the same matcher a real turn uses. No model, no
     // tools, no network — a fixture that needed a model would not be a test.
-    const { FIXTURES, runFixtures } = await import("./skills/fixtures.js");
+    const { runFixtures } = await import("./skills/fixtures.js");
     const result = runFixtures({ skills: report.dir ? report.skills : [] });
     if (argv.includes("--json")) {
       console.log(JSON.stringify(result, null, 2));
