@@ -8,6 +8,7 @@
  * anything that can mutate the machine MUST set it.
  */
 import { spawn } from "node:child_process";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomBytes } from "node:crypto";
 import { Worker } from "node:worker_threads";
 import { readFile, writeFile, readdir, stat, mkdir, rename } from "node:fs/promises";
@@ -119,16 +120,52 @@ export function isProtected(target) {
   return PROTECTED.some((p) => isWithin(p, target) || isWithin(p, real));
 }
 
+// Session-local narrowing for explicitly approved coding worktrees. Never
+// mutate the global configuration: concurrent turns keep independent roots.
+const workspaceScope = new AsyncLocalStorage();
+export function isWorkspaceScoped() { return Boolean(workspaceScope.getStore()); }
+export function activeWorkspaceRoots() {
+  const roots = workspaceScope.getStore();
+  if (!roots) return config.workspaceRoots;
+  for (const root of roots) {
+    try {
+      if (!lstatSync(root).isDirectory() || realpathSync(root) !== root ||
+          !config.workspaceRoots.some((allowed) => isInside(canonicalise(allowed), root)) || isProtected(root)) {
+        throw new Error("changed root");
+      }
+    } catch {
+      throw new SafePathError("Blocked: coding worktree is missing, symlinked or outside the workspace; manual recovery required.");
+    }
+  }
+  return roots;
+}
+
+/** Trusted caller may narrow, never widen, the configured workspace. */
+export function withWorkspaceRoots(roots, callback) {
+  if (!Array.isArray(roots) || roots.length !== 1 || typeof callback !== "function") {
+    throw new SafePathError("Blocked: invalid worktree scope.");
+  }
+  const root = resolve(roots[0]);
+  if (!config.workspaceRoots.some((allowed) => isInside(resolve(allowed), root))) {
+    throw new SafePathError("Blocked: worktree is outside the allowed workspace.");
+  }
+  return workspaceScope.run([root], () => { activeWorkspaceRoots(); return callback(); });
+}
+
 export function resolveInWorkspace(input) {
   const raw = String(input || ".").replace(/^~(?=$|\/)/, homedir());
-  const abs = isAbsolute(raw) ? resolve(raw) : resolve(config.workspaceRoots[0], raw);
+  const abs = isAbsolute(raw) ? resolve(raw) : resolve(activeWorkspaceRoots()[0], raw);
+
+  if (workspaceScope.getStore() && relative(activeWorkspaceRoots()[0], abs).split(/[\\/]/).some((part) => part.toLowerCase() === ".git")) {
+    throw new SafePathError("Blocked: Git metadata is not a coding worktree file.");
+  }
 
   // Lexical check first (cheap, catches ../../ escapes with a clear message),
   // then the real one, which catches symlinks and anything else the filesystem
   // does behind our back.
-  const lexicalOk = config.workspaceRoots.some((root) => isInside(root, abs));
+  const lexicalOk = activeWorkspaceRoots().some((root) => isInside(root, abs));
   const canonical = canonicalise(abs);
-  const realOk = config.workspaceRoots.some((root) => isInside(canonicalise(root), canonical));
+  const realOk = activeWorkspaceRoots().some((root) => isInside(canonicalise(root), canonical));
 
   if (isProtected(abs) || isProtected(canonical)) {
     throw new SafePathError(
@@ -141,7 +178,7 @@ export function resolveInWorkspace(input) {
     const why = lexicalOk && !realOk ? " (a symlink points outside it)" : "";
     throw new SafePathError(
       `Blocked: ${abs} is outside the allowed workspace${why}. ` +
-        `Allowed roots: ${config.workspaceRoots.join(", ")}. ` +
+        `Allowed roots: ${activeWorkspaceRoots().join(", ")}. ` +
         `Add a root to QUASNOOZE_WORKSPACE in .env if that is a mistake.`
     );
   }
@@ -215,7 +252,7 @@ function workspaceRootOf(abs) {
   } catch {
     return null;
   }
-  for (const root of config.workspaceRoots) {
+  for (const root of activeWorkspaceRoots()) {
     if (isInside(canonicalRoot(root), canonical)) return resolve(root);
   }
   return null;
@@ -240,7 +277,7 @@ function hasControlChars(value) {
 }
 
 function showPath(abs) {
-  const rel = relative(config.workspaceRoots[0], abs);
+  const rel = relative(activeWorkspaceRoots()[0], abs);
   return rel && !rel.startsWith("..") && !isAbsolute(rel) ? rel : abs;
 }
 
@@ -523,7 +560,7 @@ function checkSource(src, opIndex, seen) {
     return { error: `operation ${opIndex}: source ${showPath(src)} does not exist.` };
   }
   const canonical = canonicalise(src);
-  for (const root of config.workspaceRoots) {
+  for (const root of activeWorkspaceRoots()) {
     if (canonical === canonicalRoot(root)) {
       return { error: `operation ${opIndex}: a workspace root cannot be moved or trashed (${showPath(src)}).` };
     }
@@ -643,6 +680,9 @@ function planTrash(ops) {
  * name exactly what was restored and what was not.
  */
 async function undoLastBatch(ctx) {
+  if (workspaceScope.getStore()) {
+    return { ok: false, output: "Undo is unavailable in coding mode: the shared journal may reference a different checkout. Inspect and undo manually." };
+  }
   const journal = loadFileJournal();
   const restorable = (entry) => entry.kind === "apply" && (entry.status === "applied" || entry.status === "pending");
   let batchId = null;
@@ -804,7 +844,7 @@ const DENY = [
 
 /** Absolute paths that are outside the workspace — worth a human's attention. */
 export function describeEscapes(command) {
-  const roots = config.workspaceRoots;
+  const roots = activeWorkspaceRoots();
   const outside = new Set();
 
   // Absolute paths, plus the two forms that expand into one. The old pattern
@@ -894,7 +934,7 @@ export function runShell(command, { cwd, timeoutMs = config.shellTimeoutMs } = {
       // Own process group, so a timeout can kill the whole tree rather than
       // just the shell it was launched from. Otherwise `sleep 300 &` survives.
       detached: process.platform !== "win32",
-      cwd: cwd && !isAbsolute(cwd) ? resolve(config.workspaceRoots[0], cwd) : cwd || config.workspaceRoots[0],
+      cwd: cwd && !isAbsolute(cwd) ? resolve(activeWorkspaceRoots()[0], cwd) : cwd || activeWorkspaceRoots()[0],
       env: childEnv(),
     });
     let stdout = "";
@@ -1817,7 +1857,7 @@ export const TOOLS = [
       const from = Math.max(0, (start_line || 1) - 1);
       const count = lines || 400;
       const slice = all.slice(from, from + count);
-      const shown = relative(config.workspaceRoots[0], abs) || abs;
+      const shown = relative(activeWorkspaceRoots()[0], abs) || abs;
       const header = `${shown} · lines ${from + 1}-${from + slice.length} of ${all.length}`;
       // A claim "your config says X" is checkable only if the reader can see
       // which file this turn read. Register it; the model cites it as [n].
@@ -1850,7 +1890,7 @@ export const TOOLS = [
       await mkdir(dirname(abs), { recursive: true });
       await writeFile(abs, content, "utf8");
       const bytes = Buffer.byteLength(content, "utf8");
-      return { ok: true, output: `Wrote ${bytes} bytes to ${relative(config.workspaceRoots[0], abs) || abs}` };
+      return { ok: true, output: `Wrote ${bytes} bytes to ${relative(activeWorkspaceRoots()[0], abs) || abs}` };
     },
   },
   {
@@ -2587,7 +2627,7 @@ export const TOOLS = [
       if (!existsSync(target)) {
         return { ok: false, output: `${res.used} reported success but wrote nothing to the target path.` };
       }
-      return { ok: true, output: `Screenshot saved to ${relative(config.workspaceRoots[0], target) || target}` };
+      return { ok: true, output: `Screenshot saved to ${relative(activeWorkspaceRoots()[0], target) || target}` };
     },
   },
   {
@@ -3085,8 +3125,9 @@ function trackerWriteApproval(ctx) {
 
 /** One repository, one adapter: the tracker root is the owner's choice, never a tool argument. */
 async function trackerAdapterFor(args = {}) {
+  if (workspaceScope.getStore()) throw new TrackerError(TRACKER_CODES.NO_APPROVAL, "Tracker tools are unavailable in coding mode because their configured storage may be outside the worktree.");
   const { registry } = await import("./tracker/setup.js");
-  const repoDir = typeof args.repo === "string" && args.repo.trim() ? args.repo : config.workspaceRoots[0];
+  const repoDir = typeof args.repo === "string" && args.repo.trim() ? args.repo : activeWorkspaceRoots()[0];
   const adapter = await registry.adapterFor(repoDir);
   return { adapter, repoDir };
 }
@@ -3379,7 +3420,7 @@ export async function loadLocalTools({ dir = config.toolsDir, log = console } = 
   try {
     root = realpathSync(resolve(String(dir).replace(/^~(?=$|[\\/])/, homedir())));
     // Model-writable code would turn a later restart into an approval bypass.
-    if (config.workspaceRoots.some(workspace => within(canonicalise(workspace), root))) {
+    if (activeWorkspaceRoots().some(workspace => within(canonicalise(workspace), root))) {
       throw new Error('PINCH_TOOLS_DIR must be outside every PINCH_WORKSPACE root');
     }
     entries = await readdir(root, { withFileTypes: true });

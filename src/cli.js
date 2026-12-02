@@ -591,7 +591,7 @@ async function main() {
     return;
   }
 
-  const [{ formatActionPreview }, { loadLocalTools }, { runAgent, answerApprovalByChannel, pendingApprovals }] =
+  const [{ formatActionPreview }, { loadLocalTools }, { runAgent, answerApproval, answerApprovalByChannel, pendingApprovals }] =
     await Promise.all([
       import("./action-preview.js"),
       import("./tools.js"),
@@ -605,6 +605,10 @@ async function main() {
       // no bubble to put it in, so the label has to do that job.
       process.stdout.write(`${C.dim(`  ⌁ plan (${event.steps.length} steps, not an approval)` )}\n`);
       for (const step of event.steps) process.stdout.write(C.dim(`    ${step.n}. ${step.label.slice(0, 110)}\n`));
+    } else if (event.type === "coding_preview") {
+      process.stdout.write(`  coding worktree review: ${JSON.stringify(event.offer, null, 2)}\n`);
+    } else if (event.type === "config_scan") {
+      process.stdout.write(`  config preflight: ${JSON.stringify(event.report)}\n`);
     } else if (event.type === "tool_repair") process.stdout.write(C.dim(`  ↻ repairing arguments for ${event.name} (one attempt)\n`));
     else if (event.type === "tool") process.stdout.write(`${C.gold("  🔧")} ${C.dim(`${event.name}: ${event.label}`)}\n`);
     else if (event.type === "tool_done") {
@@ -612,6 +616,9 @@ async function main() {
       process.stdout.write(`${icon} ${C.dim(String(event.preview).split("\n")[0].slice(0, 100))}\n`);
     } else if (event.type === "approval") {
       process.stdout.write(`\n  ${C.gold("✦ permission:")} ${event.description}${event.preview ? "\n" + formatActionPreview(event.preview) : ""}\n  ${C.dim("allow? [y/N] ")}`);
+      // The agent is waiting for this answer, so the outer chat loop cannot
+      // read it. Resolve this specific approval directly while the turn waits.
+      void rl.question("").then((answer) => answerApproval(event.id, /^(y|yes)$/i.test(answer.trim())), () => answerApproval(event.id, false));
     }
   }
 

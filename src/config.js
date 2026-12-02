@@ -120,6 +120,8 @@ export const config = Object.freeze({
   // Opt-in (issue #108): the design-then-approve workflow. Off by default, so
   // `/plan …` is ordinary text on a machine where the owner never asked for it.
   workflow: bool(env.PINCH_WORKFLOW, false),
+  // Worktree coding mode is an explicit owner opt-in, separate from workflow designs.
+  codingMode: bool(env.QUASNOOZE_CODING_MODE, false),
   autoApprove: desktopRequested ? false : bool(env.PINCH_AUTO_APPROVE, false),
   // Read-only shell commands run without a prompt; everything else still asks.
   // Off restores "ask for every shell command", which is the old behaviour.
