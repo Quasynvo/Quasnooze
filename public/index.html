@@ -1308,6 +1308,21 @@ async function send() {
               `<div class="note">${String(data.note || "Not an approval — every step still asks.").replace(/</g,"&lt;")}</div>`;
             steps.insertBefore(box, thinking);
             scrollDown();
+          } else if (data.type === "coding_preview") {
+            const offer = data.offer || {};
+            const box = document.createElement("div");
+            box.className = "plan";
+            const title = document.createElement("b");
+            title.textContent = "Coding worktree review — no action taken yet";
+            const details = document.createElement("pre");
+            details.style.whiteSpace = "pre-wrap";
+            details.textContent = [`Repository: ${offer.root}`, `Base: ${offer.baseSha}`, `Branch: ${offer.branch}`, `Worktree: ${offer.path}`,
+              "Changes:", ...(offer.changes || []).map(c => `  ${c.kind}: ${c.path}`),
+              "Existing worktrees:", ...(offer.existing || []).map(p => `  ${p}`),
+              "Not a sandbox; approval does not authorize other actions."].join("\n");
+            box.append(title, details);
+            steps.insertBefore(box, thinking);
+            scrollDown();
           } else if (data.type === "config_scan") {
             const report = data.report || {};
             const box = document.createElement("div");

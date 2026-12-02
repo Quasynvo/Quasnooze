@@ -24,7 +24,8 @@ import { createSources, addSource, listSources } from "./sources.js";
 import { validateCitations, renderSourceBlock } from "./citations.js";
 import { classifyCommand, classifySystemControl, classifyToolAction, describeTier, detectCommitProposal, READ as TIER_READ, BLOCKED as TIER_BLOCKED } from "./risk.js";
 import { POLICY_DECISIONS, resolveHarnessPipeline } from "./harness/events.js";
-import { TOOL_MAP, DANGEROUS, toolSchemas, SafePathError, screenCommand, isClipboardEnabled, isTrackerEnabled, TRACKER_TOOL_NAMES } from "./tools.js";
+import { TOOL_MAP, DANGEROUS, toolSchemas, SafePathError, screenCommand, isClipboardEnabled, isTrackerEnabled, TRACKER_TOOL_NAMES, withWorkspaceRoots, activeWorkspaceRoots, isWorkspaceScoped } from "./tools.js";
+import { inspectCodingRepo, createCodingWorktree, codingSession, bindCodingSession, releaseCodingSession } from "./agent/worktree.js";
 import { mintWriteApproval } from "./tracker/adapter.js";
 import { loadSession, appendMessage, loadMemory } from "./store.js";
 import { auditReply, renderGuardNote, sanitizeTraceEntry } from "./guard.js";
@@ -81,6 +82,7 @@ const APPROVAL_TIMEOUT_MS = 10 * 60 * 1000;
 /* ───────────────────────────── approvals ───────────────────────────────── */
 
 const approvals = new Map(); // id -> { resolve, timer, channel, description, createdAt }
+const pendingCodingSessions = new Set();
 
 /**
  * Session-scoped approval grants: sessionId -> Set of grant keys.
@@ -419,7 +421,7 @@ async function handleWorkflowCommand({ command, sessionId, channel, onEvent, act
   return { execute: { id: active.id, plan: began.plan } };
 }
 
-export async function runAgent({
+async function runAgentTurn({
   sessionId,
   text,
   attachments = [],
@@ -476,6 +478,58 @@ export async function runAgent({
     sources: [],
     ms: Date.now() - startedAt,
   });
+
+  // Explicit human slash command only; model/tool output cannot select a repo
+  // or approve a worktree. A worktree is not a sandbox and has shared Git data.
+  const codingCommand = !attachments.length && /^\/coding(?:\s|$)/i.test(String(text).trim()) ? String(text).trim() : null;
+  if (codingCommand) {
+    if (!config.codingMode) return simpleTurn("Coding worktrees are disabled. Set QUASNOOZE_CODING_MODE=on to opt in.");
+    if (unattended) return simpleTurn("Coding worktrees require an interactive person; no action was taken.");
+    if (!sessionId || typeof sessionId !== "string") return simpleTurn("Coding mode requires a session.");
+    if (/^\/coding\s+off$/i.test(codingCommand)) {
+      if (pendingCodingSessions.has(sessionId)) return simpleTurn("A coding worktree approval is pending. Deny it or cancel that turn before releasing coding mode.");
+      const had = releaseCodingSession(sessionId);
+      return simpleTurn(had ? "Coding mode released for this session. The worktree and branch were not deleted; inspect and remove them manually with separate consent." : "No coding worktree is active for this session.");
+    }
+    const match = /^\/coding\s+prepare\s+([^\r\n]+)$/i.exec(codingCommand);
+    if (!match) return simpleTurn("Use /coding prepare <workspace-repository-path> or /coding off. This does not merge or delete anything.");
+    if (isArmed()) return simpleTurn(freezeMessage());
+    if (codingSession(sessionId)) return simpleTurn("This session already has a coding worktree. Use /coding off before selecting another.");
+    if (pendingCodingSessions.has(sessionId)) return simpleTurn("A coding worktree decision is already pending in this session.");
+    pendingCodingSessions.add(sessionId);
+    try {
+      const offer = await inspectCodingRepo(match[1].trim(), { enabled: true, signal });
+      onEvent({ type: "coding_preview", offer });
+      if (activeHarness) {
+        const preflight = await activeHarness.beforeTool({ sessionId, channel, autonomy, round: 1,
+          tool: { name: "coding_worktree_create", dangerous: true }, args: {}, risk: null }, { signal, secrets: turnSecrets() });
+        if (preflight.event.configScan) onEvent({ type: "config_scan", report: preflight.event.configScan });
+        if (preflight.decision === POLICY_DECISIONS.DENY || preflight.cancelled || preflight.failedClosed) {
+          return simpleTurn(`Worktree creation refused by policy (${preflight.reason || "policy"}). Nothing was created.`);
+        }
+      }
+      const summary = `Create worktree ${offer.path} on new branch ${offer.branch}, pinned to ${offer.baseSha}. ` +
+        `Original checkout: ${offer.root}. ${offer.changes.length} dirty or untracked entries; ${offer.existing.length} existing worktree(s). ` +
+        `This is not a sandbox: shell, Git metadata, network, hooks and scripts can reach the host. No merge, delete, install or test is approved.`;
+      const preview = sanitizeActionPreview({ status: "supported", tool: "coding", action: "create-worktree", target: offer.path, riskRationale: "A linked worktree shares Git metadata and is not a sandbox.", effectSummary: `Create branch ${offer.branch} at ${offer.baseSha}; no merge or deletion.` }, turnSecrets());
+      const safeSummary = approvalDescription(summary, turnSecrets());
+      const approval = createApproval({ channel, sessionId, description: safeSummary, preview });
+      onEvent({ type: "approval", id: approval.id, description: safeSummary, preview });
+      const allowed = await awaitApprovalWithSignal(approval, signal);
+      if (!allowed || signal?.aborted) return simpleTurn("Worktree creation was denied or cancelled. Nothing was created.");
+      if (isArmed()) return simpleTurn(freezeMessage());
+      const created = await createCodingWorktree(offer, { approved: true, autonomy, signal });
+      bindCodingSession(sessionId, created);
+      if (activeHarness) {
+        try { await activeHarness.afterTool({ sessionId, channel, autonomy, round: 1, tool: { name: "coding_worktree_create", dangerous: true }, ok: true, status: "ok" }, { secrets: turnSecrets() }); } catch { /* observers cannot undo or alter an action */ }
+      }
+      return simpleTurn(`Coding worktree created at ${created.path} on ${created.branch}, pinned to ${created.baseSha}. File tools in this session use this root; normal approvals still apply. Shell and shared Git metadata are not sandboxed. Use /coding off to release the session; no worktree is deleted automatically.`);
+    } catch (error) {
+      return simpleTurn(`Coding worktree refused: ${String(error.message).slice(0, 600)} No automatic cleanup was attempted.`);
+    } finally {
+      pendingCodingSessions.delete(sessionId);
+    }
+  }
 
   // ── the opt-in design workflow (issue #108) ─────────────────────────────
   // Intercepted here, before the loop, so `/plan` costs one model call and runs
@@ -800,7 +854,7 @@ export async function runAgent({
     ? buildConversationPrompt({ channel })
     : talk.kind === "talk"
       ? buildTalkPrompt({ channel, userText: text })
-      : withSkillIndex(buildSystemPrompt({ channel }), skillIndex);
+      : withSkillIndex(buildSystemPrompt({ channel, workspaceRoots: activeWorkspaceRoots(), codingWorktree: isWorkspaceScoped() }), skillIndex);
   let messages = [
     { role: "system", content: systemContent },
     // Notes sit between the policy and the conversation: read after the rules,
@@ -1038,7 +1092,7 @@ export async function runAgent({
       const classifiedShell =
         tool.name === "shell" && (config.riskTiers || activeHarness)
           ? classifyCommand(call.arguments?.command, {
-              workspaceRoots: config.workspaceRoots,
+              workspaceRoots: activeWorkspaceRoots(),
               cwd: call.arguments?.cwd,
             })
           : null;
@@ -1186,7 +1240,7 @@ export async function runAgent({
 
       const toolRisk = classifyToolAction(tool.name);
       const baselineMustAsk = DANGEROUS.has(tool.name) && !config.autoApprove && tier?.tier !== TIER_READ && !sessionGranted;
-      const policyMustAsk = toolRisk.freshApproval ||
+      const policyMustAsk = (isWorkspaceScoped() && DANGEROUS.has(tool.name)) || toolRisk.freshApproval ||
         policyDecision === POLICY_DECISIONS.ASK ||
         (commitProposal.isCommit && (!config.autoApprove || Boolean(activeHarness)));
 
@@ -1642,3 +1696,16 @@ export async function ask(text, { channel = "cli" } = {}) {
   return answer;
 }
 
+
+/** A coding session narrows file tools for the entire turn, without global mutation. */
+export async function runAgent(options = {}) {
+  const binding = codingSession(options.sessionId);
+  // Releasing a broken/moved root must remain possible without resolving it.
+  if (!binding || (!options.attachments?.length && /^\/coding\s+off$/i.test(String(options.text || "").trim()))) return runAgentTurn(options);
+  try {
+    return await withWorkspaceRoots([binding.path], () => runAgentTurn(options));
+  } catch (error) {
+    if (!(error instanceof SafePathError)) throw error;
+    return { text: `Coding worktree unavailable: ${error.message} Release it with /coding off after manual inspection.`, sessionId: options.sessionId, trace: [], guard: [], sources: [], ms: 0, firstTextMs: null, error: null };
+  }
+}

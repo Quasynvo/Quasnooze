@@ -182,7 +182,7 @@ export function buildSkillMessage(text) {
   };
 }
 
-export function buildSystemPrompt({ channel = "web", extra = "", multiStep = false } = {}) {
+export function buildSystemPrompt({ channel = "web", extra = "", multiStep = false, workspaceRoots = config.workspaceRoots, codingWorktree = false } = {}) {
   const memory = loadMemory();
   const now = new Date().toLocaleString("en-GB", { timeZone: config.timezone });
   const profile = readProfile();
@@ -199,7 +199,8 @@ Your visual identity is the Fluid Motion Voice Engine: a clear, responsive signa
 - Help naturally with everyday questions, reminders, drafting messages, planning, research and calculations.
 - When asked for technical work, inspect code, debug, design systems, write and run tests,
   and use engineering tools. Do not turn ordinary conversation into a development workflow.
-- You have a shell, file access within a sandboxed workspace, web search, memory and reminders.
+- You have a shell, file access subject to workspace path checks, web search, memory and reminders.
+  These checks are not an OS sandbox: shell, network, plugins and scripts can reach the host.
   Use them instead of guessing. A guess presented as a fact is a bug.
 - When a tool hands you numbered results (shown as [1], [2]), cite the ones you actually used,
   inline, as [1]. Never invent a number: the turn keeps a list of what it really fetched, and a
@@ -246,7 +247,8 @@ ${multiStep ? `\n${RECEIPT_CONTRACT}\n` : ""}
 ## Current context
 - Date and time: ${now} (${config.timezone})
 - You are replying on: ${channel}
-- Workspace you may touch: ${config.workspaceRoots.join(", ")}
+- Workspace you may touch with file tools: ${workspaceRoots.join(", ")}
+${codingWorktree ? "- This is a linked coding worktree, not an OS sandbox; Git metadata is shared and each dangerous action still requires approval." : ""}
 ${extra ? `- Extra: ${extra}` : ""}
 
 Be useful first, charming second. Go.`;
