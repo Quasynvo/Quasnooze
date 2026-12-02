@@ -130,10 +130,10 @@ function toOllamaMessages(messages) {
 
 async function fitWithTrimHook(
   messages,
-  { tools = [], maxTokens = ctx.numPredict, onBeforeContextTrim } = {},
+  { tools = [], maxTokens = ctx.numPredict, onBeforeContextTrim, mustKeep = [] } = {},
 ) {
-  const { messages: fitted, dropped, tokens } = fit(messages, { tools, numPredict: maxTokens });
-  if (dropped > 0 && typeof onBeforeContextTrim === "function") {
+  const { messages: fitted, dropped, tokens, compacted } = fit(messages, { tools, numPredict: maxTokens, mustKeep });
+  if ((dropped > 0 || compacted.length) && typeof onBeforeContextTrim === "function") {
     try {
       await onBeforeContextTrim({
         totalMessages: messages.length,
@@ -142,12 +142,15 @@ async function fitWithTrimHook(
         estimatedTokens: tokens,
         numCtx: ctx.numCtx,
         numPredict: maxTokens,
+        // Which reserved (policy-adjacent) messages had to be compacted, by
+        // length only: their content is the owner's notes, not telemetry.
+        compacted: compacted.map((c) => ({ role: c.role, before: c.before, after: c.after })),
       });
     } catch {
       // Observational callback only: never alter or fail context trimming.
     }
   }
-  return { fitted, dropped };
+  return { fitted, dropped, compacted };
 }
 
 const ollama = {
@@ -162,6 +165,7 @@ const ollama = {
       maxTokens = ctx.numPredict,
       think = config.llm.ollamaThink,
       onBeforeContextTrim,
+      mustKeep,
     } = {},
   ) {
     // Trim to the window *before* the provider does it for us. Ollama drops
@@ -170,6 +174,7 @@ const ollama = {
       tools,
       maxTokens,
       onBeforeContextTrim,
+      mustKeep,
     });
     const body = {
       model: model || config.llm.ollamaModel,
@@ -283,7 +288,7 @@ const openai = {
 
   async chat(
     messages,
-    { tools = [], model, onDelta, maxTokens = ctx.numPredict, onBeforeContextTrim } = {},
+    { tools = [], model, onDelta, maxTokens = ctx.numPredict, onBeforeContextTrim, mustKeep = [] } = {},
   ) {
     if (!config.llm.openaiKey) throw new QuasError(CODES.NEED_AUTH, "OPENAI_API_KEY is not set", { provider: "openai" });
     // The spend cap trips before money leaks: today's spend comes from the
@@ -302,6 +307,7 @@ const openai = {
       tools,
       maxTokens,
       onBeforeContextTrim,
+      mustKeep,
     });
     const body = {
       model: model || config.llm.openaiModel,
@@ -387,12 +393,13 @@ const openai = {
 const mock = {
   name: "mock",
 
-  async chat(messages, { tools = [], maxTokens = ctx.numPredict, onDelta, onBeforeContextTrim } = {}) {
+  async chat(messages, { tools = [], maxTokens = ctx.numPredict, onDelta, onBeforeContextTrim, mustKeep } = {}) {
     if (typeof onBeforeContextTrim === "function") {
       const { fitted } = await fitWithTrimHook(messages, {
         tools,
         maxTokens,
         onBeforeContextTrim,
+        mustKeep,
       });
       messages = fitted;
     }

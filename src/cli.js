@@ -43,6 +43,197 @@ repair or stops — it never guesses a target. --unattended stops on drift
 without asking: there is nobody to repair with.`;
 
 /**
+ * The instruction-skill half of `quasnooze skills` (issue #151).
+ *
+ * The other half — compile, show, approve, revoke, delete, replay — manages
+ * *compiled* skills, which are executable memory. These subcommands manage
+ * *instruction* skills, which are notes. They share a noun and nothing else, so
+ * the executable verbs keep their names and the instruction verbs are additive
+ * and non-destructive: `ls`, `show`, `enable`, `disable`, `scan`, `test`,
+ * `example`, `tasks`.
+ *
+ * Nothing here executes a skill. `scan` reads, `enable` records a digest,
+ * `disable` deletes a record, `test` prints what a turn would load. An install
+ * subcommand does not exist — there is no marketplace to install from, and a
+ * path that could fetch one is a path this feature does not have.
+ */
+const INSTRUCTION_USAGE = `quasnooze skills ls [--json]        instruction skills in the trusted directory, and their state
+quasnooze skills show <id>           one manifest, its digest, and what enabled it
+quasnooze skills enable <id>         approve this CONTENT (bound to its sha256)
+quasnooze skills disable <id>        revoke; the file stays on disk
+quasnooze skills scan                every refusal, with the file and the reason
+quasnooze skills test "<message>"    what a turn with this message would load (no model, no tools)
+quasnooze skills fixtures            run the bundled routing fixtures (no model, no tools)
+quasnooze skills tasks               the task vocabulary a manifest may name
+quasnooze skills example [id]        print a starter manifest (writes nothing)
+
+Instruction skills are notes in JSON you own: they cannot grant a tool, run
+code, install anything or change the system prompt. Set QUASNOOZE_SKILLS_DIR to
+an absolute path outside the workspace, then enable each skill by content
+digest after reading it. See docs/SKILLS.md.`;
+
+async function runInstructionSkillsCli(sub, name, args) {
+  const C = {
+    dim: (s) => `\x1b[2m${s}\x1b[0m`,
+    bold: (s) => `\x1b[1m${s}\x1b[0m`,
+    teal: (s) => `\x1b[38;5;79m${s}\x1b[0m`,
+    gold: (s) => `\x1b[38;5;214m${s}\x1b[0m`,
+    red: (s) => `\x1b[38;5;203m${s}\x1b[0m`,
+  };
+  const { scanSkills, enableSkill, disableSkill, enabledSkills } = await import("./skills/loader.js");
+  const { validateInstructionManifest, manifestDigest } = await import("./skills/instruction-manifest.js");
+  const { exampleManifest } = await import("./skills/loader.js");
+  const { describeRegistry } = await import("./agent/instruction-skills.js");
+  const { describeTasks, classifyTask } = await import("./skills/task-match.js");
+  const { selectSkills, renderSelection } = await import("./skills/select.js");
+  const { config } = await import("./config.js");
+  // `quasnooze skills scan --json` puts the flag in `name`; treat both slots as
+  // one argument list so a flag is a flag wherever it sits.
+  const argv = [name, ...args].filter((x) => typeof x === "string" && x !== "");
+  const report = describeRegistry();
+
+  const requireDir = () => {
+    if (report.dir) return true;
+    console.error(C.red(`skills: registry unusable (${report.reason})`));
+    if (report.detail) console.error(C.dim(`  ${report.detail}`));
+    console.error(C.dim("  set QUASNOOZE_SKILLS_DIR to an absolute path outside QUASNOOZE_WORKSPACE"));
+    process.exitCode = 1;
+    return false;
+  };
+
+  if (sub === "ls" || sub === "list") {
+    if (argv.includes("--json")) {
+      console.log(JSON.stringify(report, null, 2));
+      return;
+    }
+    if (!report.dir) {
+      console.log(C.gold(`no registry: ${report.reason}`));
+      console.log(C.dim(`  ${report.detail ?? ""}`));
+      return;
+    }
+    console.log(`${C.dim("registry")} ${report.dir}  ${C.dim(`mode=${config.skillsMode || "auto"} ${report.enabled} enabled`)}`);
+    if (!report.skills.length) {
+      console.log(C.dim("nothing loadable — `quasnooze skills example > <dir>/review.v1.0.0.json` starts one"));
+    }
+    for (const skill of report.skills) {
+      const badge = skill.state === "enabled" ? C.teal("enabled") : skill.state === "changed" ? C.gold("changed — re-review") : skill.state === "duplicate" ? C.red("duplicate id") : C.dim("not enabled");
+      console.log(`  ${C.bold(skill.id.padEnd(22))} v${skill.version.padEnd(8)} ${skill.task.padEnd(15)} ${badge}  ${C.dim(skill.name)}`);
+    }
+    if (report.rejected.length) console.log(C.gold(`  ${report.rejected.length} file(s) refused — \`quasnooze skills scan\` for the reasons`));
+    return;
+  }
+  if (sub === "show") {
+    if (!requireDir()) return;
+    const skill = scanSkills().skills.find((s) => s.manifest.id === name);
+    if (!skill) {
+      console.error(C.red(`skills: no skill with id ${JSON.stringify(String(name ?? ""))}`));
+      process.exitCode = 1;
+      return;
+    }
+    console.log(JSON.stringify({ file: skill.file, state: skill.state, digest: skill.digest, approved_at: skill.approved_at, manifest: skill.manifest }, null, 2));
+    return;
+  }
+  if (sub === "enable") {
+    if (!requireDir()) return;
+    const result = enableSkill(name, { dir: report.dir });
+    console.log(`${C.teal("enabled")} ${result.id} v${result.version} — content digest ${result.digest.slice(0, 12)}…`);
+    console.log(C.dim("  editing the file invalidates this; re-read it and enable again"));
+    return;
+  }
+  if (sub === "disable") {
+    if (!requireDir()) return;
+    const result = disableSkill(name, { dir: report.dir });
+    console.log(result.disabled ? `disabled ${result.id} (the file stays)` : `${result.id} was not enabled`);
+    return;
+  }
+  if (sub === "scan") {
+    if (!requireDir()) return;
+    const summary = {
+      dir: report.dir,
+      mode: config.skillsMode,
+      skills: report.skills.map((s) => `${s.id} v${s.version} (${s.task}) — ${s.state}`),
+      rejected: report.rejected,
+      duplicates: report.duplicates,
+    };
+    if (argv.includes("--json")) console.log(JSON.stringify(summary, null, 2));
+    else {
+      for (const line of summary.skills) console.log(`  ${line}`);
+      for (const row of report.rejected) console.log(`  ${C.red("refused")} ${row.file}: ${C.dim(row.reason)}`);
+      for (const dup of report.duplicates) console.log(`  ${C.red("duplicate")} ${dup.id}: kept ${dup.kept}, ignored ${dup.ignored.join(", ")}`);
+      if (!summary.skills.length && !report.rejected.length) console.log(C.dim("nothing in the registry"));
+    }
+    if (report.rejected.length || report.duplicates.length) process.exitCode = 1;
+    return;
+  }
+  if (sub === "test") {
+    // Offline dry run: the same selector, the same renderer, no model call and
+    // no tool. This is what a real turn would see, verbatim.
+    const message = [name, ...args].filter((x) => x && !x.startsWith("--")).join(" ");
+    if (!message) {
+      console.error('usage: quasnooze skills test "review this diff"');
+      process.exitCode = 1;
+      return;
+    }
+    if (!report.dir) {
+      console.log(C.gold(`no registry (${report.reason}) — a turn would load no notes`));
+      return;
+    }
+    const task = classifyTask(message);
+    const selection = selectSkills(message, enabledSkills(scanSkills()));
+    console.log(`${C.dim("task")}  ${selection.task ?? `none (${task.reason})`}`);
+    console.log(`${C.dim("match")} ${selection.reason}`);
+    console.log(`${C.dim("loads")} ${selection.skills.map((s) => s.manifest.id).join(", ") || "nothing"}`);
+    for (const drop of selection.dropped) console.log(`  ${C.gold("skipped")} ${drop.id}: ${drop.why}`);
+    if (argv.includes("--json")) {
+      console.log(JSON.stringify(selection.skills.map((s) => ({ id: s.manifest.id, by: s.matchBy, manifest: s.manifest })), null, 2));
+    } else if (selection.skills.length) {
+      console.log(`\n${C.dim("--- exactly what the model would receive ---")}\n`);
+      console.log(renderSelection(selection));
+    }
+    return;
+  }
+  if (sub === "fixtures") {
+    // The routing decision this feature makes is the one thing an owner cannot
+    // see by reading a manifest: does *this* sentence select *that* skill? Nine
+    // positive cases (one per task) and negative cases that must select
+    // nothing, all through the same matcher a real turn uses. No model, no
+    // tools, no network — a fixture that needed a model would not be a test.
+    const { runFixtures } = await import("./skills/fixtures.js");
+    const result = runFixtures({ skills: report.dir ? report.skills : [] });
+    if (argv.includes("--json")) {
+      console.log(JSON.stringify(result, null, 2));
+    } else {
+      for (const row of result.rows) {
+        const mark = row.ok ? C.teal("ok  ") : C.red("FAIL");
+        console.log(`  ${mark} ${row.label}${row.detail ? C.dim(` — ${row.detail}`) : ""}`);
+      }
+      console.log(`\n${result.failed ? C.red(`${result.failed} of ${result.total} failed`) : `${result.total} fixture(s) pass`}`);
+      if (!report.dir) console.log(C.dim(`  registry ${report.reason} — routing was checked against the matcher only`));
+    }
+    if (result.failed) process.exitCode = 1;
+    return;
+  }
+  if (sub === "tasks") {
+    console.log(describeTasks());
+    return;
+  }
+  if (sub === "example") {
+    const id = name && !name.startsWith("--") ? name : "review-my-style";
+    const doc = exampleManifest(id);
+    validateInstructionManifest(doc); // the example is valid or this build is wrong
+    if (argv.includes("--json") || !process.stdout.isTTY) {
+      console.log(JSON.stringify(doc, null, 2));
+    } else {
+      console.log(JSON.stringify(doc, null, 2));
+      console.error(C.dim(`\nwrite it to <QUASNOOZE_SKILLS_DIR>/${doc.id}.v${doc.version}.json, read it, then:\n  quasnooze skills enable ${doc.id}\ndigest ${manifestDigest(doc).slice(0, 12)}…`));
+    }
+    return;
+  }
+  console.error(`unknown skills subcommand "${sub}"\n\n${INSTRUCTION_USAGE}`);
+  process.exitCode = 1;
+}
+
+/**
  * The skills CLI. Executes tools through the real registry on replay — the
  * one owner-facing surface where a compiled skill becomes a program again.
  * Local plugins and MCP servers are not loaded here: a skill replays the
@@ -57,7 +248,28 @@ async function runSkillsCli(args) {
   };
   if (!sub || sub === "--help" || sub === "-h" || has("--help") || has("-h")) {
     console.log(SKILLS_USAGE);
+    console.log(`\n${INSTRUCTION_USAGE}`);
     return;
+  }
+  // `create` is deliberately absent: nothing here writes a manifest. The owner
+  // writes the file (or `example >`), reads it, then enables it by digest. An
+  // install/import subcommand does not exist — there is no marketplace to
+  // fetch from and no path in this build that could reach one.
+  const INSTRUCTION_SUBCOMMANDS = new Set(["ls", "list", "show", "enable", "disable", "scan", "test", "fixtures", "tasks", "example"]);
+  // `show` exists in both worlds: an instruction id is lowercase-and-dashes and
+  // so is a compiled skill name, so `show` means the compiled skill when a file
+  // of that name exists and the instruction skill otherwise. The registry the
+  // owner configured wins only when the compiled name is absent — no ambiguity
+  // is resolved by guessing.
+  if (INSTRUCTION_SUBCOMMANDS.has(sub)) {
+    if (sub === "show") {
+      const { skillPathExists } = await import("./skills/registry.js");
+      if (skillPathExists(name)) { /* falls through to the compiled view below */ }
+      else { await runInstructionSkillsCli(sub, name, rest); return; }
+    } else {
+      await runInstructionSkillsCli(sub, name, rest);
+      return;
+    }
   }
   const { loadSkill, saveSkill, listSkills, approveSkill, revokeSkill, deleteSkill } = await import("./skills/registry.js");
   const renderError = (err) => {

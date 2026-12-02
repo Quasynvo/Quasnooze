@@ -41,7 +41,11 @@ import {
 } from "../scripts/growth.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const TODAY = "2026-10-30";
+// historyFor() stamps unknown timestamps against the real clock, so a constant
+// written on the day of authorship turns this suite into a date bomb: three
+// tests started failing twenty days later because "yesterday" was measured
+// against a hard-coded day. The fixture follows the same clock the code does.
+const TODAY = new Date().toISOString().slice(0, 10);
 
 /** A candidate that would file, unless a test says otherwise. */
 function strong(over = {}) {
@@ -278,7 +282,7 @@ test("the same fingerprint is never filed twice while it is open", () => {
 });
 
 test("a closed proposal is not re-filed inside the window", () => {
-  const yesterday = "2026-10-29T00:00:00Z";
+  const yesterday = new Date(Date.parse(`${TODAY}T00:00:00Z`) - 86_400_000).toISOString();
   const filed = [{ number: 4, state: "closed", body: "growth:fingerprint:tests:src-thing-js", updatedAt: yesterday }];
   const r = decide([strong()], filed);
   assert.equal(r.decision, "skip");
