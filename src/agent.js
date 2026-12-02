@@ -408,7 +408,7 @@ export async function runAgent({
   stages = null,
   stageAnchor = null,
 }) {
-  const activeHarness = resolveHarnessPipeline(harness, config.harnessEvents);
+  const activeHarness = resolveHarnessPipeline(harness, config.harnessEvents, { paths: config.configScanPaths, tools: config.configScanTools });
   const turnSecrets = () => [
     ...previewSecrets(),
     config.authKey,
@@ -575,6 +575,7 @@ export async function runAgent({
           },
           { signal, secrets },
         );
+        if (fastPolicy.event.configScan) onEvent({ type: "config_scan", report: fastPolicy.event.configScan });
         if (fastPolicy.decision === POLICY_DECISIONS.DENY) {
           const reason = fastPolicy.cancelled ? "cancelled" : fastPolicy.reason || "policy";
           const reply = fastPolicy.cancelled
@@ -596,7 +597,7 @@ export async function runAgent({
         }
         if (fastPolicy.decision === POLICY_DECISIONS.ASK) {
           const preview = buildActionPreview(fast.name, fast.args, { risk: null, secrets });
-          const description = approvalDescription(describeCall(fast.name, fast.args), secrets);
+          const description = approvalDescription(describeCall(fast.name, fast.args) + (fastPolicy.reason === "config-scan-review-findings" ? " — configuration scan found risks; inspect the preflight report before approving." : ""), secrets);
           const approval = createApproval({ channel, sessionId, description, preview });
           onEvent({ type: "approval", id: approval.id, description, preview });
           const allowed = await awaitApprovalWithSignal(approval, signal);
@@ -968,6 +969,7 @@ export async function runAgent({
       let policyCancelled = false;
       let policyFailedClosed = false;
       let policyUnattendedRefused = false;
+      let beforeScanWarning = "";
 
       if (activeHarness) {
         const secrets = turnSecrets();
@@ -984,6 +986,10 @@ export async function runAgent({
           },
           { signal, secrets },
         );
+        if (beforeOut.event.configScan) {
+          beforeScanWarning = beforeOut.event.configScan.findings.slice(0, 3).map((f) => `${f.path}:${f.line} ${f.severity} ${f.rule}`).join("; ");
+          onEvent({ type: "config_scan", report: beforeOut.event.configScan });
+        }
         policyDecision = beforeOut.decision;
         policyReason = beforeOut.reason;
         policyCancelled = Boolean(beforeOut.cancelled);
@@ -1112,9 +1118,9 @@ export async function runAgent({
         // The scope of a yes is part of the question: a session-grantable
         // approval says so in the prompt itself, never retroactively.
         const description = approvalDescription(
-          grantKey
+          (grantKey
             ? `${label}\nApproving also allows further volume/media control in this session without asking again. Lock and sleep always ask.`
-            : label,
+            : label) + (beforeScanWarning ? ` — config scan: ${beforeScanWarning}; review the preflight report before approving.` : ""),
           secrets,
         );
         const approval = createApproval({ channel, sessionId, description, preview });

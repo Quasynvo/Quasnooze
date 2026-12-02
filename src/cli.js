@@ -358,6 +358,18 @@ async function runScoutCli(args) {
 
 async function main() {
   const [mode, ...rest] = process.argv.slice(2);
+  if (mode === "config-scan") {
+    if (!rest.length || rest.includes("--help")) {
+      console.log("quasnooze config-scan <workspace-file> [workspace-file ...]\nRead-only local heuristic scan. See docs/CONFIG-SCAN.md.");
+      if (!rest.length) process.exitCode = 1;
+      return;
+    }
+    const { scanConfigFiles } = await import("./security/config-scan.js");
+    const report = await scanConfigFiles(rest);
+    console.log(JSON.stringify(report, null, 2));
+    if (!report.complete || report.findings.length) process.exitCode = 1;
+    return;
+  }
   if (mode === "scout") { await runScoutCli(rest); return; }
   if (mode === "tracker") { await runTrackerCli(rest); return; }
   if (mode === "providers") { await runProvidersCli(rest); return; }

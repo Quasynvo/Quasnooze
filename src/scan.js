@@ -63,3 +63,40 @@ export async function readHead(path, cap) {
     await handle.close();
   }
 }
+
+/**
+ * Read an explicitly selected regular file after verifying the opened descriptor.
+ * O_NONBLOCK prevents a replaced FIFO from hanging. Linux's descriptor link lets
+ * the caller check the actual opened object before any bytes are read. Other
+ * platforms fail closed: Node has no portable openat/handle-to-path API.
+ */
+export async function readVerifiedFile(path, cap, verifyOpenedPath) {
+  const { constants } = await import("node:fs");
+  const { realpath } = await import("node:fs/promises");
+  if (process.platform !== "linux" || !constants.O_NOFOLLOW) {
+    const error = new Error("descriptor verification unavailable");
+    error.code = "UNSUPPORTED";
+    throw error;
+  }
+  const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const stat = await handle.stat();
+    if (!stat.isFile()) {
+      const error = new Error("not a regular file");
+      error.code = "NOT_FILE";
+      throw error;
+    }
+    const actual = await realpath(`/proc/self/fd/${handle.fd}`);
+    await verifyOpenedPath(actual);
+    const buffer = Buffer.alloc(cap + 1);
+    let offset = 0;
+    while (offset < buffer.length) {
+      const { bytesRead } = await handle.read(buffer, offset, buffer.length - offset, offset);
+      if (!bytesRead) break;
+      offset += bytesRead;
+    }
+    return { bytes: buffer.subarray(0, Math.min(offset, cap)), truncated: offset > cap };
+  } finally {
+    await handle.close();
+  }
+}
