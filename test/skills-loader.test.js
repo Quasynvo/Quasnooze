@@ -69,7 +69,7 @@ const {
   modeProblem,
 } = await import("../src/skills/loader.js");
 const { selectSkills, renderSelection, renderSkillBlock, compactSelection, renderSkillIndex, fitWithSkills } = await import("../src/skills/select.js");
-const { runFixtures, TASK_FIXTURES } = await import("../src/skills/fixtures.js");
+const { runFixtures } = await import("../src/skills/fixtures.js");
 
 /** A scratch registry per test, so one test's refusal cannot hide another's. */
 function registry(t) {
