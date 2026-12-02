@@ -25,6 +25,7 @@
 
 import { BLOCKED, detectCommitProposal } from "../risk.js";
 import { DANGEROUS, TOOLS } from "../tools.js";
+import { scanConfigFiles, CONFIG_SCAN_LIMITS } from "../security/config-scan.js";
 
 export const EVENT_TYPES = Object.freeze({
   BEFORE_TOOL: "beforeTool",
@@ -122,6 +123,7 @@ const ALLOWED_PIPELINE_OPTIONS = new Set([
   "maxEvents",
   "policyChecks",
   "observers",
+  "configScan",
 ]);
 
 const ALLOWED_DECLARATIVE_OPTIONS = new Set([
@@ -130,6 +132,7 @@ const ALLOWED_DECLARATIVE_OPTIONS = new Set([
   "rules",
   "timeoutMs",
   "maxEvents",
+  "configScan",
 ]);
 
 const POLICY_STAGES = new Set([EVENT_TYPES.BEFORE_TOOL, EVENT_TYPES.BEFORE_COMMIT]);
@@ -500,6 +503,21 @@ export function createHarnessPipeline(options = {}) {
     ruleSet.add("unattended-ask-guard");
   }
 
+  // Opt-in, explicitly selected owner paths and tool names. No dynamic hooks.
+  let configScan = null;
+  if (options.configScan !== undefined) {
+    const spec = options.configScan;
+    if (!spec || typeof spec !== "object" || Array.isArray(spec) ||
+        Object.keys(spec).some((k) => !["paths", "tools"].includes(k)) ||
+        !Array.isArray(spec.paths) || !spec.paths.length || spec.paths.length > CONFIG_SCAN_LIMITS.files ||
+        spec.paths.some((p) => typeof p !== "string" || !p.trim() || p.length > CONFIG_SCAN_LIMITS.pathLength) ||
+        !Array.isArray(spec.tools) || !spec.tools.length || spec.tools.length > 32 ||
+        spec.tools.some((t) => typeof t !== "string" || !/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(t))) {
+      throw new HarnessConfigError("configScan requires explicit bounded paths and tool names");
+    }
+    configScan = { paths: [...spec.paths], tools: new Set(spec.tools) };
+  }
+
   const rawTimeout = options.timeoutMs ?? HARNESS_LIMITS.defaultTimeoutMs;
   if (!Number.isFinite(rawTimeout) || rawTimeout <= 0) {
     throw new HarnessConfigError("timeoutMs must be a positive number");
@@ -681,6 +699,23 @@ export function createHarnessPipeline(options = {}) {
           ? "tool requires approval policy evaluation"
           : "non-dangerous tool";
 
+      let scan = null;
+      let scanFailed = false;
+      if (enabled && configScan?.tools.has(tool.name)) {
+        const result = await runBoundedCallback(() => scanConfigFiles(configScan.paths), null, { timeoutMs, signal });
+        if (result.status !== "ok") {
+          scanFailed = true;
+          scan = { complete: false, files: [{ path: "[selection]", status: `scan-${result.status}` }], findings: [], notice: "Scan incomplete; no safety conclusion." };
+        } else {
+          scan = result.value;
+          // Event metadata must also redact configured environment secrets from
+          // owner-supplied filenames; no file contents enter the event.
+          scan.files = scan.files.map((file) => ({ ...file, path: redactHarnessText(file.path, { secrets, maxLength: CONFIG_SCAN_LIMITS.pathLength }) }));
+          scan.findings = scan.findings.map((finding) => ({ ...finding, path: redactHarnessText(finding.path, { secrets, maxLength: CONFIG_SCAN_LIMITS.pathLength }) }));
+          scanFailed = !scan.complete;
+        }
+      }
+
       seq += 1;
       const event = deepFreeze({
         schemaVersion: 1,
@@ -702,6 +737,7 @@ export function createHarnessPipeline(options = {}) {
           why: riskWhy,
         },
         isCommit: Boolean(commit?.isCommit),
+        ...(scan ? { configScan: scan } : {}),
       });
 
       if (!enabled) {
@@ -722,6 +758,15 @@ export function createHarnessPipeline(options = {}) {
         initial = { decision: POLICY_DECISIONS.DENY, reason: "blocked-by-command-screen" };
       }
 
+      if (scanFailed) {
+        const failure = scan.files.find((file) => file.status !== "scanned")?.status || "incomplete";
+        initial = { decision: POLICY_DECISIONS.DENY, reason: `config-scan-incomplete:${failure}` };
+      } else if (scan?.findings.some((finding) => finding.block)) {
+        initial = { decision: POLICY_DECISIONS.DENY, reason: "config-scan-high-confidence-finding" };
+      } else if (scan?.findings.length && initial.decision !== POLICY_DECISIONS.DENY) {
+        initial = { decision: POLICY_DECISIONS.ASK, reason: "config-scan-review-findings" };
+      }
+
       const evaluated = await evaluatePolicyChecks(EVENT_TYPES.BEFORE_TOOL, event, initial, {
         signal,
         secrets,
@@ -731,6 +776,7 @@ export function createHarnessPipeline(options = {}) {
 
       return deepFreeze({
         ...evaluated,
+        failedClosed: evaluated.failedClosed || scanFailed,
         observerErrors,
         event,
       });
@@ -900,7 +946,7 @@ export function createHarnessPipeline(options = {}) {
  * Returns `null` when disabled (preserving legacy unconfigured turn behavior).
  * Rejects arbitrary unbranded callback objects or external hook specs.
  */
-export function resolveHarnessPipeline(harnessOption, configMode = "off") {
+export function resolveHarnessPipeline(harnessOption, configMode = "off", configuredScan = null) {
   if (harnessOption === false || harnessOption === null) return null;
 
   if (harnessOption !== undefined) {
@@ -925,14 +971,19 @@ export function resolveHarnessPipeline(harnessOption, configMode = "off") {
   }
 
   const mode = String(configMode || "off").trim().toLowerCase();
+  const hasScan = Boolean(configuredScan && (configuredScan.paths?.length || configuredScan.tools?.length));
+  if (hasScan && (!mode || ["off", "false", "0", "no"].includes(mode))) {
+    throw new HarnessConfigError("Config preflight is configured but harness events are off");
+  }
+  const scanOptions = hasScan ? { configScan: configuredScan } : {};
   if (!mode || mode === "off" || mode === "false" || mode === "0" || mode === "no") {
     return null;
   }
   if (mode === "on" || mode === "true" || mode === "1" || mode === "yes" || mode === "standard") {
-    return createHarnessPipeline({ enabled: true, profile: "standard" });
+    return createHarnessPipeline({ enabled: true, profile: "standard", ...scanOptions });
   }
   if (mode === "strict") {
-    return createHarnessPipeline({ enabled: true, profile: "strict" });
+    return createHarnessPipeline({ enabled: true, profile: "strict", ...scanOptions });
   }
   throw new HarnessConfigError(`Invalid QUASNOOZE_HARNESS_EVENTS mode "${mode}" (expected off, standard, or strict)`);
 }
