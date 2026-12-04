@@ -428,62 +428,152 @@ const mock = {
 
     const last = [...messages].reverse().find((m) => m.role === "user");
     const text = String(last?.content || "");
-    // "remind me in 20 minutes to stretch" → remind {when:"in 20 minutes", text:"stretch"}
-    const remindMatch = /^remind me (.*?) to (.+)$/i.exec(text);
-    if (remindMatch) {
-      return {
-        content: "",
-        toolCalls: [{
-          id: `mock_${Date.now()}`,
-          name: "remind",
-          arguments: { when: remindMatch[1].trim(), text: remindMatch[2].trim() },
-        }],
-        provider: "mock",
-      };
-    }
+    const emitMockReply = (reply) => {
+      if (onDelta) {
+        for (const word of reply.split(/(\s+)/)) onDelta(word);
+      }
+      return { content: reply, toolCalls: [], provider: "mock" };
+    };
 
-    const toolHints = [
-      [/^(run|exec|shell)\s+/i, "shell"],
-      [/^(read|cat|open)\s+/i, "read_file"],
-      [/^(list|ls|dir)\s*/i, "list_dir"],
-      [/remember (that )?/i, "remember"],
-      [/^search /i, "search_web"],
-      [/^(calc|math)\s+/i, "calculator"],
-    ];
-    for (const [pattern, tool] of toolHints) {
-      if (pattern.test(text)) {
-        const arg =
-          tool === "shell"
-            ? { command: text.replace(/^(run|exec|shell)\s+/i, "") }
-            : tool === "remember"
-              ? { fact: text.replace(/remember (that )?/i, "") }
-              : tool === "search_web"
-                ? { query: text.replace(/^search /i, "") }
-                : tool === "calculator"
-                  ? { expression: text.replace(/^(calc|math)\s+/i, "") }
-                  : { path: text.replace(/^(read|cat|open|list|ls|dir)\s*/i, "") || "." };
+    if (tools.length) {
+      const referents = parseMockReferents(messages.slice(0, -1));
+
+      if (/^(?:please\s+)?(?:do (?:it|that) again|repeat (?:it|that|the last action)|run (?:it|that) again)[.!?\s]*$/i.test(text)) {
+        const lastAction = referents?.lastAction;
+        if (lastAction?.tool && !lastAction.argsWithheld && lastAction.args && typeof lastAction.args === "object") {
+          return {
+            content: "",
+            toolCalls: [{
+              id: `mock_${Date.now()}`,
+              name: lastAction.tool,
+              arguments: lastAction.args,
+            }],
+            provider: "mock",
+          };
+        }
+        return emitMockReply(
+          "I don't have a previous action in this conversation to repeat — tell me what you'd like me to do.",
+        );
+      }
+
+      const ordinalMatch =
+        /^(?:please\s+)?(?:(read|cat|open|focus|minimise|minimize|close|trash|delete|remove|complete|cancel)\s+)?the\s+(first|1st|second|2nd|third|3rd|fourth|4th|fifth|5th|last)\s+(?:one|item|file|window|task|reminder|ticket|result)[.!?\s]*$/i.exec(text);
+      if (ordinalMatch) {
+        const items = Array.isArray(referents?.lastList?.items) ? referents.lastList.items : [];
+        if (!items.length) {
+          return emitMockReply("There isn't a recent list in this conversation — which item did you mean?");
+        }
+        const token = ordinalMatch[2].toLowerCase();
+        const indexMap = {
+          first: 1, "1st": 1,
+          second: 2, "2nd": 2,
+          third: 3, "3rd": 3,
+          fourth: 4, "4th": 4,
+          fifth: 5, "5th": 5,
+          last: items.length,
+        };
+        const item = items[(indexMap[token] || 0) - 1];
+        if (!item) {
+          return emitMockReply(
+            `The last list only had ${items.length} item${items.length === 1 ? "" : "s"} — which one did you mean?`,
+          );
+        }
+        const resolvedCall = resolveMockListCall(ordinalMatch[1]?.toLowerCase() || "", referents.lastList.family, item);
         return {
           content: "",
-          toolCalls: [{ id: `mock_${Date.now()}`, name: tool, arguments: arg }],
+          toolCalls: [{ id: `mock_${Date.now()}`, name: resolvedCall.name, arguments: resolvedCall.arguments }],
           provider: "mock",
         };
+      }
+
+      // "remind me in 20 minutes to stretch" → remind {when:"in 20 minutes", text:"stretch"}
+      const remindMatch = /^remind me (.*?) to (.+)$/i.exec(text);
+      if (remindMatch) {
+        return {
+          content: "",
+          toolCalls: [{
+            id: `mock_${Date.now()}`,
+            name: "remind",
+            arguments: { when: remindMatch[1].trim(), text: remindMatch[2].trim() },
+          }],
+          provider: "mock",
+        };
+      }
+
+      const toolHints = [
+        [/^(run|exec|shell)\s+/i, "shell"],
+        [/^trash\s+/i, "trash_path"],
+        [/^(read|cat|open)\s+/i, "read_file"],
+        [/^(list|ls|dir)\s*/i, "list_dir"],
+        [/remember (that )?/i, "remember"],
+        [/^search /i, "search_web"],
+        [/^(calc|math)\s+/i, "calculator"],
+      ];
+      for (const [pattern, tool] of toolHints) {
+        if (pattern.test(text)) {
+          const arg =
+            tool === "shell"
+              ? { command: text.replace(/^(run|exec|shell)\s+/i, "") }
+              : tool === "trash_path"
+                ? { operations: [{ path: text.replace(/^trash\s+/i, "").trim() }] }
+                : tool === "remember"
+                  ? { fact: text.replace(/remember (that )?/i, "") }
+                  : tool === "search_web"
+                    ? { query: text.replace(/^search /i, "") }
+                    : tool === "calculator"
+                      ? { expression: text.replace(/^(calc|math)\s+/i, "") }
+                      : { path: text.replace(/^(read|cat|open|list|ls|dir)\s*/i, "") || "." };
+          return {
+            content: "",
+            toolCalls: [{ id: `mock_${Date.now()}`, name: tool, arguments: arg }],
+            provider: "mock",
+          };
+        }
       }
     }
     const canned =
       `✦ (mock brain) I heard: "${text.slice(0, 200)}".\n\n` +
       `No real model is configured yet, so this is a canned reply used to prove the plumbing works.\n` +
       `Point LLM_PROVIDER at Ollama or an OpenAI-compatible endpoint and I'll actually think.`;
-    if (onDelta) {
-      // Emit word by word so the streaming UI can be tested without a model.
-      for (const word of canned.split(/(\s+)/)) onDelta(word);
-    }
-    return { content: canned, toolCalls: [], provider: "mock" };
+    return emitMockReply(canned);
   },
 
   async probe() {
     return { ok: true, models: ["mock"], url: "in-process" };
   },
 };
+
+function parseMockReferents(messages = []) {
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const msg = messages[i];
+    if (msg?.role !== "user" || typeof msg.content !== "string" || !msg.content.startsWith("<session-referents>\n")) {
+      continue;
+    }
+    const lines = msg.content.split("\n");
+    if (lines.length < 4 || lines.at(-1) !== "</session-referents>") continue;
+    try {
+      return JSON.parse(lines.slice(2, -1).join("\n"));
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function resolveMockListCall(verb, family, item) {
+  if (verb === "focus" || (!verb && family === "window")) return { name: "focus_window", arguments: { name: item.target } };
+  if (verb === "minimise" || verb === "minimize") return { name: "minimise_window", arguments: { name: item.target } };
+  if (verb === "close") return { name: "close_window", arguments: { name: item.target } };
+  if ((verb === "trash" || verb === "delete" || verb === "remove") && family === "file") {
+    return { name: "trash_path", arguments: { operations: [{ path: item.target }] } };
+  }
+  if (verb === "complete" || (!verb && family === "task")) return { name: "complete_task", arguments: { title: item.target } };
+  if (verb === "cancel" || (!verb && family === "reminder")) return { name: "cancel_reminder", arguments: { query: item.target } };
+  if (family === "ticket") return { name: "tracker_read_ticket", arguments: { id: item.target } };
+  if (item.kind === "url" || /^https?:\/\//i.test(item.target)) return { name: "open_url", arguments: { url: item.target } };
+  if (item.kind === "directory") return { name: "list_dir", arguments: { path: item.target } };
+  return { name: "read_file", arguments: { path: item.target } };
+}
 
 /* ──────────────────────────────── registry ─────────────────────────────── */
 

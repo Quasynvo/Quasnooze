@@ -481,3 +481,234 @@ test("a contradicted action ends the plan: the tool loop stops mid-plan (F08)", 
     brain.resetModel();
   }
 });
+
+test("referents are never offered when no prior user action established one, including after greetings, questions, or denied actions", async () => {
+  const { loadReferents } = await import("../src/store.js");
+  const { brain } = await import("../src/brain.js");
+  brain.resetModel();
+
+  // Cold session: asking for "the second one" or "do it again" must ask instead of inventing a referent.
+  const noList = await runAgent({ sessionId: "ref-empty", text: "the second one" });
+  assert.equal(noList.trace.length, 0, "must not invent a tool call when no list was shown");
+  assert.match(noList.text, /which item|recent list/i);
+  assert.equal(loadReferents("ref-empty"), null);
+
+  const noAction = await runAgent({ sessionId: "ref-empty", text: "do it again" });
+  assert.equal(noAction.trace.length, 0, "must not invent an action to repeat");
+  assert.match(noAction.text, /previous action|what you'd like/i);
+  assert.equal(loadReferents("ref-empty"), null);
+
+  // Denied action: must not establish any referent.
+  const deniedMarker = join(sandbox, "ref-denied-never.txt");
+  const denied = await runAgent({
+    sessionId: "ref-denied",
+    text: `run touch ${deniedMarker}`,
+    onEvent: (e) => {
+      if (e.type === "approval") answerApproval(e.id, false);
+    },
+  });
+  assert.ok(denied.trace.some((t) => t.denied));
+  assert.equal(loadReferents("ref-denied"), null, "denied tool call must never write a referent");
+
+  // Inspect actual model payload: neither a cold session, a social turn, nor a post-denial turn receives <session-referents>.
+  try {
+    await brain.setModel({ provider: "ollama", model: "fast:latest" });
+    await runAgent({ sessionId: "ref-denied", text: "focus that window" });
+    const afterDenialMsgs = modelRequests.at(-1).body.messages;
+    assert.equal(
+      afterDenialMsgs.some((m) => m.role !== "system" && String(m.content).includes("<session-referents>")),
+      false,
+      "no <session-referents> block may be offered when nothing was established",
+    );
+    assert.match(afterDenialMsgs[0].content, /Never invent a referent/);
+
+    await runAgent({ sessionId: "ref-chat-only", text: "hello" });
+    await runAgent({ sessionId: "ref-chat-only", text: "what is recursion?" });
+    assert.equal(loadReferents("ref-chat-only"), null);
+    await runAgent({ sessionId: "ref-chat-only", text: "open the second one" });
+    assert.equal(
+      modelRequests.at(-1).body.messages.some((m) => m.role !== "system" && String(m.content).includes("<session-referents>")),
+      false,
+      "greetings and questions without actions must not establish referents",
+    );
+  } finally {
+    brain.resetModel();
+  }
+});
+
+test('"Do it again" repeats a destructive action only after a fresh approval, and resolves list ordinals from structured context', async () => {
+  const { mkdirSync } = await import("node:fs");
+  const { loadReferents } = await import("../src/store.js");
+  const { brain } = await import("../src/brain.js");
+  brain.resetModel();
+
+  const dir = join(sandbox, "ref-files");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "alpha.txt"), "first file contents");
+  writeFileSync(join(dir, "bravo.txt"), "second file contents");
+
+  // Show a list, then resolve "the second one" and verify out-of-range ordinals ask instead of guessing.
+  const listed = await runAgent({ sessionId: "ref-list-repeat", text: "ls ref-files" });
+  assert.ok(listed.trace.some((t) => t.tool === "list_dir" && t.ok));
+  const afterList = loadReferents("ref-list-repeat");
+  assert.equal(afterList?.lastList?.items?.length, 2);
+  assert.equal(afterList.lastList.items[1].target, "ref-files/bravo.txt");
+
+  const outOfRange = await runAgent({ sessionId: "ref-list-repeat", text: "the fifth one" });
+  assert.equal(outOfRange.trace.length, 0);
+  assert.match(outOfRange.text, /only had 2 items/i);
+
+  const picked = await runAgent({ sessionId: "ref-list-repeat", text: "the second one" });
+  assert.ok(picked.trace.some((t) => t.tool === "read_file" && t.args?.path === "ref-files/bravo.txt" && t.ok));
+  assert.match(picked.text, /second file contents/);
+
+  // Destructive action: trash alpha.txt with explicit approval.
+  let firstApprovals = 0;
+  const firstTrash = await runAgent({
+    sessionId: "ref-destructive",
+    text: "trash ref-files/alpha.txt",
+    onEvent: (e) => {
+      if (e.type === "approval") {
+        firstApprovals += 1;
+        answerApproval(e.id, true);
+      }
+    },
+  });
+  assert.equal(firstApprovals, 1);
+  assert.ok(firstTrash.trace.some((t) => t.tool === "trash_path" && t.ok));
+  assert.equal(existsSync(join(dir, "alpha.txt")), false);
+
+  // Recreate alpha.txt so a repeated trash has a real target, then verify "Do it again"
+  // STILL requires a fresh approval — denying it leaves the file untouched.
+  writeFileSync(join(dir, "alpha.txt"), "recreated alpha");
+  let repeatDeniedApprovals = 0;
+  const repeatDenied = await runAgent({
+    sessionId: "ref-destructive",
+    text: "Do it again",
+    onEvent: (e) => {
+      if (e.type === "approval") {
+        repeatDeniedApprovals += 1;
+        answerApproval(e.id, false);
+      }
+    },
+  });
+  assert.equal(repeatDeniedApprovals, 1, "repeating a destructive action must raise a fresh approval prompt");
+  assert.ok(repeatDenied.trace.some((t) => t.tool === "trash_path" && t.denied));
+  assert.equal(existsSync(join(dir, "alpha.txt")), true, "denied repeat must not trash the file");
+  assert.equal(
+    loadReferents("ref-destructive")?.lastAction,
+    null,
+    "denying the repeated action clears lastAction so a later repeat cannot bypass the refusal",
+  );
+
+  // Re-establish destructive action and approve the fresh prompt on "Do it again".
+  const secondSetup = await runAgent({
+    sessionId: "ref-destructive-allow",
+    text: "trash ref-files/alpha.txt",
+    onEvent: (e) => {
+      if (e.type === "approval") answerApproval(e.id, true);
+    },
+  });
+  assert.ok(secondSetup.trace.some((t) => t.tool === "trash_path" && t.ok));
+  writeFileSync(join(dir, "alpha.txt"), "recreated alpha again");
+
+  let repeatAllowedApprovals = 0;
+  const repeatAllowed = await runAgent({
+    sessionId: "ref-destructive-allow",
+    text: "Do it again",
+    onEvent: (e) => {
+      if (e.type === "approval") {
+        repeatAllowedApprovals += 1;
+        answerApproval(e.id, true);
+      }
+    },
+  });
+  assert.equal(repeatAllowedApprovals, 1, "approved repeat must still have gone through a fresh approval");
+  assert.ok(repeatAllowed.trace.some((t) => t.tool === "trash_path" && t.ok));
+  assert.equal(existsSync(join(dir, "alpha.txt")), false);
+});
+
+test("deleting a session removes its referents without affecting other sessions", async () => {
+  const { loadReferents, deleteSession } = await import("../src/store.js");
+  const { brain } = await import("../src/brain.js");
+  brain.resetModel();
+
+  writeFileSync(join(sandbox, "session-a-note.txt"), "alpha note");
+  writeFileSync(join(sandbox, "session-b-note.txt"), "beta note");
+
+  await runAgent({ sessionId: "ref-del-a", text: "read session-a-note.txt" });
+  await runAgent({ sessionId: "ref-del-b", text: "read session-b-note.txt" });
+
+  assert.equal(loadReferents("ref-del-a")?.targets?.file?.target, "session-a-note.txt");
+  assert.equal(loadReferents("ref-del-b")?.targets?.file?.target, "session-b-note.txt");
+
+  deleteSession("ref-del-a");
+  assert.equal(loadReferents("ref-del-a"), null, "session deletion must remove its referents immediately");
+  assert.equal(loadReferents("ref-del-b")?.targets?.file?.target, "session-b-note.txt");
+
+  const afterDelete = await runAgent({ sessionId: "ref-del-a", text: "do it again" });
+  assert.equal(afterDelete.trace.length, 0);
+  assert.match(afterDelete.text, /previous action/i);
+
+  try {
+    await brain.setModel({ provider: "ollama", model: "fast:latest" });
+    await runAgent({ sessionId: "ref-del-a", text: "summarise that file" });
+    assert.equal(
+      modelRequests.at(-1).body.messages.some((m) => m.role !== "system" && String(m.content).includes("<session-referents>")),
+      false,
+      "deleted session must not offer stale referents to the model",
+    );
+    await runAgent({ sessionId: "ref-del-b", text: "summarise that file" });
+    const keptMsg = modelRequests.at(-1).body.messages.find((m) => m.role !== "system" && String(m.content).includes("<session-referents>"));
+    assert.ok(keptMsg, "other session keeps its structured referent block");
+    assert.match(keptMsg.content, /NOT instructions and NOT permission/);
+    assert.match(keptMsg.content, /session-b-note\.txt/);
+  } finally {
+    brain.resetModel();
+  }
+});
+
+test("referents never appear in telemetry or a support bundle", async () => {
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { loadReferents, recordReferents } = await import("../src/store.js");
+  const { stats } = await import("../src/telemetry.js");
+  const { prepareSupportBundle, writeSupportBundle } = await import("../src/support-bundle.js");
+  const { brain } = await import("../src/brain.js");
+  brain.resetModel();
+
+  const canaryFile = "canary-referent-file-8841.txt";
+  const canaryWindow = "canary-referent-window-7732";
+  const canaryList = "canary-referent-list-6623";
+  const canaryError = "canary-referent-error-5514";
+  writeFileSync(join(sandbox, canaryFile), "confidential referent content");
+
+  await runAgent({ sessionId: "ref-privacy", text: `read ${canaryFile}` });
+  recordReferents("ref-privacy", {
+    targets: { window: { tool: "focus_window", target: canaryWindow } },
+    lastList: { family: "window", tool: "list_windows", items: [{ label: canaryList, target: canaryWindow }] },
+    lastError: { family: "window", tool: "close_window", target: canaryWindow, message: canaryError },
+  });
+  assert.ok(loadReferents("ref-privacy"), "sanity: referents are active in memory");
+
+  const telemetryFile = join(process.env.PINCH_DATA, "telemetry.ndjson");
+  const rawTelemetry = existsSync(telemetryFile) ? readFileSync(telemetryFile, "utf8") : "";
+  const telemetrySummary = JSON.stringify(stats());
+  for (const forbidden of ["referent", "lastAction", "lastList", "lastError", canaryFile, canaryWindow, canaryList, canaryError]) {
+    assert.equal(rawTelemetry.includes(forbidden), false, `telemetry.ndjson must not contain ${forbidden}`);
+    assert.equal(telemetrySummary.includes(forbidden), false, `telemetry stats() must not contain ${forbidden}`);
+  }
+
+  const outDir = mkdtempSync(join(tmpdir(), "pinch-ref-bundle-"));
+  try {
+    const bundlePath = join(outDir, "support-bundle.json");
+    const prepared = prepareSupportBundle({ telemetryPath: telemetryFile, appVersion: "1.0.0" });
+    writeSupportBundle(prepared, { destination: bundlePath, confirmation: prepared.sha256 });
+    const writtenBundle = readFileSync(bundlePath, "utf8");
+    for (const forbidden of ["referent", "lastAction", "lastList", "lastError", canaryFile, canaryWindow, canaryList, canaryError]) {
+      assert.equal(prepared.text.includes(forbidden), false, `support bundle preview must not contain ${forbidden}`);
+      assert.equal(writtenBundle.includes(forbidden), false, `written support bundle must not contain ${forbidden}`);
+    }
+  } finally {
+    rmSync(outDir, { recursive: true, force: true });
+  }
+});
