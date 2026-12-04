@@ -57,7 +57,7 @@ jobs:
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
-          queries: security-and-quality
+          config-file: ./.github/codeql/codeql-config.yml
 
       - name: Compile Windows companion for CodeQL
         if: matrix.language == 'csharp'
