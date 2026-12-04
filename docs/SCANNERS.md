@@ -9,7 +9,7 @@ SARIF publishes it to the repository Security tab.
 | Scanner | Covers | Mode | Why |
 |---|---|---|---|
 | CodeQL (`security-and-quality`) | JavaScript/TypeScript; actions, C#, Python | **Gating** (existing) | Already shipping; `codeql.yml` adds the non-JS languages without duplicating JS, and `.github/codeql/codeql-config.yml` excludes `cs/unmanaged-code` and `cs/calls-to-unmanaged-code` for the reviewed Win32 P/Invoke host in `desktop/Companion.cs` |
-| Semgrep 1.184.0 (`p/security-audit`, `p/secrets`) | `src scripts bin public desktop` | **Gating** | Hash-pinned in `.github/scanners/semgrep-requirements.txt`; verified locally before landing: 0 findings on the scanned tree |
+| Semgrep 1.188.0 (`p/security-audit`, `p/secrets`) | `src scripts bin public desktop` | **Gating** | Hash-pinned full closure in `.github/scanners/semgrep-requirements.txt`, installed `--no-deps`: `mcp` 1.30.0 and `wcmatch` 11.2 override semgrep's own vulnerable pins (Dependabot alerts #1–#8) until upstream catches up; OpenTelemetry 1.45.2 ships with semgrep 1.188.0. Bump verified locally: scan findings identical to the previous pin |
 | Gitleaks 8.30.1 (checksum-verified binary) | Full git history, redacted | **Gating** | Verified locally over 163 commits; the only hits were canary fixtures in two test files, allowlisted by rule+path in `.gitleaks.toml` |
 | OSV-Scanner v2.7.0 (checksum-verified binary) | Dependency vulnerabilities (`.github/scanners/package-lock.json`; root `package-lock.json` stays gitignored) | Report-first | First report needs triage before it may block merges |
 | Trivy v0.76.2 (checksum-verified binary; fs: vuln+secret+misconfig, HIGH/CRITICAL) | Whole tree | Report-first (`--exit-code 0`) | Same reason; SARIF still lands in the Security tab |

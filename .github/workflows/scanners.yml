@@ -40,9 +40,13 @@ jobs:
         with:
           python-version: "3.12"
       # Version-pinned and hash-pinned from PyPI - the same pin verified
-      # locally against this tree (0 findings on the scanned directories).
+      # locally against this tree (findings identical to the previous pin).
+      # --no-deps: the file is the full dependency closure and deliberately
+      # overrides two of semgrep's own pins with patched versions (mcp
+      # 1.30.0, wcmatch 11.2) that upstream still pins vulnerable - see the
+      # header of semgrep-requirements.txt.
       - name: Install Semgrep
-        run: pip install --require-hashes -r .github/scanners/semgrep-requirements.txt
+        run: pip install --no-deps --require-hashes -r .github/scanners/semgrep-requirements.txt
       - name: Semgrep scan (gating)
         run: >-
           semgrep scan --config p/security-audit --config p/secrets
