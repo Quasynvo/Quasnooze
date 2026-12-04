@@ -98,7 +98,7 @@ public static class QuasnoozeAudio {
     static readonly string[] Allowed = { "volume_up", "volume_down", "set_volume", "mute", "unmute", "media_play_pause", "media_next", "media_previous" };
 
     static IAudioEndpointVolume Endpoint() {
-        var enumerator = (IMMDeviceEnumerator)(object)new MMDeviceEnumeratorComObject();
+        var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorComObject();
         IMMDevice device;
         Check(enumerator.GetDefaultAudioEndpoint(0 /* eRender */, 1 /* eMultimedia */, out device), "find the default playback device");
         Guid iid = typeof(IAudioEndpointVolume).GUID;
@@ -532,6 +532,20 @@ public static class QuasnoozeCompanion {
     [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr h, int id, uint modifiers, uint key);
     [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr h);
     [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr h, int id);
+    sealed class CompanionResources : IDisposable {
+        public SpeechSynthesizer Speaker;
+        public Icon BrandIcon;
+        public void Dispose() {
+            if (Speaker != null) {
+                Speaker.Dispose();
+                Speaker = null;
+            }
+            if (BrandIcon != null) {
+                BrandIcon.Dispose();
+                BrandIcon = null;
+            }
+        }
+    }
     static readonly JavaScriptSerializer Json = new JavaScriptSerializer();
     static readonly object OutputLock = new object();
     static QuasnoozeWindow Window;
@@ -539,27 +553,50 @@ public static class QuasnoozeCompanion {
     static TextBox Input;
     static Button Wake, Allow, Deny;
     static NotifyIcon Tray;
+    static CompanionResources Resources;
     static SpeechRecognitionEngine Recognizer;
     static readonly SpeechSessionGate SpeechGate = new SpeechSessionGate();
     static System.Windows.Forms.Timer SpeechStopTimer;
-    static SpeechSynthesizer Speaker;
     static Prompt CurrentPrompt;
-    static Icon BrandIcon;
     static PictureBox CompanionArt;
     static bool WantWake, Quitting, Working, FollowUps, Connected;
     static string Panel = "", Root = "", Node = "", Launcher = "", Approval = "", ApprovalText = "";
     static readonly Color Cyan = Color.FromArgb(131, 245, 237);
 
-    static void Emit(object value) { lock (OutputLock) { try { Console.Out.WriteLine(Json.Serialize(value)); Console.Out.Flush(); } catch (IOException) { } } }
+    static string JoinPath(string root, params string[] parts) {
+        char sep = Path.DirectorySeparatorChar;
+        string current = (root ?? "").TrimEnd(sep, Path.AltDirectorySeparatorChar);
+        var sb = new StringBuilder(current);
+        foreach (string part in parts.Where(part => !String.IsNullOrEmpty(part))) {
+            if (Path.IsPathRooted(part)) throw new InvalidOperationException("Unexpected rooted path segment.");
+            sb.Append(sep);
+            sb.Append(part.TrimStart(sep, Path.AltDirectorySeparatorChar));
+        }
+        return sb.ToString();
+    }
+    static void Emit(object value) {
+        lock (OutputLock) {
+            try {
+                Console.Out.WriteLine(Json.Serialize(value));
+                Console.Out.Flush();
+            } catch (IOException e) {
+                // Stdout pipe is closed during shutdown; trace without writing to stdout/stderr.
+                Trace.WriteLine("Emit skipped after pipe close: " + e.Message);
+            }
+        }
+    }
     static void Post(Action action) { if (Window != null && !Window.IsDisposed && Window.IsHandleCreated) Window.BeginInvoke(action); }
     static string Value(Dictionary<string, object> m, string key) { object v; return m.TryGetValue(key, out v) && v != null ? Convert.ToString(v) : ""; }
     static void Phase(string phase, string detail) {
         State.Text = phase.ToUpperInvariant(); Detail.Text = detail;
-        Tray.Text = ("Quasnooze - " + phase).Substring(0, Math.Min(63, ("Quasnooze - " + phase).Length));
+        if (Tray != null) Tray.Text = ("Quasnooze - " + phase).Substring(0, Math.Min(63, ("Quasnooze - " + phase).Length));
     }
     static void Voice(bool mic, string detail) { Emit(new { type = "voice", mic = mic, detail = detail }); }
     static void SpeechStatus(string status, string detail, string text = "", double? confidence = null) {
         Emit(new { type = "recognition", status = status, detail = detail, text = text, confidence = confidence });
+    }
+    static void ReportCancelError(string message) {
+        SpeechStatus("stopping", "Windows cancel returned: " + message + ". Waiting for its completion event; the watchdog will report a timeout.");
     }
     static void SpeechAction(string action) {
         if (action == "capture" || action == "wake") { StartRecognitionCore(action == "capture"); return; }
@@ -577,11 +614,16 @@ public static class QuasnoozeCompanion {
                 };
                 SpeechStopTimer.Start();
                 Recognizer.RecognizeAsyncCancel();
-            } catch (Exception e) { SpeechStatus("stopping", "Windows cancel returned: " + e.Message + ". Waiting for its completion event; the watchdog will report a timeout."); }
+            } catch (InvalidOperationException e) { ReportCancelError(e.Message); }
+            catch (ExternalException e) { ReportCancelError(e.Message); }
         }
     }
     static void StopRecognition() { SpeechAction(SpeechGate.Stop()); }
-    static void StopSpeech() { CurrentPrompt = null; if (Speaker != null) Speaker.SpeakAsyncCancelAll(); }
+    static void StopSpeech() {
+        CurrentPrompt = null;
+        var res = Resources;
+        if (res != null && res.Speaker != null) res.Speaker.SpeakAsyncCancelAll();
+    }
     static bool Consent() {
         if (!Connected) return false;
         Window.Show(); Window.Activate();
@@ -680,7 +722,24 @@ public static class QuasnoozeCompanion {
             Phase(capture ? "listening" : "armed", capture ? "I'm listening. Say one request; pause when finished." : Detail.Text);
             Voice(true, "Local System.Speech - " + info.Culture.Name);
             Emit(new { type = "state", phase = capture ? "listening" : "armed" });
-        } catch (Exception e) { Recognizer = null; SpeechGate.FailedStart(); if (rec != null) rec.Dispose(); WantWake = false; Wake.Text = "Enable local wake"; Phase("voice unavailable", e.Message); Voice(false, e.Message); SpeechStatus("error", e.Message); }
+        } catch (InvalidOperationException e) { HandleRecognitionStartError(rec, e.Message); }
+        catch (ArgumentException e) { HandleRecognitionStartError(rec, e.Message); }
+        catch (NotSupportedException e) { HandleRecognitionStartError(rec, e.Message); }
+        catch (UnauthorizedAccessException e) { HandleRecognitionStartError(rec, e.Message); }
+        catch (ExternalException e) { HandleRecognitionStartError(rec, e.Message); }
+        catch (FormatException e) { HandleRecognitionStartError(rec, e.Message); }
+    }
+    static void HandleRecognitionStartError(SpeechRecognitionEngine rec, string message) {
+        Recognizer = null;
+        SpeechGate.FailedStart();
+        if (rec != null) {
+            rec.Dispose();
+        }
+        WantWake = false;
+        Wake.Text = "Enable local wake";
+        Phase("voice unavailable", message);
+        Voice(false, message);
+        SpeechStatus("error", message);
     }
     static void ToggleWake() {
         if (WantWake) { WantWake = false; StopRecognition(); Wake.Text = "Enable local wake"; Phase(SpeechGate.Active ? "muting" : "muted", SpeechGate.Active ? "Microphone stop requested; waiting for Windows to release it." : "Microphone released. Type a command or enable local wake."); Emit(new { type = "state", phase = SpeechGate.Active ? "muting" : "muted" }); }
@@ -697,16 +756,22 @@ public static class QuasnoozeCompanion {
         StopSpeech(); StopRecognition(); Phase("ready", text);
         if (speak) {
             try {
-                if (Speaker == null) {
-                    Speaker = new SpeechSynthesizer(); Speaker.SetOutputToDefaultAudioDevice();
-                    Speaker.SpeakCompleted += (s, e) => Post(() => { if (Object.ReferenceEquals(CurrentPrompt, e.Prompt)) { CurrentPrompt = null; if (WantWake && !Working) StartRecognition(FollowUps); } });
+                var res = Resources;
+                if (res == null) throw new InvalidOperationException("Voice host resources are unavailable.");
+                if (res.Speaker == null) {
+                    res.Speaker = new SpeechSynthesizer(); res.Speaker.SetOutputToDefaultAudioDevice();
+                    res.Speaker.SpeakCompleted += (s, e) => Post(() => { if (Object.ReferenceEquals(CurrentPrompt, e.Prompt)) { CurrentPrompt = null; if (WantWake && !Working) StartRecognition(FollowUps); } });
                 }
                 // Bounded local speech; never interpret SSML from a model.
                 string spoken = text.Substring(0, Math.Min(text.Length, 1200));
-                CurrentPrompt = Speaker.SpeakAsync(spoken);
+                CurrentPrompt = res.Speaker.SpeakAsync(spoken);
                 State.Text = "SPEAKING"; Emit(new { type = "state", phase = "speaking" });
                 return;
-            } catch { Phase("ready - voice unavailable", text); }
+            } catch (InvalidOperationException) { Phase("ready - voice unavailable", text); }
+            catch (ArgumentException) { Phase("ready - voice unavailable", text); }
+            catch (NotSupportedException) { Phase("ready - voice unavailable", text); }
+            catch (UnauthorizedAccessException) { Phase("ready - voice unavailable", text); }
+            catch (ExternalException) { Phase("ready - voice unavailable", text); }
         }
         if (WantWake) StartRecognition(false);
     }
@@ -741,15 +806,21 @@ public static class QuasnoozeCompanion {
             } else {
                 string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows), path;
                 switch (action) {
-                    case "calculator": path = Path.Combine(windows, "System32", "calc.exe"); break;
-                    case "notepad": path = Path.Combine(windows, "System32", "notepad.exe"); break;
-                    case "explorer": path = Path.Combine(windows, "explorer.exe"); break;
+                    case "calculator": path = JoinPath(windows, "System32", "calc.exe"); break;
+                    case "notepad": path = JoinPath(windows, "System32", "notepad.exe"); break;
+                    case "explorer": path = JoinPath(windows, "explorer.exe"); break;
                     default: throw new InvalidOperationException("App is not in the desktop allowlist.");
                 }
                 Process.Start(new ProcessStartInfo(path) { UseShellExecute = false }); result = "Opened " + action + ".";
             }
             ok = true;
-        } catch (Exception e) { result = e.Message; }
+        } catch (InvalidOperationException e) { result = e.Message; }
+        catch (ArgumentException e) { result = e.Message; }
+        catch (ExternalException e) { result = e.Message; }
+        catch (IOException e) { result = e.Message; }
+        catch (UnauthorizedAccessException e) { result = e.Message; }
+        catch (NotSupportedException e) { result = e.Message; }
+        catch (ThreadStateException e) { result = e.Message; }
         Emit(new { type = "result", id = id, ok = ok, text = result });
     }
     // Typed OS requests from the Node side: {op:"os", id, kind, ..., deadline}.
@@ -882,23 +953,30 @@ public static class QuasnoozeCompanion {
     }
     static void Startup() {
         if (Root.Length == 0) return;
-        string shortcut = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "Quasnooze.lnk");
+        string shortcut = JoinPath(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "Quasnooze.lnk");
         bool remove = File.Exists(shortcut);
         if (!Confirm(remove ? "Remove Quasnooze from your Windows login startup?" : "Start Quasnooze when you sign in to Windows? It will still start with its microphone muted. This changes only your user's Startup folder.")) return;
         try {
-            string args = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + Path.Combine(Root, "desktop", "startup.ps1") + "\" -NodePath \"" + Node + "\" -Launcher \"" + Launcher + "\"" + (remove ? " -Remove" : "");
-            var start = new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), args) { UseShellExecute = false, CreateNoWindow = true };
+            string args = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + JoinPath(Root, "desktop", "startup.ps1") + "\" -NodePath \"" + Node + "\" -Launcher \"" + Launcher + "\"" + (remove ? " -Remove" : "");
+            var start = new ProcessStartInfo(JoinPath(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), args) { UseShellExecute = false, CreateNoWindow = true };
             using (var process = Process.Start(start)) {
                 if (!process.WaitForExit(5000)) { process.Kill(); throw new InvalidOperationException("Startup update timed out."); }
                 if (process.ExitCode != 0) throw new InvalidOperationException("Startup could not be updated.");
             }
             Phase("startup", remove ? "Removed from Windows login startup." : "Will start at Windows login, with the microphone muted.");
-        } catch (Exception e) { Phase("startup failed", e.Message); }
+        } catch (InvalidOperationException e) { Phase("startup failed", e.Message); }
+        catch (ArgumentException e) { Phase("startup failed", e.Message); }
+        catch (ExternalException e) { Phase("startup failed", e.Message); }
+        catch (IOException e) { Phase("startup failed", e.Message); }
+        catch (UnauthorizedAccessException e) { Phase("startup failed", e.Message); }
+        catch (NotSupportedException e) { Phase("startup failed", e.Message); }
     }
     static void Receive(string line) {
         if (line.Length > 100000) return;
         try {
-            var m = Json.Deserialize<Dictionary<string, object>>(line); string op = Value(m, "op");
+            var m = Json.Deserialize<Dictionary<string, object>>(line);
+            if (m == null) throw new InvalidOperationException("Empty message");
+            string op = Value(m, "op");
             switch (op) {
                 case "init":
                     WantWake = false; FollowUps = false; Working = false; Approval = ""; ApprovalText = "";
@@ -907,17 +985,37 @@ public static class QuasnoozeCompanion {
                     Phase("muted", "Reconnected. Microphone off; enable it explicitly. Interrupted actions are not replayed.");
                     Panel = Value(m, "panel"); Root = Value(m, "root"); Node = Value(m, "node"); Launcher = Value(m, "launcher"); Brand.Text = "QUASNOOZE  /  " + Value(m, "owner");
                     try {
-                        using (var art = Image.FromFile(Path.Combine(Root, "public", "brand", "voice-engine-native.png"))) {
+                        using (var art = Image.FromFile(JoinPath(Root, "public", "brand", "voice-engine-native.png"))) {
                             var previousArt = CompanionArt.Image;
                             CompanionArt.Image = new Bitmap(art);
                             if (previousArt != null) previousArt.Dispose();
                         }
-                    } catch { /* decorative art is optional; controls stay usable */ }
+                    } catch (IOException) { /* decorative art is optional; controls stay usable */ }
+                    catch (UnauthorizedAccessException) { /* decorative art is optional; controls stay usable */ }
+                    catch (ArgumentException) { /* decorative art is optional; controls stay usable */ }
+                    catch (ExternalException) { /* decorative art is optional; controls stay usable */ }
+                    catch (InvalidOperationException) { /* decorative art is optional; controls stay usable */ }
+                    catch (OutOfMemoryException) { /* decorative art is optional; controls stay usable */ }
                     try {
-                        using (var bitmap = new Bitmap(Path.Combine(Root, "public", "favicon-32.png"))) {
-                            var handle = bitmap.GetHicon(); BrandIcon = (Icon)Icon.FromHandle(handle).Clone(); DestroyIcon(handle); Window.Icon = BrandIcon; Tray.Icon = BrandIcon;
+                        using (var bitmap = new Bitmap(JoinPath(Root, "public", "favicon-32.png"))) {
+                            var handle = bitmap.GetHicon();
+                            var nextIcon = (Icon)Icon.FromHandle(handle).Clone();
+                            DestroyIcon(handle);
+                            var res = Resources;
+                            if (res != null) {
+                                var previousIcon = res.BrandIcon;
+                                res.BrandIcon = nextIcon;
+                                if (previousIcon != null) previousIcon.Dispose();
+                            }
+                            Window.Icon = nextIcon;
+                            if (Tray != null) Tray.Icon = nextIcon;
                         }
-                    } catch { /* keep the generic OS icon if an asset is unavailable */ }
+                    } catch (IOException) { /* keep the generic OS icon if an asset is unavailable */ }
+                    catch (UnauthorizedAccessException) { /* keep the generic OS icon if an asset is unavailable */ }
+                    catch (ArgumentException) { /* keep the generic OS icon if an asset is unavailable */ }
+                    catch (ExternalException) { /* keep the generic OS icon if an asset is unavailable */ }
+                    catch (InvalidOperationException) { /* keep the generic OS icon if an asset is unavailable */ }
+                    catch (OutOfMemoryException) { /* keep the generic OS icon if an asset is unavailable */ }
                     break;
                 case "working": Working = true; StopRecognition(); StopSpeech(); Phase("working", "Local request in progress. Microphone paused."); break;
                 case "state": if (Value(m, "text").Length > 0) Detail.Text = Value(m, "text"); break;
@@ -931,7 +1029,15 @@ public static class QuasnoozeCompanion {
                 case "show": Window.Show(); break;
                 case "quit": Quitting = true; Window.Close(); break;
             }
-        } catch { Phase("attention", "An invalid voice-host message was refused."); }
+        } catch (ArgumentException) { Phase("attention", "An invalid voice-host message was refused."); }
+        catch (InvalidOperationException) { Phase("attention", "An invalid voice-host message was refused."); }
+        catch (KeyNotFoundException) { Phase("attention", "An invalid voice-host message was refused."); }
+        catch (InvalidCastException) { Phase("attention", "An invalid voice-host message was refused."); }
+        catch (FormatException) { Phase("attention", "An invalid voice-host message was refused."); }
+        catch (IOException) { Phase("attention", "An invalid voice-host message was refused."); }
+        catch (ExternalException) { Phase("attention", "An invalid voice-host message was refused."); }
+        catch (UnauthorizedAccessException) { Phase("attention", "An invalid voice-host message was refused."); }
+        catch (NotSupportedException) { Phase("attention", "An invalid voice-host message was refused."); }
     }
     static Button ButtonAt(string text, int x, int y, int width, Action click) {
         var b = new Button { Text = text, Left = x, Top = y, Width = width, Height = 30, FlatStyle = FlatStyle.Flat, ForeColor = Color.White, BackColor = Color.FromArgb(20, 33, 54) };
@@ -966,7 +1072,13 @@ public static class QuasnoozeCompanion {
         ButtonAt("Stop voice", 260, 210, 100, () => { StopSpeech(); if (WantWake && !Working) StartRecognition(false); });
         ButtonAt("Deck", 367, 210, 68, ShowDeck);
         Allow = ButtonAt("Allow once", 20, 253, 125, () => { if (Approval.Length > 0 && Confirm("Allow this exact action once?\n\n" + ApprovalText)) { Emit(new { type = "approval", id = Approval, allowed = true }); Approval = ""; Allow.Visible = Deny.Visible = false; } });
-        Deny = ButtonAt("Deny", 155, 253, 95, () => { if (Approval.Length > 0) Emit(new { type = "approval", id = Approval, allowed = false }); Approval = ""; Allow.Visible = Deny.Visible = false; });
+        Deny = ButtonAt("Deny", 155, 253, 95, () => {
+            if (Approval.Length > 0) {
+                Emit(new { type = "approval", id = Approval, allowed = false });
+            }
+            Approval = "";
+            Allow.Visible = Deny.Visible = false;
+        });
         Allow.Visible = Deny.Visible = false;
         var shortcutHint = new Label { Text = "Ctrl+Alt+P to talk - local speech - no audio recording", Left = 20, Top = 291, Width = 425, ForeColor = Color.FromArgb(151, 173, 197), Font = new Font("Segoe UI", 8) }; Window.Controls.Add(shortcutHint);
         var menu = new ContextMenuStrip();
@@ -982,31 +1094,48 @@ public static class QuasnoozeCompanion {
         menu.Items.Add("Command deck", null, (s, e) => ShowDeck());
         menu.Items.Add("Toggle start with Windows", null, (s, e) => Startup());
         menu.Items.Add("Quit Quasnooze", null, (s, e) => { Emit(new { type = "quit" }); Quitting = true; Window.Close(); });
-        Tray = new NotifyIcon { Icon = SystemIcons.Application, Text = "Quasnooze - muted", Visible = true, ContextMenuStrip = menu };
-        Tray.DoubleClick += (s, e) => Window.Show();
-        Window.Hotkey = ListenOnce;
-        Window.FormClosing += (s, e) => { if (!Quitting) { e.Cancel = true; Window.Hide(); } };
-        Window.Shown += (s, e) => {
-            if (!RegisterHotKey(Window.Handle, 708, 0x0001 | 0x0002 | 0x4000, (uint)Keys.P)) shortcutHint.Text = "Shortcut unavailable - use Talk or the tray menu.";
-            Emit(new { type = "ready" });
-            Task.Run(() => {
-                string line;
-                while ((line = Console.In.ReadLine()) != null) {
-                    string copy = line;
-                    // Cancellation must not queue behind SendInput on the UI thread.
-                    try {
-                        var incoming = Json.Deserialize<Dictionary<string, object>>(copy);
-                        if (Value(incoming, "op") == "abort_type") { QuasnoozeTyping.Abort(Value(incoming, "id")); continue; }
-                    } catch (ArgumentException) { /* Receive applies the normal malformed-message policy. */ }
-                    catch (InvalidOperationException) { /* Receive applies the normal malformed-message policy. */ }
-                    catch (KeyNotFoundException) { /* Receive applies the normal malformed-message policy. */ }
-                    catch (InvalidCastException) { /* Receive applies the normal malformed-message policy. */ }
-                    Post(() => Receive(copy));
+        using (var resources = new CompanionResources())
+        using (var tray = new NotifyIcon { Icon = SystemIcons.Application, Text = "Quasnooze - muted", Visible = true, ContextMenuStrip = menu }) {
+            Resources = resources;
+            Tray = tray;
+            tray.DoubleClick += (s, e) => Window.Show();
+            Window.Hotkey = ListenOnce;
+            Window.FormClosing += (s, e) => { if (!Quitting) { e.Cancel = true; Window.Hide(); } };
+            Window.Shown += (s, e) => {
+                if (!RegisterHotKey(Window.Handle, 708, 0x0001 | 0x0002 | 0x4000, (uint)Keys.P)) shortcutHint.Text = "Shortcut unavailable - use Talk or the tray menu.";
+                Emit(new { type = "ready" });
+                Task.Run(() => {
+                    string line;
+                    while ((line = Console.In.ReadLine()) != null) {
+                        string copy = line;
+                        // Cancellation must not queue behind SendInput on the UI thread.
+                        try {
+                            var incoming = Json.Deserialize<Dictionary<string, object>>(copy);
+                            if (Value(incoming, "op") == "abort_type") { QuasnoozeTyping.Abort(Value(incoming, "id")); continue; }
+                        } catch (ArgumentException) { /* Receive applies the normal malformed-message policy. */ }
+                        catch (InvalidOperationException) { /* Receive applies the normal malformed-message policy. */ }
+                        catch (KeyNotFoundException) { /* Receive applies the normal malformed-message policy. */ }
+                        catch (InvalidCastException) { /* Receive applies the normal malformed-message policy. */ }
+                        Post(() => Receive(copy));
+                    }
+                    Post(() => { Quitting = true; Window.Close(); });
+                });
+            };
+            try {
+                Application.Run(Window);
+            } finally {
+                Quitting = true;
+                StopRecognition();
+                StopSpeech();
+                tray.Visible = false;
+                Tray = null;
+                if (CompanionArt.Image != null) {
+                    CompanionArt.Image.Dispose();
+                    CompanionArt.Image = null;
                 }
-                Post(() => { Quitting = true; Window.Close(); });
-            });
-        };
-        try { Application.Run(Window); }
-        finally { Quitting = true; StopRecognition(); StopSpeech(); if (Speaker != null) Speaker.Dispose(); Tray.Visible = false; Tray.Dispose(); if (BrandIcon != null) BrandIcon.Dispose(); if (CompanionArt.Image != null) CompanionArt.Image.Dispose(); UnregisterHotKey(Window.Handle, 708); }
+                UnregisterHotKey(Window.Handle, 708);
+                Resources = null;
+            }
+        }
     }
 }

@@ -39,10 +39,10 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
-      # Version-pinned tool, installed from PyPI - the same pin verified
+      # Version-pinned and hash-pinned from PyPI - the same pin verified
       # locally against this tree (0 findings on the scanned directories).
       - name: Install Semgrep
-        run: pip install "semgrep==1.184.0"
+        run: pip install --require-hashes -r .github/scanners/semgrep-requirements.txt
       - name: Semgrep scan (gating)
         run: >-
           semgrep scan --config p/security-audit --config p/secrets
@@ -105,19 +105,14 @@ jobs:
           curl -sL -o /tmp/osv-scanner https://github.com/google/osv-scanner/releases/download/v2.7.0/osv-scanner_linux_amd64
           echo "160c6253e2922e9e0a6a9771c5c4c40a4b3c6090b34a3cdd5e80c96cc2e4218b  /tmp/osv-scanner" | sha256sum -c -
           chmod +x /tmp/osv-scanner
-      # No lockfile is committed (package-lock.json is gitignored), and OSV
-      # reads lockfiles - resolve one in CI so the scan has something true
-      # to read. --ignore-scripts: resolving must never execute code.
-      - name: Resolve lockfile for scanning
-        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      # Root package-lock.json is gitignored; OSV reads the committed
+      # scanner lockfile so CI does not run an unpinned `npm install`.
       # Report-first: results publish to the Security tab while the
       # baseline is reviewed; promotion to gating is a deliberate follow-up
       # once the first report is triaged (see docs/SCANNERS.md).
       - name: OSV-Scanner (report-only)
         continue-on-error: true
-        # OSV only reliably reads an explicitly named lockfile here;
-        # scanning ./ exits 128 with 'No package sources found'.
-        run: /tmp/osv-scanner scan source --lockfile package-lock.json --format sarif --output-file osv.sarif
+        run: /tmp/osv-scanner scan source --lockfile .github/scanners/package-lock.json --format sarif --output-file osv.sarif
       - name: Upload SARIF
         if: always()
         uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4
@@ -169,9 +164,9 @@ jobs:
         with:
           python-version: "3.12"
       # zizmorcore/zizmor-action is refused by the org Actions policy;
-      # the same tool from PyPI, version-pinned, audits identically.
+      # the same tool from PyPI, version- and hash-pinned, audits identically.
       # (Verified locally: no findings on this repo's workflows.)
       - name: Install zizmor
-        run: pip install "zizmor==1.32.0"
+        run: pip install --require-hashes -r .github/scanners/zizmor-requirements.txt
       - name: zizmor
         run: zizmor --no-online-audits --config zizmor.yml --min-severity low .github/workflows/

@@ -110,7 +110,7 @@ def build():
     font_path='/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf';bold_path='/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'
     font=lambda size,bold=False:ImageFont.truetype(bold_path if bold else font_path,size)
     def banner(state,phase,level):
-        im=Image.new('RGB',(1200,440),'#080d19');d=ImageDraw.Draw(im)
+        im=Image.new('RGB',(1200,440),'#080d19')
         # Subtle backglow, hairline frame, and a glass state readout.
         glow=Image.new('RGB',im.size,'#080d19');gd=ImageDraw.Draw(glow)
         gd.ellipse((670,10,1170,460),fill='#15243c');gd.ellipse((950,-170,1400,230),fill='#201733')
