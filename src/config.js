@@ -173,6 +173,12 @@ export const config = Object.freeze({
   // local cost ledger (src/cost.js). Over the cap, priced cloud backends are
   // refused and local ones keep the assistant answering.
   spendCapUsd: Number(env.QUASNOOZE_SPEND_CAP_USD || 5),
+  // Task-ledger retention (issue #145): how long per-task execution records
+  // are kept locally, and how many. The ledger is owner-only local storage;
+  // retention is configurable, deletion is explicit, and nothing is sent
+  // anywhere. Defaults: 30 days, 100 records.
+  ledgerRetentionDays: Number(env.QUASNOOZE_LEDGER_RETENTION_DAYS || 30),
+  ledgerMaxRecords: Number(env.QUASNOOZE_LEDGER_MAX_RECORDS || 100),
 
   telegram: Object.freeze({
     token: env.TELEGRAM_TOKEN || "",

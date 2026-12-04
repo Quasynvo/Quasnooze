@@ -1,0 +1,15 @@
+name: "Quasnooze CodeQL config"
+
+queries:
+  - uses: security-and-quality
+
+# desktop/Companion.cs intentionally uses Win32 P/Invoke (SendInput,
+# RegisterHotKey/UnregisterHotKey, DestroyIcon, keybd_event, User32 window
+# management) for local Windows integration where managed .NET Framework APIs
+# do not exist. Those interop boundaries are explicitly tested in
+# test/desktop-windows.test.js and test/typed-input.test.js.
+query-filters:
+  - exclude:
+      id: cs/unmanaged-code
+  - exclude:
+      id: cs/calls-to-unmanaged-code

@@ -206,7 +206,8 @@ export function buildReferentMessage(referents) {
     if (Object.keys(compactTargets).length > 0) payload.targets = compactTargets;
   }
   if (referents.lastAction && typeof referents.lastAction === "object") {
-    const { at: _at, ...action } = referents.lastAction;
+    const action = { ...referents.lastAction };
+    delete action.at;
     payload.lastAction = action;
   }
   if (
@@ -215,11 +216,13 @@ export function buildReferentMessage(referents) {
     Array.isArray(referents.lastList.items) &&
     referents.lastList.items.length > 0
   ) {
-    const { at: _at, ...list } = referents.lastList;
+    const list = { ...referents.lastList };
+    delete list.at;
     payload.lastList = list;
   }
   if (referents.lastError && typeof referents.lastError === "object") {
-    const { at: _at, ...err } = referents.lastError;
+    const err = { ...referents.lastError };
+    delete err.at;
     payload.lastError = err;
   }
   if (Object.keys(payload).length === 0) return null;

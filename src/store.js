@@ -393,17 +393,19 @@ function defaultReferentSecrets(env = process.env) {
 }
 
 function redactReferentText(value, secrets = []) {
-  let text = String(value ?? "").replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g, " ");
+  let text = String(value ?? "").slice(0, 4096).replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g, " ");
   for (const secret of [...secrets].filter((v) => typeof v === "string" && v.length >= 4).sort((a, b) => b.length - a.length)) {
     for (const form of new Set([secret, encodeURIComponent(secret)])) {
       text = text.split(form).join("[REDACTED]");
     }
   }
   return text
-    .replace(/\b(?:Bearer\s+)[^\s,;]+/gi, "Bearer [REDACTED]")
-    .replace(/\b((?:[\w-]*(?:token|secret|password|api[_-]?key|authorization)[\w-]*)\s*[=:]\s*)(?:"[^"]*"|'[^']*'|[^\s,;&]+)/gi, "$1[REDACTED]")
+    .replace(/\b(?:Bearer\s+)[^\s,;]{1,512}/gi, "Bearer [REDACTED]")
+    .replace(/\b([\w-]{1,64})(\s*[=:]\s*)(?:"[^"\r\n]{0,512}"|'[^'\r\n]{0,512}'|[^\s,;&]{1,512})/gi, (full, key, sepText) =>
+      /(?:token|secret|password|api[_-]?key|authorization)/i.test(key) ? `${key}${sepText}[REDACTED]` : full,
+    )
     .replace(/\b(?:sk-[\w-]{8,}|gh[pousr]_[\w]{8,}|github_pat_[\w]{8,})\b/g, "[REDACTED]")
-    .replace(/(https?:\/\/)[^\s/:@]+:[^\s/@]+@/gi, "$1[REDACTED]@");
+    .replace(/(https?:\/\/)[^\s/:@]{1,256}:[^\s/@]{1,256}@/gi, "$1[REDACTED]@");
 }
 
 function cleanReferentToken(value) {

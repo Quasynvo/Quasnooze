@@ -42,6 +42,38 @@ without being wrong ("done" over a partial batch with no countable noun escapes
 the count check and falls back to the action-claim heuristic), and receipts do
 not stop the tool loop on a contradicted action — that belongs to `skill-01`.
 
+## Follow-up: local task ledger and truthful verification receipts (issue #145)
+
+`src/agent/ledger.js` grows from the append-only run ledger into a durable,
+bounded per-task ledger: versioned records keyed to session and task, with an
+approved plan revision, phase, scoped steps and redacted execution receipts
+(command identity, cwd, exit status, timestamp and bounded output digest).
+It persists atomically (tmp + fsync + rename) in owner-only local storage
+(`task-ledger.json`, mode 0600) with configurable retention
+(`QUASNOOZE_LEDGER_RETENTION_DAYS`, default 30) and deletion; secrets and raw
+output are never recorded — a receipt stores a sha256 digest, not the bytes.
+A task that was executing when the process died comes back `paused` (owner
+epoch + lease check) and needs a fresh, session-bound approval before anything
+runs again; started steps are never replayed. A completion claim is blocked or
+marked unverified when receipts are absent, stale (older than 24h or predating
+the current plan revision) or failing. Two sessions cannot access or approve
+each other's records, and no network transmission is added (no fetch, no HTTP
+import — the ledger is a local file).
+
+This change touches none of the existing guard rails: the approval gate,
+workspace sandbox, `screenCommand()`, host/origin validation and the honesty
+guard are unchanged. Task-ledger approvals authorise starting a plan and
+nothing else; every tool inside still meets the risk classifier and the
+approval gate. Guarded by `test/agent-ledger.test.js` (22 tests: versioning
+and session keying, redaction, atomic owner-only persistence, crash-to-paused
+with no replay, blocked/unverified completion, session isolation, retention,
+resume revalidation, no-network).
+
+Residual risk: the ledger is a record, not a lock — a local process can edit
+`task-ledger.json` directly, and a receipt proves what the tool reported, not
+that the world agrees (that is the read-back's job, in `src/verify.js`).
+Retention is age-based on `updatedAt`, not a legal hold.
+
 ## Why this document exists
 
 The repository shipped with 35 passing tests and a green CI run. Then I stopped trusting

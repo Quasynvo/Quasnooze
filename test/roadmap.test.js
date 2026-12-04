@@ -259,3 +259,51 @@ test('dependency references are validated, and a date is refused rather than ign
   const {path,cleanup}=fixture({meta:{open_easy_cap:3},items:[item({id:'a',depends_on:['b']}),item({id:'b',status:'shipped'})]});
   try { const result=run(path); assert.equal(result.code,0,result.out); } finally { cleanup(); }
 });
+
+test("scanners workflow uses hash-pinned pip requirements and a committed OSV lockfile", async () => {
+  const { readFileSync } = await import("node:fs");
+  const yml = readFileSync(".github/workflows/scanners.yml", "utf8");
+  const executable = yml
+    .split("\n")
+    .filter((line) => !line.trim().startsWith("#"))
+    .join("\n");
+
+  assert.doesNotMatch(executable, /\bnpm\s+install\b/, "CI scanner must not run unpinned npm install");
+  assert.match(executable, /pip install --require-hashes -r \.github\/scanners\/semgrep-requirements\.txt/);
+  assert.match(executable, /pip install --require-hashes -r \.github\/scanners\/zizmor-requirements\.txt/);
+  assert.match(executable, /--lockfile \.github\/scanners\/package-lock\.json/);
+
+  for (const reqFile of [
+    ".github/scanners/semgrep-requirements.txt",
+    ".github/scanners/zizmor-requirements.txt",
+  ]) {
+    const content = readFileSync(reqFile, "utf8");
+    const packages = content
+      .split("\n")
+      .filter((line) => line.trim() && !line.trim().startsWith("#") && !line.startsWith(" "));
+    assert.ok(packages.length >= 1, `${reqFile} must pin at least one package`);
+    for (const pkg of packages) {
+      assert.match(pkg, /==\S+\s+\\$/, `${reqFile}: ${pkg} must be exact-pinned with hash continuation`);
+    }
+    assert.match(content, /--hash=sha256:[0-9a-f]{64}/, `${reqFile} must contain sha256 hashes`);
+  }
+});
+
+test("OSV scanner lockfile stays aligned with package.json optionalDependencies", async () => {
+  const { readFileSync } = await import("node:fs");
+  const pkg = JSON.parse(readFileSync("package.json", "utf8"));
+  const lock = JSON.parse(readFileSync(".github/scanners/package-lock.json", "utf8"));
+  assert.deepEqual(lock.packages?.[""]?.optionalDependencies ?? {}, pkg.optionalDependencies ?? {});
+  for (const name of Object.keys(pkg.optionalDependencies ?? {})) {
+    assert.ok(lock.packages?.[`node_modules/${name}`]?.version, `missing resolved version for ${name}`);
+  }
+});
+
+test("CodeQL config documents reviewed C# P/Invoke exclusions", async () => {
+  const { readFileSync } = await import("node:fs");
+  const workflow = readFileSync(".github/workflows/codeql.yml", "utf8");
+  const config = readFileSync(".github/codeql/codeql-config.yml", "utf8");
+  assert.match(workflow, /config-file: \.\/\.github\/codeql\/codeql-config\.yml/);
+  assert.match(config, /cs\/unmanaged-code/);
+  assert.match(config, /cs\/calls-to-unmanaged-code/);
+});

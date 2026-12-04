@@ -7,7 +7,7 @@ data/
 
 # ── optional deps ──
 node_modules/
-package-lock.json
+/package-lock.json
 
 # ── noise ──
 .DS_Store

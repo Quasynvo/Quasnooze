@@ -3,6 +3,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.IO;
+using System.Runtime.InteropServices;
+using System.Security;
 using System.Speech.Synthesis;
 using System.Speech.Recognition;
 using System.Threading;
@@ -44,8 +46,20 @@ public static class QuasnoozeSpeechDoctor {
                 }
             }
             report["status"] = passed ? "synthetic audio fixture passed; hardware microphone not verified" : "synthetic audio fixture failed";
-        } catch(Exception e) { report["status"] = "synthetic audio fixture failed"; report["error"] = e.Message; }
+        } catch (IOException e) { report["status"] = "synthetic audio fixture failed"; report["error"] = e.Message; }
+        catch (UnauthorizedAccessException e) { report["status"] = "synthetic audio fixture failed"; report["error"] = e.Message; }
+        catch (ExternalException e) { report["status"] = "synthetic audio fixture failed"; report["error"] = e.Message; }
+        catch (NotSupportedException e) { report["status"] = "synthetic audio fixture failed"; report["error"] = e.Message; }
+        catch (InvalidOperationException e) { report["status"] = "synthetic audio fixture failed"; report["error"] = e.Message; }
+        catch (ArgumentException e) { report["status"] = "synthetic audio fixture failed"; report["error"] = e.Message; }
         return new JavaScriptSerializer().Serialize(report);
+    }
+    sealed class ConditionalResource<T> : IDisposable where T : class, IDisposable {
+        public T Value;
+        public bool ShouldDispose;
+        public void Dispose() {
+            if (ShouldDispose && Value != null) Value.Dispose();
+        }
     }
     public static string Run(bool micTest) {
         var report = new Dictionary<string, object>();
@@ -60,42 +74,58 @@ public static class QuasnoozeSpeechDoctor {
             try {
                 using (var key = Registry.CurrentUser.OpenSubKey("Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\" + name))
                     report[name] = key == null ? "not specified; permission not verified" : Convert.ToString(key.GetValue("Value", "not specified"));
-            } catch { report[name] = "unreadable; permission not verified"; }
+            } catch (SecurityException) { report[name] = "unreadable; permission not verified"; }
+            catch (UnauthorizedAccessException) { report[name] = "unreadable; permission not verified"; }
+            catch (IOException) { report[name] = "unreadable; permission not verified"; }
+            catch (InvalidOperationException) { report[name] = "unreadable; permission not verified"; }
+            catch (ArgumentException) { report[name] = "unreadable; permission not verified"; }
         }
         if (!micTest) return new JavaScriptSerializer().Serialize(report);
         if (info == null) { report["status"] = "missing English desktop System.Speech recognizer"; return new JavaScriptSerializer().Serialize(report); }
         if (MessageBox.Show("Test the Windows default microphone locally for up to 12 seconds? After accepting, say 'what time is it'. The report includes recognized text and audio levels. No commands run, raw audio is not saved, and no cloud service is used. Stop other Quasnooze/chat microphone sessions first.", "Quasnooze microphone diagnostic", MessageBoxButtons.YesNo, MessageBoxIcon.Information, MessageBoxDefaultButton.Button2) != DialogResult.Yes) {
             report["status"] = "microphone consent declined"; return new JavaScriptSerializer().Serialize(report);
         }
-        SpeechRecognitionEngine rec = null;
         // Keep the completion handle alive if a broken driver never completes cancellation.
-        var completed = new ManualResetEvent(false);
-        var sync = new object(); bool finished = false; int maxLevel = 0, detected = 0;
-        string text = "", error = "", signal = ""; float confidence = 0;
-        try {
-            rec = new SpeechRecognitionEngine(info);
-            QuasnoozeCompanion.LoadCaptureGrammars(rec, info.Culture);
-            rec.InitialSilenceTimeout = TimeSpan.FromSeconds(12);
-            rec.BabbleTimeout = TimeSpan.FromSeconds(8);
-            rec.AudioLevelUpdated += (s, e) => { lock(sync) maxLevel = Math.Max(maxLevel, e.AudioLevel); };
-            rec.SpeechDetected += (s, e) => { lock(sync) detected++; };
-            rec.AudioSignalProblemOccurred += (s, e) => { lock(sync) signal = e.AudioSignalProblem.ToString(); };
-            rec.SpeechRecognized += (s, e) => { lock(sync) { text = e.Result.Text; confidence = e.Result.Confidence; } };
-            rec.RecognizeCompleted += (s, e) => { lock(sync) if(e.Error != null) error = e.Error.Message; completed.Set(); };
-            rec.SetInputToDefaultAudioDevice(); report["microphoneOpened"] = true;
-            rec.RecognizeAsync(RecognizeMode.Single);
-            finished = completed.WaitOne(17000);
-            if (!finished) { rec.RecognizeAsyncCancel(); finished = completed.WaitOne(3000); }
-            lock(sync) {
-                report["maxInputLevel"] = maxLevel; report["speechDetectedEvents"] = detected;
-                report["recognizedText"] = text; report["confidence"] = confidence;
-                report["lastSignalProblem"] = signal; report["error"] = error;
-                report["status"] = !finished ? "driver cancellation did not complete; process must exit" : error.Length > 0 ? "recognizer error" : text.Length > 0 ? "speech recognized; no command executed" : "no transcript; inspect input level, permissions and speech language";
+        using (var recGuard = new ConditionalResource<SpeechRecognitionEngine>())
+        using (var completedGuard = new ConditionalResource<ManualResetEvent> { Value = new ManualResetEvent(false) }) {
+            var completed = completedGuard.Value;
+            var sync = new object(); bool finished = false; int maxLevel = 0, detected = 0;
+            string text = "", error = "", signal = ""; float confidence = 0;
+            try {
+                var rec = new SpeechRecognitionEngine(info);
+                recGuard.Value = rec;
+                QuasnoozeCompanion.LoadCaptureGrammars(rec, info.Culture);
+                rec.InitialSilenceTimeout = TimeSpan.FromSeconds(12);
+                rec.BabbleTimeout = TimeSpan.FromSeconds(8);
+                rec.AudioLevelUpdated += (s, e) => { lock (sync) { maxLevel = Math.Max(maxLevel, e.AudioLevel); } };
+                rec.SpeechDetected += (s, e) => { lock (sync) { detected++; } };
+                rec.AudioSignalProblemOccurred += (s, e) => { lock (sync) { signal = e.AudioSignalProblem.ToString(); } };
+                rec.SpeechRecognized += (s, e) => { lock (sync) { text = e.Result.Text; confidence = e.Result.Confidence; } };
+                rec.RecognizeCompleted += (s, e) => {
+                    lock (sync) {
+                        if (e.Error != null) error = e.Error.Message;
+                    }
+                    completed.Set();
+                };
+                rec.SetInputToDefaultAudioDevice(); report["microphoneOpened"] = true;
+                rec.RecognizeAsync(RecognizeMode.Single);
+                finished = completed.WaitOne(17000);
+                if (!finished) { rec.RecognizeAsyncCancel(); finished = completed.WaitOne(3000); }
+                lock (sync) {
+                    report["maxInputLevel"] = maxLevel; report["speechDetectedEvents"] = detected;
+                    report["recognizedText"] = text; report["confidence"] = confidence;
+                    report["lastSignalProblem"] = signal; report["error"] = error;
+                    report["status"] = !finished ? "driver cancellation did not complete; process must exit" : error.Length > 0 ? "recognizer error" : text.Length > 0 ? "speech recognized; no command executed" : "no transcript; inspect input level, permissions and speech language";
+                }
+            } catch (UnauthorizedAccessException e) { report["status"] = "diagnostic error"; report["error"] = e.Message; }
+            catch (ExternalException e) { report["status"] = "diagnostic error"; report["error"] = e.Message; }
+            catch (NotSupportedException e) { report["status"] = "diagnostic error"; report["error"] = e.Message; }
+            catch (InvalidOperationException e) { report["status"] = "diagnostic error"; report["error"] = e.Message; }
+            catch (ArgumentException e) { report["status"] = "diagnostic error"; report["error"] = e.Message; }
+            finally {
+                recGuard.ShouldDispose = finished || !(bool)report["microphoneOpened"];
+                completedGuard.ShouldDispose = finished;
             }
-        } catch(Exception e) { report["status"] = "diagnostic error"; report["error"] = e.Message; }
-        finally {
-            if (rec != null && (finished || !(bool)report["microphoneOpened"])) rec.Dispose();
-            if (finished) completed.Dispose();
         }
         return new JavaScriptSerializer().Serialize(report);
     }

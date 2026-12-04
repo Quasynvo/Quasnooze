@@ -549,10 +549,10 @@ function parseMockReferents(messages = []) {
     if (msg?.role !== "user" || typeof msg.content !== "string" || !msg.content.startsWith("<session-referents>\n")) {
       continue;
     }
-    const match = /<session-referents>\n[^\n]*\n([\s\S]*)\n<\/session-referents>$/.exec(msg.content);
-    if (!match) continue;
+    const lines = msg.content.split("\n");
+    if (lines.length < 4 || lines.at(-1) !== "</session-referents>") continue;
     try {
-      return JSON.parse(match[1]);
+      return JSON.parse(lines.slice(2, -1).join("\n"));
     } catch {
       return null;
     }
