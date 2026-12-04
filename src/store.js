@@ -337,8 +337,16 @@ export function listSessions() {
   return [...sessionIndex.values()].sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
 }
 
+const sessionDeleteListeners = new Set();
+
+export function onSessionDeleted(listener) {
+  if (typeof listener === "function") sessionDeleteListeners.add(listener);
+  return () => sessionDeleteListeners.delete(listener);
+}
+
 export function deleteSession(id) {
   const path = sessionPath(id);
+  const canonical = path.slice(SESSIONS.length + 1, -5);
   try {
     unlinkSync(path);
   } catch (err) {
@@ -346,6 +354,421 @@ export function deleteSession(id) {
   }
   cache.delete(path);
   sessionIndex.delete(String(id));
+  sessionIndex.delete(canonical);
+  clearReferents(id);
+  for (const listener of sessionDeleteListeners) {
+    try { listener(canonical, String(id)); } catch { /* listener errors must not block deletion */ }
+  }
+}
+
+/* ───────────── session referents (short-lived turn context) ───────────── */
+
+/**
+ * Ephemeral per-session referents ("it", "that", "the second one", "do it
+ * again"). Kept strictly in memory with a bounded TTL so nothing here ever
+ * becomes long-term memory, telemetry, or part of a support bundle.
+ */
+export const REFERENT_TTL_MS = 10 * 60 * 1000;
+const MAX_REFERENT_TTL_MS = 24 * 60 * 60 * 1000;
+const MAX_REFERENT_SESSIONS = 128;
+const MAX_REFERENT_FAMILIES = 12;
+const MAX_REFERENT_LIST_ITEMS = 12;
+const MAX_REFERENT_TEXT = 240;
+const MAX_REPLAY_STRING = 400;
+const REFERENT_TOKEN_RE = /^[a-zA-Z0-9_.:/-]{1,80}$/;
+
+const sessionReferents = new Map();
+
+function canonicalReferentSession(id) {
+  if (typeof id !== "string" && typeof id !== "number") return null;
+  const raw = String(id).trim();
+  if (!raw) return null;
+  return sessionPath(raw).slice(SESSIONS.length + 1, -5);
+}
+
+function defaultReferentSecrets(env = process.env) {
+  return Object.entries(env)
+    .filter(([key]) => /(?:key|token|secret|password|credential)/i.test(key))
+    .map(([, value]) => value);
+}
+
+function redactReferentText(value, secrets = []) {
+  let text = String(value ?? "").slice(0, 4096).replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g, " ");
+  for (const secret of [...secrets].filter((v) => typeof v === "string" && v.length >= 4).sort((a, b) => b.length - a.length)) {
+    for (const form of new Set([secret, encodeURIComponent(secret)])) {
+      text = text.split(form).join("[REDACTED]");
+    }
+  }
+  return text
+    .replace(/\b(?:Bearer\s+)[^\s,;]{1,512}/gi, "Bearer [REDACTED]")
+    .replace(/\b([\w-]{1,64})(\s*[=:]\s*)(?:"[^"\r\n]{0,512}"|'[^'\r\n]{0,512}'|[^\s,;&]{1,512})/gi, (full, key, sepText) =>
+      /(?:token|secret|password|api[_-]?key|authorization)/i.test(key) ? `${key}${sepText}[REDACTED]` : full,
+    )
+    .replace(/\b(?:sk-[\w-]{8,}|gh[pousr]_[\w]{8,}|github_pat_[\w]{8,})\b/g, "[REDACTED]")
+    .replace(/(https?:\/\/)[^\s/:@]{1,256}:[^\s/@]{1,256}@/gi, "$1[REDACTED]@");
+}
+
+function cleanReferentToken(value) {
+  const token = typeof value === "string" ? value.trim() : "";
+  return REFERENT_TOKEN_RE.test(token) ? token : "";
+}
+
+function cleanReferentText(value, secrets = [], maxLen = MAX_REFERENT_TEXT) {
+  if (typeof value !== "string") return "";
+  const cleaned = redactReferentText(value, secrets).replace(/\s+/g, " ").trim();
+  if (!cleaned) return "";
+  return cleaned.length > maxLen ? `${cleaned.slice(0, maxLen - 1)}…` : cleaned;
+}
+
+function sanitizeReplayArgsValue(value, secrets = [], depth = 0) {
+  if (depth > 4) return { ok: false, value: null };
+  if (value === null || typeof value === "boolean") return { ok: true, value };
+  if (typeof value === "number") return Number.isFinite(value) ? { ok: true, value } : { ok: false, value: null };
+  if (typeof value === "string") {
+    if (value.length > MAX_REPLAY_STRING) return { ok: false, value: null };
+    if (redactReferentText(value, secrets) !== value) return { ok: false, value: null };
+    return { ok: true, value };
+  }
+  if (Array.isArray(value)) {
+    if (value.length > 25) return { ok: false, value: null };
+    const out = [];
+    for (const item of value) {
+      const next = sanitizeReplayArgsValue(item, secrets, depth + 1);
+      if (!next.ok) return { ok: false, value: null };
+      out.push(next.value);
+    }
+    return { ok: true, value: out };
+  }
+  if (value && typeof value === "object" && Object.getPrototypeOf(value) === Object.prototype) {
+    const entries = Object.entries(value);
+    if (entries.length > 16) return { ok: false, value: null };
+    const out = {};
+    for (const [k, v] of entries) {
+      if (typeof k !== "string" || !k || k.length > 64 || k === "__proto__" || k === "constructor" || k === "prototype") {
+        return { ok: false, value: null };
+      }
+      if (v === undefined) continue;
+      const next = sanitizeReplayArgsValue(v, secrets, depth + 1);
+      if (!next.ok) return { ok: false, value: null };
+      out[k] = next.value;
+    }
+    return { ok: true, value: out };
+  }
+  return { ok: false, value: null };
+}
+
+function pruneReferentEntry(entry, nowMs) {
+  if (!entry || entry.expiresAtMs <= nowMs) return false;
+  for (const [family, slot] of Object.entries(entry.targets)) {
+    if (!slot || slot.expiresAtMs <= nowMs) delete entry.targets[family];
+  }
+  if (entry.lastAction && entry.lastAction.expiresAtMs <= nowMs) entry.lastAction = null;
+  if (entry.lastList && entry.lastList.expiresAtMs <= nowMs) entry.lastList = null;
+  if (entry.lastError && entry.lastError.expiresAtMs <= nowMs) entry.lastError = null;
+  return Boolean(
+    Object.keys(entry.targets).length > 0 ||
+    entry.lastAction ||
+    entry.lastList ||
+    entry.lastError,
+  );
+}
+
+function pruneReferentStore(nowMs) {
+  for (const [key, entry] of sessionReferents) {
+    if (!pruneReferentEntry(entry, nowMs)) sessionReferents.delete(key);
+  }
+}
+
+function publicReferentView(entry) {
+  const targets = {};
+  for (const [family, slot] of Object.entries(entry.targets)) {
+    targets[family] = {
+      tool: slot.tool,
+      target: slot.target,
+      ...(slot.summary ? { summary: slot.summary } : {}),
+      at: slot.at,
+    };
+  }
+  const lastAction = entry.lastAction
+    ? {
+        family: entry.lastAction.family,
+        tool: entry.lastAction.tool,
+        ...(entry.lastAction.target ? { target: entry.lastAction.target } : {}),
+        ...(entry.lastAction.summary ? { summary: entry.lastAction.summary } : {}),
+        args: entry.lastAction.args,
+        ...(entry.lastAction.argsWithheld ? { argsWithheld: true } : {}),
+        at: entry.lastAction.at,
+      }
+    : null;
+  const lastList = entry.lastList
+    ? {
+        family: entry.lastList.family,
+        tool: entry.lastList.tool,
+        items: entry.lastList.items,
+        at: entry.lastList.at,
+      }
+    : null;
+  const lastError = entry.lastError
+    ? {
+        family: entry.lastError.family,
+        tool: entry.lastError.tool,
+        ...(entry.lastError.target ? { target: entry.lastError.target } : {}),
+        message: entry.lastError.message,
+        at: entry.lastError.at,
+      }
+    : null;
+  return structuredClone({
+    sessionId: entry.sessionId,
+    updatedAt: entry.updatedAt,
+    expiresAt: entry.expiresAt,
+    targets,
+    lastAction,
+    lastList,
+    lastError,
+  });
+}
+
+export function loadReferents(sessionId, { now = Date.now() } = {}) {
+  const key = canonicalReferentSession(sessionId);
+  if (!key) return null;
+  const nowMs = Number.isFinite(now) ? now : Date.now();
+  const entry = sessionReferents.get(key);
+  if (!entry) return null;
+  if (!pruneReferentEntry(entry, nowMs)) {
+    sessionReferents.delete(key);
+    return null;
+  }
+  return publicReferentView(entry);
+}
+
+export function clearReferents(sessionId) {
+  if (sessionId === undefined) {
+    sessionReferents.clear();
+    return;
+  }
+  const key = canonicalReferentSession(sessionId);
+  if (key) sessionReferents.delete(key);
+}
+
+export function recordReferents(
+  sessionId,
+  update = {},
+  { now = Date.now(), ttlMs = REFERENT_TTL_MS, secrets = defaultReferentSecrets() } = {},
+) {
+  const key = canonicalReferentSession(sessionId);
+  if (!key || !update || typeof update !== "object") return null;
+  const nowMs = Number.isFinite(now) ? now : Date.now();
+  const effectiveTtl = Number.isFinite(ttlMs)
+    ? Math.max(1, Math.min(MAX_REFERENT_TTL_MS, Math.trunc(ttlMs)))
+    : REFERENT_TTL_MS;
+  pruneReferentStore(nowMs);
+
+  // Referents are written only for interactive actions the user actually took.
+  if (update.unattended === true || update.userInitiated === false) {
+    return loadReferents(key, { now: nowMs });
+  }
+
+  let entry = sessionReferents.get(key);
+  if (entry && !pruneReferentEntry(entry, nowMs)) {
+    sessionReferents.delete(key);
+    entry = null;
+  }
+
+  // A denied/unexecuted turn never establishes a target, list, or error; if
+  // nothing executed on that turn, clear lastAction so "do it again" cannot
+  // reach past the denial to repeat an older action.
+  if (update.denied === true) {
+    if (entry) {
+      entry.lastAction = null;
+      if (!pruneReferentEntry(entry, nowMs)) sessionReferents.delete(key);
+    }
+    return loadReferents(key, { now: nowMs });
+  }
+
+  const stampIso = new Date(nowMs).toISOString();
+  const expiresAtMs = nowMs + effectiveTtl;
+  const expiresIso = new Date(expiresAtMs).toISOString();
+
+  if (!entry) {
+    entry = {
+      sessionId: key,
+      updatedAtMs: nowMs,
+      updatedAt: stampIso,
+      expiresAtMs,
+      expiresAt: expiresIso,
+      targets: {},
+      lastAction: null,
+      lastList: null,
+      lastError: null,
+    };
+  }
+
+  let changed = false;
+
+  // Support both `{ targets: { window: ... } }` and shorthand `{ family, tool, target }`.
+  const incomingTargets =
+    update.targets && typeof update.targets === "object" ? { ...update.targets } : {};
+  if (update.family && update.tool && update.target) {
+    incomingTargets[update.family] = {
+      tool: update.tool,
+      target: update.target,
+      ...(update.summary ? { summary: update.summary } : {}),
+    };
+  }
+
+  for (const [rawFamily, rawSlot] of Object.entries(incomingTargets)) {
+    const family = cleanReferentToken(rawFamily).toLowerCase();
+    if (!family || !rawSlot || typeof rawSlot !== "object") continue;
+    const tool = cleanReferentToken(rawSlot.tool);
+    const target = cleanReferentText(rawSlot.target, secrets);
+    const summary = cleanReferentText(rawSlot.summary, secrets);
+    if (!tool || !target) continue;
+    entry.targets[family] = {
+      tool,
+      target,
+      ...(summary ? { summary } : {}),
+      at: stampIso,
+      updatedAtMs: nowMs,
+      expiresAtMs,
+    };
+    changed = true;
+  }
+
+  const familyKeys = Object.keys(entry.targets);
+  if (familyKeys.length > MAX_REFERENT_FAMILIES) {
+    familyKeys
+      .sort((a, b) => (entry.targets[a]?.updatedAtMs ?? 0) - (entry.targets[b]?.updatedAtMs ?? 0))
+      .slice(0, familyKeys.length - MAX_REFERENT_FAMILIES)
+      .forEach((oldest) => delete entry.targets[oldest]);
+  }
+
+  if (update.clearLastAction === true || update.lastAction === null) {
+    if (entry.lastAction !== null) {
+      entry.lastAction = null;
+      changed = true;
+    }
+  } else if (update.lastAction && typeof update.lastAction === "object") {
+    const family = cleanReferentToken(update.lastAction.family).toLowerCase();
+    const tool = cleanReferentToken(update.lastAction.tool);
+    const target = cleanReferentText(update.lastAction.target, secrets);
+    const summary = cleanReferentText(update.lastAction.summary, secrets);
+    if (family && tool) {
+      let args = null;
+      let argsWithheld = Boolean(update.lastAction.argsWithheld);
+      if (!argsWithheld && update.lastAction.args && typeof update.lastAction.args === "object" && !Array.isArray(update.lastAction.args)) {
+        const checked = sanitizeReplayArgsValue(update.lastAction.args, secrets);
+        if (checked.ok) args = checked.value;
+        else argsWithheld = true;
+      } else if (update.lastAction.args !== null && update.lastAction.args !== undefined) {
+        argsWithheld = true;
+      }
+      entry.lastAction = {
+        family,
+        tool,
+        ...(target ? { target } : {}),
+        ...(summary ? { summary } : {}),
+        args,
+        ...(argsWithheld ? { argsWithheld: true } : {}),
+        at: stampIso,
+        expiresAtMs,
+      };
+      changed = true;
+    }
+  }
+
+  if (update.lastList === null) {
+    if (entry.lastList !== null) {
+      entry.lastList = null;
+      changed = true;
+    }
+  } else if (update.lastList && typeof update.lastList === "object" && Array.isArray(update.lastList.items)) {
+    const family = cleanReferentToken(update.lastList.family).toLowerCase();
+    const tool = cleanReferentToken(update.lastList.tool);
+    const cleanedItems = [];
+    for (const rawItem of update.lastList.items) {
+      if (cleanedItems.length >= MAX_REFERENT_LIST_ITEMS) break;
+      if (!rawItem || typeof rawItem !== "object") continue;
+      const label = cleanReferentText(rawItem.label, secrets);
+      const target = cleanReferentText(rawItem.target ?? rawItem.label, secrets);
+      const kind = cleanReferentToken(rawItem.kind).toLowerCase();
+      if (!label || !target) continue;
+      cleanedItems.push({
+        index: cleanedItems.length + 1,
+        label,
+        target,
+        ...(kind ? { kind } : {}),
+      });
+    }
+    if (family && tool && cleanedItems.length > 0) {
+      entry.lastList = {
+        family,
+        tool,
+        items: cleanedItems,
+        at: stampIso,
+        expiresAtMs,
+      };
+      changed = true;
+    }
+  }
+
+  if (update.lastError === null) {
+    if (entry.lastError !== null) {
+      entry.lastError = null;
+      changed = true;
+    }
+  } else if (update.lastError && typeof update.lastError === "object") {
+    const family = cleanReferentToken(update.lastError.family).toLowerCase();
+    const tool = cleanReferentToken(update.lastError.tool);
+    const target = cleanReferentText(update.lastError.target, secrets);
+    const message = cleanReferentText(update.lastError.message, secrets);
+    if (family && tool && message) {
+      entry.lastError = {
+        family,
+        tool,
+        ...(target ? { target } : {}),
+        message,
+        at: stampIso,
+        expiresAtMs,
+      };
+      changed = true;
+    }
+  }
+
+  if (!changed) {
+    return loadReferents(key, { now: nowMs });
+  }
+
+  entry.updatedAtMs = nowMs;
+  entry.updatedAt = stampIso;
+  entry.expiresAtMs = Math.max(
+    expiresAtMs,
+    entry.lastAction?.expiresAtMs ?? 0,
+    entry.lastList?.expiresAtMs ?? 0,
+    entry.lastError?.expiresAtMs ?? 0,
+    ...Object.values(entry.targets).map((slot) => slot.expiresAtMs ?? 0),
+  );
+  entry.expiresAt = new Date(entry.expiresAtMs).toISOString();
+
+  if (!pruneReferentEntry(entry, nowMs)) {
+    sessionReferents.delete(key);
+    return null;
+  }
+
+  sessionReferents.delete(key);
+  sessionReferents.set(key, entry);
+  while (sessionReferents.size > MAX_REFERENT_SESSIONS) {
+    let oldestKey = null;
+    let oldestMs = Infinity;
+    for (const [candidateKey, candidate] of sessionReferents) {
+      if ((candidate.updatedAtMs ?? 0) < oldestMs) {
+        oldestMs = candidate.updatedAtMs ?? 0;
+        oldestKey = candidateKey;
+      }
+    }
+    if (!oldestKey) break;
+    sessionReferents.delete(oldestKey);
+  }
+  return publicReferentView(entry);
 }
 
 /* ─────────────────────────── reminders/timers ──────────────────────────── */
