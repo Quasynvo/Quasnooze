@@ -567,8 +567,7 @@ public static class QuasnoozeCompanion {
         char sep = Path.DirectorySeparatorChar;
         string current = (root ?? "").TrimEnd(sep, Path.AltDirectorySeparatorChar);
         var sb = new StringBuilder(current);
-        foreach (string part in parts) {
-            if (String.IsNullOrEmpty(part)) continue;
+        foreach (string part in parts.Where(part => !String.IsNullOrEmpty(part))) {
             if (Path.IsPathRooted(part)) throw new InvalidOperationException("Unexpected rooted path segment.");
             sb.Append(sep);
             sb.Append(part.TrimStart(sep, Path.AltDirectorySeparatorChar));
