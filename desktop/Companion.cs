@@ -566,12 +566,14 @@ public static class QuasnoozeCompanion {
     static string JoinPath(string root, params string[] parts) {
         char sep = Path.DirectorySeparatorChar;
         string current = (root ?? "").TrimEnd(sep, Path.AltDirectorySeparatorChar);
+        var sb = new StringBuilder(current);
         foreach (string part in parts) {
             if (String.IsNullOrEmpty(part)) continue;
             if (Path.IsPathRooted(part)) throw new InvalidOperationException("Unexpected rooted path segment.");
-            current = current + sep + part.TrimStart(sep, Path.AltDirectorySeparatorChar);
+            sb.Append(sep);
+            sb.Append(part.TrimStart(sep, Path.AltDirectorySeparatorChar));
         }
-        return current;
+        return sb.ToString();
     }
     static void Emit(object value) {
         lock (OutputLock) {
