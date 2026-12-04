@@ -17,7 +17,7 @@ import { personaCommand } from "./personas.js";
 import { brain } from "./brain.js";
 import { QuasError, classify } from "./failure.js";
 import { assistantText } from "./assistant-text.js";
-import { buildSystemPrompt, buildConversationPrompt, buildTalkPrompt, isSocialTurn, buildPersonaMessage,
+import { buildSystemPrompt, buildConversationPrompt, buildTalkPrompt, buildPersonaMessage,
   buildWorkflowDesignMessages, buildWorkflowPlanMessage, RECEIPT_CONTRACT, withSkillIndex, buildSkillMessage } from "./prompt.js";
 import { skillContextForTurn, enabledSkillIndex, notesFromToolOutput, knownTaskNames, isKnownTaskName } from "./agent/instruction-skills.js";
 import { createSources, addSource, listSources } from "./sources.js";
