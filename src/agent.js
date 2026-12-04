@@ -18,7 +18,8 @@ import { brain } from "./brain.js";
 import { QuasError, classify } from "./failure.js";
 import { assistantText } from "./assistant-text.js";
 import { buildSystemPrompt, buildConversationPrompt, buildTalkPrompt, buildPersonaMessage,
-  buildWorkflowDesignMessages, buildWorkflowPlanMessage, RECEIPT_CONTRACT, withSkillIndex, buildSkillMessage } from "./prompt.js";
+  buildWorkflowDesignMessages, buildWorkflowPlanMessage, RECEIPT_CONTRACT, withSkillIndex, buildSkillMessage,
+  buildReferentMessage } from "./prompt.js";
 import { skillContextForTurn, enabledSkillIndex, notesFromToolOutput, knownTaskNames, isKnownTaskName } from "./agent/instruction-skills.js";
 import { createSources, addSource, listSources } from "./sources.js";
 import { validateCitations, renderSourceBlock } from "./citations.js";
@@ -27,7 +28,8 @@ import { POLICY_DECISIONS, resolveHarnessPipeline } from "./harness/events.js";
 import { TOOL_MAP, DANGEROUS, toolSchemas, SafePathError, screenCommand, isClipboardEnabled, isTrackerEnabled, TRACKER_TOOL_NAMES, withWorkspaceRoots, activeWorkspaceRoots, isWorkspaceScoped } from "./tools.js";
 import { inspectCodingRepo, createCodingWorktree, codingSession, bindCodingSession, releaseCodingSession } from "./agent/worktree.js";
 import { mintWriteApproval } from "./tracker/adapter.js";
-import { loadSession, appendMessage, loadMemory } from "./store.js";
+import { loadSession, appendMessage, loadMemory, loadReferents, recordReferents, onSessionDeleted } from "./store.js";
+import { summarizeTurnReferents } from "./agent/referents.js";
 import { auditReply, renderGuardNote, sanitizeTraceEntry } from "./guard.js";
 import { parseCompileCommand, compileFromSession, compileOfferLine, offerForTurn } from "./agent/compile-offer.js";
 import { addressFor } from "./outbound.js";
@@ -39,6 +41,8 @@ import { parseWorkflowCommand, createWorkflow, submitDesign, approveDesign, begi
 import { verifyAction, describeVerification, CONTRADICTED as VERIFY_CONTRADICTED } from "./verify.js";
 import { createReceiptLedger, buildTurnPlan, auditReceiptClaims, buildReceiptCorrection,
   renderReceipts, summarizeTurn, MAX_CLAIM_CORRECTIONS } from "./agent/receipts.js";
+import { createTaskRecord, approveTaskPlan, beginTaskExecution, recordExecutionReceipt,
+  verifyCompletion } from "./agent/ledger.js";
 import { isArmed, freezeMessage } from "./control/killswitch.js";
 import { classifyTalk } from "./converse/talk-shape.js";
 
@@ -93,6 +97,10 @@ const pendingCodingSessions = new Set();
  * and dies with the process — it is never persisted or shared across sessions.
  */
 const sessionGrants = new Map();
+onSessionDeleted((canonical, rawId) => {
+  sessionGrants.delete(canonical);
+  sessionGrants.delete(rawId);
+});
 
 function hasSessionGrant(sessionId, grantKey) {
   return Boolean(grantKey && sessionGrants.get(sessionId)?.has(grantKey));
@@ -418,6 +426,20 @@ async function handleWorkflowCommand({ command, sessionId, channel, onEvent, act
   if (!began.ok) return { reply: `Not started: ${began.reason}. Nothing was executed.` };
   emit(began.workflow);
 
+  // The durable task ledger (issue #145): one record per workflow task, keyed
+  // to this session, with the approved plan revision. Execution receipts are
+  // appended as tools run, and completion is verified against them before the
+  // workflow may be marked done. A broken ledger must not stop honest work,
+  // so creation is best-effort — but a missing record then blocks completion
+  // (fail closed), which is the safe direction.
+  try {
+    const created = createTaskRecord({ sessionId, taskId: active.id, plan: began.plan, steps: [] });
+    approveTaskPlan({ sessionId, taskId: active.id, planHash: created.planRevision });
+    beginTaskExecution({ sessionId, taskId: active.id });
+  } catch {
+    /* the ledger is a record, not a dependency */
+  }
+
   return { execute: { id: active.id, plan: began.plan } };
 }
 
@@ -721,6 +743,7 @@ async function runAgentTurn({
             reason,
           }];
           appendMessage(sessionId, { role: "assistant", content: reply, trace: deniedTrace, guard: [] });
+          recordReferents(sessionId, { denied: true }, { secrets: turnSecrets() });
           onEvent({ type: "tool_done", name: fast.name, ok: false, preview: reply.slice(0, 200) });
           const fastMs = Date.now() - startedAt;
           return { text: reply, firstTextMs: fastMs, error: null, trace: deniedTrace, sessionId, guard: [], sources: [], ms: fastMs };
@@ -744,6 +767,7 @@ async function runAgentTurn({
               ...(cancelled ? { cancelled: true, reason: "cancelled" } : {}),
             }];
             appendMessage(sessionId, { role: "assistant", content: reply, trace: deniedTrace, guard: [] });
+            recordReferents(sessionId, { denied: true }, { secrets: turnSecrets() });
             return { text: reply, firstTextMs: Date.now() - startedAt, error: null, trace: deniedTrace, sessionId, guard: [], sources: [], ms: Date.now() - startedAt };
           }
         }
@@ -815,6 +839,13 @@ async function runAgentTurn({
             if (!fastGuard.clean) reply += renderGuardNote(fastGuard.flags);
           }
           appendMessage(sessionId, { role: "assistant", content: reply, trace: fastTrace, guard: fastGuard.flags });
+          const fastReferents = summarizeTurnReferents({
+            executed: [{ name: fast.name, args: fast.args, result: fastResult, effectiveOk: true, verification: fastVerification }],
+            anyDenied: false,
+            unattended,
+            secrets: turnSecrets(),
+          });
+          if (fastReferents) recordReferents(sessionId, fastReferents, { secrets: turnSecrets() });
           const fastMs = Date.now() - startedAt;
           markFirstToken();
           record(withStages({
@@ -850,6 +881,8 @@ async function runAgentTurn({
   if (attachmentBlock.images.length) userTurn.images = attachmentBlock.images;
 
   const persona = buildPersonaMessage(sessionId);
+  const priorReferents = unattended || social ? null : loadReferents(sessionId);
+  const referentMessage = buildReferentMessage(priorReferents);
   const systemContent = social
     ? buildConversationPrompt({ channel })
     : talk.kind === "talk"
@@ -863,10 +896,12 @@ async function runAgentTurn({
     ...history,
     ...(persona ? [persona] : []),
     ...(workflowRun ? [buildWorkflowPlanMessage(workflowRun)] : []),
+    ...(referentMessage ? [referentMessage] : []),
     userTurn,
   ];
 
   const trace = [];
+  const executedForReferents = [];
   const toolOutputs = [];
   /** Shown once per turn, before the first tool call it describes. */
   let turnPlan = null;
@@ -1347,6 +1382,29 @@ async function runAgentTurn({
       // and from the call itself otherwise — never from the model's words.
       const outcomeReceipt = receipts.addOutcome({ tool: tool.name, args: call.arguments || {}, result, verification });
 
+      // The durable task ledger (issue #145): a redacted execution receipt
+      // for this workflow task — command identity, cwd, exit status,
+      // timestamp and output digest, never raw output or secrets. Best-effort:
+      // a broken ledger must not stop honest work, but a missing receipt then
+      // blocks completion below (fail closed).
+      if (workflowRun) {
+        try {
+          recordExecutionReceipt({
+            sessionId,
+            taskId: workflowRun.id,
+            stepIndex: null,
+            tool: tool.name,
+            args: call.arguments || {},
+            cwd: call.arguments?.cwd || "",
+            result,
+            verification,
+            timestamp: Date.now(),
+          });
+        } catch {
+          /* the ledger is a record, not a dependency */
+        }
+      }
+
       // Per call it was already capped at 12 000 chars; eight rounds of eight
       // calls could still push ~750 KB into one context. The budget is per
       // turn, and when it runs out the model is told why rather than fed a
@@ -1382,6 +1440,13 @@ async function runAgentTurn({
         : kept;
 
       const effectiveOk = Boolean(result.ok) && verification?.status !== VERIFY_CONTRADICTED;
+      executedForReferents.push({
+        name: tool.name,
+        args: call.arguments || {},
+        result,
+        effectiveOk,
+        verification,
+      });
       toolOutputs.push(kept);
       const safePreview = typeof result.traceSummary === "string" ? result.traceSummary : kept;
       trace.push(
@@ -1600,17 +1665,33 @@ async function runAgentTurn({
   // disk says so — otherwise the next turn would believe the work was done.
   if (workflowRun) {
     const stoppedBy = trace.filter((t) => t.denied || t.verification?.status === VERIFY_CONTRADICTED);
+    // The durable task ledger (issue #145): a completion claim is blocked or
+    // explicitly marked unverified when current receipts are absent, stale
+    // or failing. The workflow may only be marked done when the ledger
+    // verifies fresh, passing receipts for this task.
+    let ledgerVerdict = { status: "blocked", reason: "the task ledger is unreadable" };
+    try {
+      ledgerVerdict = verifyCompletion({ sessionId, taskId: workflowRun.id, now: Date.now() });
+    } catch {
+      /* verifyCompletion never throws for bad input; this is belt and braces */
+    }
+    const ledgerOk = ledgerVerdict?.status === "verified";
     const finished = finishExecution({
       id: workflowRun.id,
-      ok: !brainFailed && !modelOutputFailed && stoppedBy.length === 0,
+      ok: !brainFailed && !modelOutputFailed && stoppedBy.length === 0 && ledgerOk,
       detail: brainFailed
         ? "the model became unavailable while the plan was running"
         : modelOutputFailed
           ? "the model returned no usable answer while the plan was running"
           : stoppedBy.length
             ? `${stoppedBy.length} step${stoppedBy.length === 1 ? " was" : "s were"} denied or contradicted`
-            : "",
+            : !ledgerOk
+              ? `completion unverified: ${ledgerVerdict.reason}`
+              : "",
     });
+    if (!ledgerOk) {
+      finalText += `\n\n⌁ Task ledger: ${ledgerVerdict.status} — ${ledgerVerdict.reason}.`;
+    }
     if (finished.ok) {
       onEvent({ type: "workflow", id: workflowRun.id, state: finished.state });
       finalText +=
@@ -1633,6 +1714,15 @@ async function runAgentTurn({
   }
 
   const storedTrace = trace.map(sanitizeTraceEntry);
+  if (!unattended) {
+    const turnReferents = summarizeTurnReferents({
+      executed: executedForReferents,
+      anyDenied: trace.some((t) => t.denied),
+      unattended,
+      secrets: turnSecrets(),
+    });
+    if (turnReferents) recordReferents(sessionId, turnReferents, { secrets: turnSecrets() });
+  }
   // The offer is one sentence and one data field — not authority. It appears
   // only after work that actually ran and checked out (issue #207).
   const skillOffer = offerForTurn({ trace: storedTrace, utterance: text, autonomy });

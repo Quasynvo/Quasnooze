@@ -269,7 +269,9 @@ test("scanners workflow uses hash-pinned pip requirements and a committed OSV lo
     .join("\n");
 
   assert.doesNotMatch(executable, /\bnpm\s+install\b/, "CI scanner must not run unpinned npm install");
-  assert.match(executable, /pip install --require-hashes -r \.github\/scanners\/semgrep-requirements\.txt/);
+  // --no-deps: the semgrep closure overrides two upstream pins with patched
+  // versions (mcp, wcmatch); hashes still gate every artifact.
+  assert.match(executable, /pip install --no-deps --require-hashes -r \.github\/scanners\/semgrep-requirements\.txt/);
   assert.match(executable, /pip install --require-hashes -r \.github\/scanners\/zizmor-requirements\.txt/);
   assert.match(executable, /--lockfile \.github\/scanners\/package-lock\.json/);
 

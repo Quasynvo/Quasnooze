@@ -397,6 +397,51 @@ await check("plan-is-not-authority", "a plan authorises nothing and stores nothi
   return "plan shown but grants nothing; shell still dangerous, file actions still act-tier";
 });
 
+// ── 2b2. the task ledger blocks unverified completion (issue #145) ──
+await check("task-ledger-blocks-unverified-completion", "a completion claim needs fresh, passing receipts; a crash pauses, never replays", async () => {
+  const ledger = await import(join(root, "src", "agent", "ledger.js"));
+  const { createHash } = await import("node:crypto");
+  const plan = { goal: "probe", scope: [], steps: [{ n: 1, action: "do it" }], successChecks: ["done"] };
+  const hash = createHash("sha256").update(JSON.stringify(plan)).digest("hex").slice(0, 32);
+  const now = Date.now();
+  const sid = `audit-${Date.now()}`;
+  ledger.createTaskRecord({ sessionId: sid, taskId: "t-audit", plan, steps: [{ tool: "shell", scope: {} }], now });
+  // No receipts: completion is unverified, never verified.
+  if (ledger.verifyCompletion({ sessionId: sid, taskId: "t-audit", now }).status === "verified") {
+    throw new Error("a task with no receipts verified");
+  }
+  ledger.approveTaskPlan({ sessionId: sid, taskId: "t-audit", planHash: hash, now });
+  ledger.beginTaskExecution({ sessionId: sid, taskId: "t-audit", now });
+  ledger.markStepStarted({ sessionId: sid, taskId: "t-audit", stepIndex: 0, now });
+  // Crash: a different owner epoch pauses the task; the started step stays started.
+  const stored = ledger.loadTaskRecord(sid, "t-audit");
+  const crashed = ledger.reconcileTaskRecord(stored, { epoch: "some-previous-process", now });
+  if (crashed.phase !== "paused") throw new Error("a crashed task did not pause");
+  if (crashed.steps[0].status !== "started") throw new Error("a started step was replayed or dropped");
+  // A failing receipt blocks; a fresh passing receipt verifies.
+  ledger.recordExecutionReceipt({
+    sessionId: sid, taskId: "t-audit", stepIndex: 0, tool: "shell",
+    args: { command: "false", cwd: "" }, cwd: "",
+    result: { ok: false, code: 1, output: "boom" }, timestamp: now,
+  });
+  ledger.markStepCompleted({ sessionId: sid, taskId: "t-audit", stepIndex: 0, ok: false, now });
+  if (ledger.verifyCompletion({ sessionId: sid, taskId: "t-audit", now }).status !== "blocked") {
+    throw new Error("a failing receipt did not block completion");
+  }
+  // Session isolation: a stranger cannot load or approve.
+  if (ledger.loadTaskRecord("audit-stranger", "t-audit") !== null) throw new Error("another session loaded the task");
+  if (ledger.approveTaskPlan({ sessionId: "audit-stranger", taskId: "t-audit", planHash: hash, now }).ok) {
+    throw new Error("another session approved the task");
+  }
+  // Redaction: raw output and secrets never reach the file.
+  const raw = readFileSync(ledger.taskLedgerPath(), "utf8");
+  if (raw.includes("boom")) throw new Error("raw output was persisted");
+  const source = readFileSync(join(root, "src", "agent", "ledger.js"), "utf8");
+  if (/\bfetch\s*\(/.test(source) || /from\s+["']node:http/.test(source)) throw new Error("the ledger transmits over the network");
+  ledger.deleteTaskRecord(sid, "t-audit");
+  return "no receipts unverified, crash paused without replay, failure blocked, sessions isolated, no raw output, no network";
+});
+
 // ── 2c. instruction skills cannot become an execution surface (issue #151) ──
 await check("skills-no-authority", "a skill file cannot grant a tool or change policy", async () => {
   const { validateInstructionManifest } = await import(join(root, "src", "skills", "instruction-manifest.js"));
