@@ -39,6 +39,8 @@ import { parseWorkflowCommand, createWorkflow, submitDesign, approveDesign, begi
 import { verifyAction, describeVerification, CONTRADICTED as VERIFY_CONTRADICTED } from "./verify.js";
 import { createReceiptLedger, buildTurnPlan, auditReceiptClaims, buildReceiptCorrection,
   renderReceipts, summarizeTurn, MAX_CLAIM_CORRECTIONS } from "./agent/receipts.js";
+import { createTaskRecord, approveTaskPlan, beginTaskExecution, recordExecutionReceipt,
+  verifyCompletion } from "./agent/ledger.js";
 import { isArmed, freezeMessage } from "./control/killswitch.js";
 import { classifyTalk } from "./converse/talk-shape.js";
 
@@ -417,6 +419,20 @@ async function handleWorkflowCommand({ command, sessionId, channel, onEvent, act
   const began = beginExecution({ id: active.id, sessionId });
   if (!began.ok) return { reply: `Not started: ${began.reason}. Nothing was executed.` };
   emit(began.workflow);
+
+  // The durable task ledger (issue #145): one record per workflow task, keyed
+  // to this session, with the approved plan revision. Execution receipts are
+  // appended as tools run, and completion is verified against them before the
+  // workflow may be marked done. A broken ledger must not stop honest work,
+  // so creation is best-effort — but a missing record then blocks completion
+  // (fail closed), which is the safe direction.
+  try {
+    const created = createTaskRecord({ sessionId, taskId: active.id, plan: began.plan, steps: [] });
+    approveTaskPlan({ sessionId, taskId: active.id, planHash: created.planRevision });
+    beginTaskExecution({ sessionId, taskId: active.id });
+  } catch {
+    /* the ledger is a record, not a dependency */
+  }
 
   return { execute: { id: active.id, plan: began.plan } };
 }
@@ -1347,6 +1363,29 @@ async function runAgentTurn({
       // and from the call itself otherwise — never from the model's words.
       const outcomeReceipt = receipts.addOutcome({ tool: tool.name, args: call.arguments || {}, result, verification });
 
+      // The durable task ledger (issue #145): a redacted execution receipt
+      // for this workflow task — command identity, cwd, exit status,
+      // timestamp and output digest, never raw output or secrets. Best-effort:
+      // a broken ledger must not stop honest work, but a missing receipt then
+      // blocks completion below (fail closed).
+      if (workflowRun) {
+        try {
+          recordExecutionReceipt({
+            sessionId,
+            taskId: workflowRun.id,
+            stepIndex: null,
+            tool: tool.name,
+            args: call.arguments || {},
+            cwd: call.arguments?.cwd || "",
+            result,
+            verification,
+            timestamp: Date.now(),
+          });
+        } catch {
+          /* the ledger is a record, not a dependency */
+        }
+      }
+
       // Per call it was already capped at 12 000 chars; eight rounds of eight
       // calls could still push ~750 KB into one context. The budget is per
       // turn, and when it runs out the model is told why rather than fed a
@@ -1600,17 +1639,33 @@ async function runAgentTurn({
   // disk says so — otherwise the next turn would believe the work was done.
   if (workflowRun) {
     const stoppedBy = trace.filter((t) => t.denied || t.verification?.status === VERIFY_CONTRADICTED);
+    // The durable task ledger (issue #145): a completion claim is blocked or
+    // explicitly marked unverified when current receipts are absent, stale
+    // or failing. The workflow may only be marked done when the ledger
+    // verifies fresh, passing receipts for this task.
+    let ledgerVerdict = { status: "blocked", reason: "the task ledger is unreadable" };
+    try {
+      ledgerVerdict = verifyCompletion({ sessionId, taskId: workflowRun.id, now: Date.now() });
+    } catch {
+      /* verifyCompletion never throws for bad input; this is belt and braces */
+    }
+    const ledgerOk = ledgerVerdict?.status === "verified";
     const finished = finishExecution({
       id: workflowRun.id,
-      ok: !brainFailed && !modelOutputFailed && stoppedBy.length === 0,
+      ok: !brainFailed && !modelOutputFailed && stoppedBy.length === 0 && ledgerOk,
       detail: brainFailed
         ? "the model became unavailable while the plan was running"
         : modelOutputFailed
           ? "the model returned no usable answer while the plan was running"
           : stoppedBy.length
             ? `${stoppedBy.length} step${stoppedBy.length === 1 ? " was" : "s were"} denied or contradicted`
-            : "",
+            : !ledgerOk
+              ? `completion unverified: ${ledgerVerdict.reason}`
+              : "",
     });
+    if (!ledgerOk) {
+      finalText += `\n\n⌁ Task ledger: ${ledgerVerdict.status} — ${ledgerVerdict.reason}.`;
+    }
     if (finished.ok) {
       onEvent({ type: "workflow", id: workflowRun.id, state: finished.state });
       finalText +=
