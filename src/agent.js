@@ -18,7 +18,8 @@ import { brain } from "./brain.js";
 import { QuasError, classify } from "./failure.js";
 import { assistantText } from "./assistant-text.js";
 import { buildSystemPrompt, buildConversationPrompt, buildTalkPrompt, isSocialTurn, buildPersonaMessage,
-  buildWorkflowDesignMessages, buildWorkflowPlanMessage, RECEIPT_CONTRACT, withSkillIndex, buildSkillMessage } from "./prompt.js";
+  buildWorkflowDesignMessages, buildWorkflowPlanMessage, RECEIPT_CONTRACT, withSkillIndex, buildSkillMessage,
+  buildReferentMessage } from "./prompt.js";
 import { skillContextForTurn, enabledSkillIndex, notesFromToolOutput, knownTaskNames, isKnownTaskName } from "./agent/instruction-skills.js";
 import { createSources, addSource, listSources } from "./sources.js";
 import { validateCitations, renderSourceBlock } from "./citations.js";
@@ -27,7 +28,8 @@ import { POLICY_DECISIONS, resolveHarnessPipeline } from "./harness/events.js";
 import { TOOL_MAP, DANGEROUS, toolSchemas, SafePathError, screenCommand, isClipboardEnabled, isTrackerEnabled, TRACKER_TOOL_NAMES, withWorkspaceRoots, activeWorkspaceRoots, isWorkspaceScoped } from "./tools.js";
 import { inspectCodingRepo, createCodingWorktree, codingSession, bindCodingSession, releaseCodingSession } from "./agent/worktree.js";
 import { mintWriteApproval } from "./tracker/adapter.js";
-import { loadSession, appendMessage, loadMemory } from "./store.js";
+import { loadSession, appendMessage, loadMemory, loadReferents, recordReferents, onSessionDeleted } from "./store.js";
+import { summarizeTurnReferents } from "./agent/referents.js";
 import { auditReply, renderGuardNote, sanitizeTraceEntry } from "./guard.js";
 import { parseCompileCommand, compileFromSession, compileOfferLine, offerForTurn } from "./agent/compile-offer.js";
 import { addressFor } from "./outbound.js";
@@ -93,6 +95,10 @@ const pendingCodingSessions = new Set();
  * and dies with the process — it is never persisted or shared across sessions.
  */
 const sessionGrants = new Map();
+onSessionDeleted((canonical, rawId) => {
+  sessionGrants.delete(canonical);
+  sessionGrants.delete(rawId);
+});
 
 function hasSessionGrant(sessionId, grantKey) {
   return Boolean(grantKey && sessionGrants.get(sessionId)?.has(grantKey));
@@ -721,6 +727,7 @@ async function runAgentTurn({
             reason,
           }];
           appendMessage(sessionId, { role: "assistant", content: reply, trace: deniedTrace, guard: [] });
+          recordReferents(sessionId, { denied: true }, { secrets: turnSecrets() });
           onEvent({ type: "tool_done", name: fast.name, ok: false, preview: reply.slice(0, 200) });
           const fastMs = Date.now() - startedAt;
           return { text: reply, firstTextMs: fastMs, error: null, trace: deniedTrace, sessionId, guard: [], sources: [], ms: fastMs };
@@ -744,6 +751,7 @@ async function runAgentTurn({
               ...(cancelled ? { cancelled: true, reason: "cancelled" } : {}),
             }];
             appendMessage(sessionId, { role: "assistant", content: reply, trace: deniedTrace, guard: [] });
+            recordReferents(sessionId, { denied: true }, { secrets: turnSecrets() });
             return { text: reply, firstTextMs: Date.now() - startedAt, error: null, trace: deniedTrace, sessionId, guard: [], sources: [], ms: Date.now() - startedAt };
           }
         }
@@ -815,6 +823,13 @@ async function runAgentTurn({
             if (!fastGuard.clean) reply += renderGuardNote(fastGuard.flags);
           }
           appendMessage(sessionId, { role: "assistant", content: reply, trace: fastTrace, guard: fastGuard.flags });
+          const fastReferents = summarizeTurnReferents({
+            executed: [{ name: fast.name, args: fast.args, result: fastResult, effectiveOk: true, verification: fastVerification }],
+            anyDenied: false,
+            unattended,
+            secrets: turnSecrets(),
+          });
+          if (fastReferents) recordReferents(sessionId, fastReferents, { secrets: turnSecrets() });
           const fastMs = Date.now() - startedAt;
           markFirstToken();
           record(withStages({
@@ -850,6 +865,8 @@ async function runAgentTurn({
   if (attachmentBlock.images.length) userTurn.images = attachmentBlock.images;
 
   const persona = buildPersonaMessage(sessionId);
+  const priorReferents = unattended || social ? null : loadReferents(sessionId);
+  const referentMessage = buildReferentMessage(priorReferents);
   const systemContent = social
     ? buildConversationPrompt({ channel })
     : talk.kind === "talk"
@@ -863,10 +880,12 @@ async function runAgentTurn({
     ...history,
     ...(persona ? [persona] : []),
     ...(workflowRun ? [buildWorkflowPlanMessage(workflowRun)] : []),
+    ...(referentMessage ? [referentMessage] : []),
     userTurn,
   ];
 
   const trace = [];
+  const executedForReferents = [];
   const toolOutputs = [];
   /** Shown once per turn, before the first tool call it describes. */
   let turnPlan = null;
@@ -1382,6 +1401,13 @@ async function runAgentTurn({
         : kept;
 
       const effectiveOk = Boolean(result.ok) && verification?.status !== VERIFY_CONTRADICTED;
+      executedForReferents.push({
+        name: tool.name,
+        args: call.arguments || {},
+        result,
+        effectiveOk,
+        verification,
+      });
       toolOutputs.push(kept);
       const safePreview = typeof result.traceSummary === "string" ? result.traceSummary : kept;
       trace.push(
@@ -1633,6 +1659,15 @@ async function runAgentTurn({
   }
 
   const storedTrace = trace.map(sanitizeTraceEntry);
+  if (!unattended) {
+    const turnReferents = summarizeTurnReferents({
+      executed: executedForReferents,
+      anyDenied: trace.some((t) => t.denied),
+      unattended,
+      secrets: turnSecrets(),
+    });
+    if (turnReferents) recordReferents(sessionId, turnReferents, { secrets: turnSecrets() });
+  }
   // The offer is one sentence and one data field — not authority. It appears
   // only after work that actually ran and checked out (issue #207).
   const skillOffer = offerForTurn({ trace: storedTrace, utterance: text, autonomy });
