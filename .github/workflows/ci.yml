@@ -204,8 +204,26 @@ jobs:
             throw
           }
       - name: Speech prerequisite inventory (no microphone)
-        run: node scripts/desktop-doctor.js
+        shell: powershell
+        run: |
+          $output = & node scripts/desktop-doctor.js 2>&1
+          $code = $LASTEXITCODE
+          $output | ForEach-Object { Write-Output $_ }
+          if ($code -ne 0) {
+            $detail = ($output | Out-String).Trim().Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+            Write-Output "::error::$detail"
+            exit $code
+          }
       - name: Synthetic speech probe (no microphone; reports unavailable prerequisites explicitly)
-        run: node scripts/desktop-doctor.js --self-test
+        shell: powershell
+        run: |
+          $output = & node scripts/desktop-doctor.js --self-test 2>&1
+          $code = $LASTEXITCODE
+          $output | ForEach-Object { Write-Output $_ }
+          if ($code -ne 0) {
+            $detail = ($output | Out-String).Trim().Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+            Write-Output "::error::$detail"
+            exit $code
+          }
       - name: Desktop orchestration and model-choice regressions
         run: node --test test/desktop.test.js test/desktop-http.test.js test/screen-grounding.test.js
