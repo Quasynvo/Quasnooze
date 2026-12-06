@@ -690,6 +690,7 @@ export function recordReferents(
       if (!rawItem || typeof rawItem !== "object") continue;
       const label = cleanReferentText(rawItem.label, secrets);
       const target = cleanReferentText(rawItem.target ?? rawItem.label, secrets);
+      const text = cleanReferentText(rawItem.text, secrets);
       const kind = cleanReferentToken(rawItem.kind).toLowerCase();
       if (!label || !target) continue;
       cleanedItems.push({
@@ -697,6 +698,7 @@ export function recordReferents(
         label,
         target,
         ...(kind ? { kind } : {}),
+        ...(text ? { text } : {}),
       });
     }
     if (family && tool && cleanedItems.length > 0) {

@@ -39,7 +39,7 @@ jobs:
             os: ubuntu-latest
           # C# needs a real compilation for resolved types and call targets.
           # The companion targets .NET Framework and has no solution/project;
-          # its production PowerShell Add-Type build below is the manual build.
+          # its production PowerShell/csc build below is the manual build.
           - language: csharp
             build-mode: manual
             os: windows-latest

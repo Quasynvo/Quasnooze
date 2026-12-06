@@ -155,6 +155,84 @@ export class DesktopRuntime {
       process: String(w?.process ?? "").slice(0, 120),
     })).filter((w) => w.handle && (w.title || w.process));
   }
+  /**
+   * Bounded local UI Automation metadata. The native host never captures or
+   * returns pixels here; each element is joined to its owning visible window.
+   */
+  async describeScreen() {
+    const res = await this.os("describe_screen", {}, { timeoutMs: 10_000 });
+    return this.normalizeScreenReply(res, "uia");
+  }
+  /**
+   * Fallback only after UI Automation found no match. Windows OCR runs locally
+   * on an in-memory foreground-window capture; no image bytes leave the host.
+   */
+  async ocrScreen() {
+    const res = await this.os("ocr_screen", {}, { timeoutMs: 20_000 });
+    return this.normalizeScreenReply(res, "ocr");
+  }
+  normalizeScreenReply(res, source) {
+    const windows = new Map();
+    for (const raw of Array.isArray(res?.windows) ? res.windows.slice(0, 100) : []) {
+      const handle = String(raw?.handle ?? "").slice(0, 40);
+      if (!handle) continue;
+      windows.set(handle, {
+        handle,
+        title: String(raw?.title ?? "").replace(/[\x00-\x1f\x7f]/g, " ").slice(0, 200),
+        process: String(raw?.process ?? "").replace(/[\x00-\x1f\x7f]/g, " ").slice(0, 120),
+        foreground: raw?.foreground === true,
+      });
+    }
+    const elements = [];
+    for (const raw of Array.isArray(res?.elements) ? res.elements.slice(0, 2000) : []) {
+      const window = windows.get(String(raw?.window_handle ?? raw?.windowHandle ?? ""));
+      if (!window) continue;
+      const rectangle = {};
+      let valid = true;
+      for (const key of ["x", "y", "width", "height"]) {
+        const value = Number(raw?.rectangle?.[key] ?? raw?.rect?.[key]);
+        if (!Number.isFinite(value) || Math.abs(value) > 1_000_000) { valid = false; break; }
+        rectangle[key] = Math.round(value);
+      }
+      if (!valid || rectangle.width <= 0 || rectangle.height <= 0) continue;
+      elements.push({
+        runtime_id: String(raw?.runtime_id ?? raw?.runtimeId ?? "").slice(0, 160),
+        text: String(raw?.name ?? raw?.text ?? "").slice(0, 200),
+        control_type: String(raw?.control_type ?? raw?.controlType ?? "").slice(0, 40),
+        rectangle,
+        window,
+        source: raw?.source === "ocr" || source === "ocr" ? "ocr" : "uia",
+        enabled: raw?.enabled !== false,
+        offscreen: raw?.offscreen === true,
+        password: raw?.password === true,
+        clickable: raw?.clickable !== false,
+      });
+    }
+    return {
+      elements,
+      source,
+      truncated: res?.truncated === true,
+      windowsScanned: Number.isFinite(Number(res?.windows_scanned)) ? Number(res.windows_scanned) : windows.size,
+    };
+  }
+  /** Execute only the trusted native dry-run snapshot, never model coordinates. */
+  async clickElement(target, { signal } = {}) {
+    const rectangle = target?.rectangle || {};
+    const ocr = target?.source === "ocr";
+    const payload = {
+      handle: String(target?.window?.handle ?? ""),
+      approvedTitle: String(target?.window?.title ?? ""),
+      approvedProcess: String(target?.window?.process ?? ""),
+      approvedName: String(target?.text ?? ""),
+      approvedControlType: String(target?.control_type ?? ""),
+      approvedX: Number(rectangle.x),
+      approvedY: Number(rectangle.y),
+      approvedWidth: Number(rectangle.width),
+      approvedHeight: Number(rectangle.height),
+    };
+    if (!ocr) payload.approvedRuntimeId = String(target?.runtime_id ?? "");
+    return this.os(ocr ? "click_ocr_element" : "click_element", payload, { timeoutMs: 25_000, signal });
+  }
   async focusWindow(handle) { return this.os("focus_window", { handle: String(handle ?? "") }); }
   async minimiseWindow(handle) { return this.os("minimise_window", { handle: String(handle ?? "") }); }
   async restoreWindow(handle) { return this.os("restore_window", { handle: String(handle ?? "") }); }
