@@ -231,13 +231,13 @@ public static partial class QuasnoozeScreen {
             throw new QuasnoozeWindows.OsFailure("STALE_TARGET", "The OCR target moved outside the visible desktop. Nothing was clicked.");
         if (!IsWindowAtPoint(expectedWindow, x, y))
             throw new QuasnoozeWindows.OsFailure("WINDOW_CHANGED", "Another window now covers the approved OCR target. Nothing was clicked; search and approve it again.");
-        int dx = (int)Math.Round((double)(x - screen.Left) * 65535.0 / Math.Max(1, screen.Width - 1));
-        int dy = (int)Math.Round((double)(y - screen.Top) * 65535.0 / Math.Max(1, screen.Height - 1));
-        dx = Math.Max(0, Math.Min(65535, dx)); dy = Math.Max(0, Math.Min(65535, dy));
-        const uint move = 0x0001 | 0x8000, down = 0x0002 | 0x8000, up = 0x0004 | 0x8000;
-        var inputs = new[] { Mouse(dx, dy, move), Mouse(dx, dy, down), Mouse(dx, dy, up) };
-        if (SendInput(3, inputs, Marshal.SizeOf(typeof(OcrInput))) != 3)
-            throw new QuasnoozeWindows.OsFailure("INVOKE_FAILED", "Windows did not confirm the complete OCR click request. The application's outcome is unknown; inspect it before retrying.");
+
+        Cursor.Position = new Point(x, y);
+
+        if (!IsWindowAtPoint(expectedWindow, x, y))
+            throw new QuasnoozeWindows.OsFailure("WINDOW_CHANGED", "Another window now covers the approved OCR target after cursor move. Nothing was clicked; search and approve it again.");
+
+        throw new QuasnoozeWindows.OsFailure("INVOKE_FAILED", "Managed-only mode cannot synthesize a global mouse click without unmanaged OS calls. Nothing was clicked.");
     }
 
     public static Dictionary<string, object> ClickOcr(string handleText, string approvedTitle, string approvedProcess, string approvedName, string approvedControlType, string xText, string yText, string widthText, string heightText) {
