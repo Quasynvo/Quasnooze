@@ -22,8 +22,8 @@ import { approxTokens } from "./budget.js";
 import { searchDocuments } from "./documents.js";
 import { addSource } from "./sources.js";
 import {
-  remember, loadMemory, forget, loadTasks, saveTask, searchSessions,
-  addReminder, pendingReminders, removeReminder,
+  remember, correctMemory, loadMemory, forget, loadTasks, saveTask, searchSessions,
+  addReminder, loadReminders, updateReminder, pendingReminders, removeReminder,
   loadFileJournal, appendFileJournal, updateFileJournalEntry,
 } from "./store.js";
 import { parseWhen, humaniseDuration, formatClock } from "./timeparse.js";
@@ -2369,8 +2369,21 @@ export const TOOLS = [
           traceSummary: "[clipboard memory refused]",
         };
       }
-      remember(fact, tag || "general");
-      return { ok: true, output: `Remembered: ${fact}` };
+      const cleanFact = String(fact || "").trim().slice(0, 500);
+      if (ctx?.numericCorrection?.tool === "remember") {
+        try {
+          const replacement = correctMemory(ctx.numericCorrection.recordId, cleanFact, {
+            ...(tag === undefined ? {} : { tag }),
+            source: "numeric-confirmation",
+          });
+          return { ok: true, output: `Corrected memory: ${replacement.text}`, recordId: replacement.id };
+        } catch {
+          return { ok: false, output: "The original remembered fact no longer exists; no duplicate was created." };
+        }
+      }
+      remember(cleanFact, tag || "general");
+      const saved = loadMemory().facts.find((entry) => entry.text.toLowerCase() === cleanFact.toLowerCase());
+      return { ok: true, output: `Remembered: ${fact}`, ...(saved ? { recordId: saved.id } : {}) };
     },
   },
   {
@@ -2552,10 +2565,18 @@ export const TOOLS = [
       properties: { title: stringProp("What needs doing") },
       required: ["title"],
     },
-    async run({ title }) {
-      const task = { id: `t_${Date.now()}`, title: String(title).slice(0, 200), done: false, at: new Date().toISOString() };
+    async run({ title }, ctx = {}) {
+      const cleanTitle = String(title).slice(0, 200);
+      if (ctx?.numericCorrection?.tool === "add_task") {
+        const original = loadTasks().find((task) => task.id === ctx.numericCorrection.recordId);
+        if (!original) return { ok: false, output: "The original task no longer exists; no duplicate was created." };
+        const task = { ...original, title: cleanTitle };
+        saveTask(task);
+        return { ok: true, output: `Updated task: ${task.title}`, recordId: task.id };
+      }
+      const task = { id: `t_${Date.now()}`, title: cleanTitle, done: false, at: new Date().toISOString() };
       saveTask(task);
-      return { ok: true, output: `Added task: ${task.title}` };
+      return { ok: true, output: `Added task: ${task.title}`, recordId: task.id };
     },
   },
   {
@@ -2612,9 +2633,24 @@ export const TOOLS = [
             `restate it (examples: "in 20 minutes", "at 6pm", "tomorrow at 9am").`,
         };
       }
+      const cleanText = String(text).slice(0, 300);
+      const inHowLong = humaniseDuration(parsed.at.getTime() - Date.now());
+      if (ctx?.numericCorrection?.tool === "remind") {
+        const original = loadReminders().find((reminder) => reminder.id === ctx.numericCorrection.recordId);
+        if (!original || original.fired) return { ok: false, output: "The original reminder is no longer pending; no duplicate was created." };
+        const reminder = updateReminder(original.id, { text: cleanText, at: parsed.at.toISOString() });
+        if (!reminder) return { ok: false, output: "The original reminder is no longer pending; no duplicate was created." };
+        return {
+          ok: true,
+          output:
+            `Reminder set for ${formatClock(parsed.at, config.timezone)} (in ${inHowLong}, corrected): "${reminder.text}". ` +
+            `Delivering to ${reminder.address}.`,
+          recordId: reminder.id,
+        };
+      }
       const reminder = {
         id: `r_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        text: String(text).slice(0, 300),
+        text: cleanText,
         at: parsed.at.toISOString(),
         address: ctx.target || "web:main",
         channel: ctx.channel || "web",
@@ -2623,12 +2659,12 @@ export const TOOLS = [
         createdAt: new Date().toISOString(),
       };
       addReminder(reminder);
-      const inHowLong = humaniseDuration(parsed.at.getTime() - Date.now());
       return {
         ok: true,
         output:
           `Reminder set for ${formatClock(parsed.at, config.timezone)} (in ${inHowLong}): "${reminder.text}". ` +
           `Delivering to ${reminder.address}.`,
+        recordId: reminder.id,
       };
     },
   },

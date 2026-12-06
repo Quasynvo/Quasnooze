@@ -15,7 +15,7 @@
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-6ee7f9?style=flat-square&labelColor=080d19" /></a>
   <img alt="Node.js 22 or newer" src="https://img.shields.io/badge/Node.js-22%2B-a78bfa?style=flat-square&labelColor=080d19" />
   <img alt="Zero runtime dependencies" src="https://img.shields.io/badge/runtime%20deps-0-34d399?style=flat-square&labelColor=080d19" />
-  <img alt="1257 tests passing" src="https://img.shields.io/badge/tests-1257%20passing-6ee7f9?style=flat-square&labelColor=080d19" />
+  <img alt="1269 tests passing" src="https://img.shields.io/badge/tests-1269%20passing-6ee7f9?style=flat-square&labelColor=080d19" />
   <a href="docs/VOICE.md"><img alt="Microphone access is opt in" src="https://img.shields.io/badge/microphone-opt--in-f0abfc?style=flat-square&labelColor=080d19" /></a>
 </p>
 
@@ -120,16 +120,16 @@ Every number below ships with its sample size, its method, and a one-command rep
 | Verified execution — fault-injection verdicts | **20/20 · 0 silent wrong-successes** | 20 injected faults | `node --test test/verify.test.js` |
 | Retrieval — Recall@1 / Recall@5 · MRR@5 | **0.93 / 1.00 · 1.00** | 7 answerable + 3 no-answer queries | `node scripts/evaluate-retrieval.js` |
 | Speech command accuracy — clean / accented / noisy / numbers-&-names | **100% / 75.0% / 66.7% / 70.0%** | 48 synthetic text utterances | `npm run speech` |
-| Full regression suite | **1257/1257 passed** | 98 test files, ~67 s | `node --test --test-concurrency=4` |
+| Full regression suite | **1269/1269 passed** | 100 test files, ~67 s | `node --test --test-concurrency=4` |
 
 ### Where Quasnooze loses — kept in the README on purpose
 
-- **Speech on numbers-and-names: 70.0%** (was 60.0% — spoken digit groups like “88 42” are now joined before routing). The rest are acoustically wrong digits in the transcript itself (*15* heard as *50*); no router can recover those, and this repo will not edit its own exam to pretend otherwise. Attacking them properly — confirmation read-back for numeric arguments — is tracked in the issues.
+- **Speech on numbers-and-names: 70.0%** (was 60.0% — spoken digit groups like “88 42” are now joined before routing). The rest are acoustically wrong digits in the transcript itself (*15* heard as *50*); no router can recover those, and this repo will not edit its own exam to pretend otherwise. Issue #158 adds confirmation read-back and a `wrong` correction path for numeric reminder/task/memory arguments; the runner measures 20/20 read-back coverage while leaving command accuracy unchanged.
 - **Retrieval no-answer: fixed and measured.** A ≥50% query-term coverage gate now refuses vocabulary-overlap passages: **3/3 no-answer queries return empty, Recall@5 unchanged at 1.00**.
 - **Voice latency:** ~1.5 s+ to first sound, silence-only turn-taking — far behind ~200 ms full-duplex research systems. Scored honestly in [docs/COMPETITIVE-FRONTIER.md](docs/COMPETITIVE-FRONTIER.md).
 - **Not measured at all:** physical-microphone accuracy, real-user phrasing, and any named model's intelligence (the conversation bench's live tier uses an in-process mock brain). The speech figures are hand-authored *text* hypotheses scored by the shipped router — no microphone, no acoustic model, no recordings.
 
-> Numbers are from the versioned corpora in `test-fixtures/` (speech corpus CC0-1.0), first measured 5 November 2026 and re-verified 6 December 2026 (`1257/1257` tests and every evaluator below re-run). The committed baselines are the runners' own output — a test compares them byte-for-byte (`npm run bench:check`), so a stale number fails the build instead of sitting here looking measured.
+> Numbers are from the versioned corpora in `test-fixtures/` (speech corpus CC0-1.0), first measured 5 November 2026 and re-verified 6 December 2026 (`1269/1269` tests and every evaluator below re-run). The committed baselines are the runners' own output — a test compares them byte-for-byte (`npm run bench:check`), so a stale number fails the build instead of sitting here looking measured.
 
 ## How it compares
 
@@ -255,7 +255,7 @@ Configuration uses `.env` or the process environment — prefer `QUASNOOZE_*` na
 ## Build and verify
 
 ```bash
-node --test --test-concurrency=4   # 1257 tests across 98 files
+node --test --test-concurrency=4   # 1269 tests across 100 files
 node scripts/audit.js               # local audit
 npm run health                      # environment, baselines, speech-corpus freshness
 npm run bench:check                 # re-measures every published number; fails on drift

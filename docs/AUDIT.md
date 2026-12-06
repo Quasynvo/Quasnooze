@@ -93,6 +93,32 @@ Residual risk: a macro file is owner authority, not a sandbox; shell or other
 tools can still affect the machine after their normal approval, and replacing
 the file requires a restart to take effect.
 
+## Follow-up: numeric interpretation read-back (issue #158)
+
+Successful numeric `remind`, `add_task` and `remember` calls now append a
+deterministic read-back and keep a bounded, ten-minute, session-scoped invitation
+to correct it. `wrong` opens an edit prompt; the next value updates the original
+record id through the ordinary tool pipeline, so no duplicate reminder, task or
+memory fact is created. Invalid or missing originals fail directly instead of
+falling through to a model that could guess or duplicate the action.
+
+This touches **none of the existing guard rails**: the approval gate, workspace
+sandbox, `screenCommand()`, host/origin validation and honesty guard are
+unchanged. The three tools remain non-dangerous, corrections still pass their
+normal policy/harness/verification path, and unattended turns cannot enter the
+interactive correction flow. Pending state lives only in the local session file,
+expires automatically, and is never added to telemetry. The speech corpus is
+unchanged; the runner reports read-back coverage separately and keeps wrong-digit
+transcripts as command-accuracy misses. Guarded by
+`test/numeric-confirmation.test.js`,
+`test/numeric-confirmation-no-fast-path.test.js` and
+`test/speech-accuracy.test.js`.
+
+Residual risk: the read-back shows what the recogniser supplied, not what the
+speaker intended. A person who does not challenge it still gets the misheard
+number, and the offline corpus cannot measure whether real users notice or
+correct it.
+
 ## Why this document exists
 
 The repository shipped with 35 passing tests and a green CI run. Then I stopped trusting

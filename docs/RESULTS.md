@@ -7,8 +7,8 @@
 > against their runners.
 
 Measured 5 November 2026; re-verified 26 November 2026 (full suite and every evaluator re-run). Headline test-suite count re-measured 6 December 2026 on
-`arena/af3fe53e-quasnooze`: **1257 tests, 1257 passed, 0 failed**
-(`node --test`, ~67 s, 98 test files; the project requires Node ≥ 22 — see `package.json`).
+`arena/af3fe53e-quasnooze`: **1269 tests, 1269 passed, 0 failed**
+(`node --test`, ~67 s, 100 test files; the project requires Node ≥ 22 — see `package.json`).
 Earlier measurements are retained below as historical evidence, not current totals.
 
 ## 1. Headline results
@@ -23,7 +23,7 @@ Earlier measurements are retained below as historical evidence, not current tota
 | 6 | Read-back cost (2 KB file write) | **p50 0.28 ms, p95 0.69 ms** (contract allowed 50 ms p95) | 100 | `node --test test/verify.test.js` | [VERIFIED-EXECUTION.md](VERIFIED-EXECUTION.md) |
 | 7 | Retrieval Recall@1 / Recall@5, MRR@5; no-answer | **0.93 / 1.00, 1.00; 3/3 empty, 0 false positives** (coverage gate) | 7 answerable + 3 no-answer queries | `node scripts/evaluate-retrieval.js` | [RETRIEVAL-BASELINE-V1.md](RETRIEVAL-BASELINE-V1.md) |
 | 8 | Speech command accuracy (synthetic text hypotheses) | **79.2% overall, 9.7% WER** (digit-group joining: numbers-names 60% → 70%) | 48 utterances | `node scripts/evaluate-speech.js` (`npm run speech`) | [SPEECH-BASELINE-V1.md](SPEECH-BASELINE-V1.md) |
-| 9 | Full regression suite | **1257/1257 passed** | 98 test files | `node --test --test-concurrency=4` | §4 below |
+| 9 | Full regression suite | **1269/1269 passed** | 100 test files | `node --test --test-concurrency=4` | §4 below |
 
 ## 2. Speech, by condition — including where it is worst
 
@@ -59,7 +59,7 @@ router. Anyone quoting "77.1%" without that sentence is misquoting this repo.
 
 ```bash
 git clone https://github.com/Quasynvo/Quasnooze.git && cd Quasnooze
-node --test --test-concurrency=4        # 1257 tests
+node --test --test-concurrency=4        # 1269 tests
 node scripts/fast-path-eval.js          # rows 1–2
 node scripts/evaluate-conversation.js   # row 4 (runs in well under a minute)
 node scripts/evaluate-retrieval.js      # row 7

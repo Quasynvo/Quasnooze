@@ -108,10 +108,23 @@ test("the corpus is versioned, synthetic, text-only and licensed for redistribut
 
 const report = await evaluateSpeech();
 
+test("numeric read-back coverage is measured without inflating command accuracy", () => {
+  assert.equal(report.numericReadback.reported, true);
+  assert.equal(report.numericReadback.eligibleUtterances, 20);
+  assert.equal(report.numericReadback.readbackUtterances, 20);
+  assert.equal(report.numericReadback.coverage, 1);
+  assert.equal(report.numericReadback.numericArgumentMisses, 3);
+  assert.equal(report.numericReadback.numericArgumentMissesWithReadback, 3);
+  assert.equal(report.conditions["numbers-names"].commandAccuracy.value, 0.7, "the wrong-digit transcripts remain command misses");
+  assert.match(renderSpeechEvaluation(report), /3 of 3 wrong-digit command misses/);
+  assert.match(renderSpeechEvaluation(report), /does not recover digits, change command accuracy, or simulate a user correction/);
+});
+
 test("the runner is deterministic: two runs produce the same report", async () => {
   const again = await evaluateSpeech();
   assert.deepEqual(again.conditions, report.conditions);
   assert.deepEqual(again.headline, report.headline);
+  assert.deepEqual(again.numericReadback, report.numericReadback);
 });
 
 test("every reported number carries its sample count", () => {

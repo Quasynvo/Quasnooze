@@ -6,6 +6,7 @@
 - Word error rate = (substitutions + deletions + insertions) / reference words, corpus-level per condition after lowercasing and stripping punctuation.
 - Command accuracy = the heard transcript routes to the expected tool with the expected arguments, compared after normalising number words and plurals, so a cosmetic word error is not scored as a broken command. `intent: null` means no tool was correct. Measured on the hypotheses.
 - The same measure on the reference transcripts. It should be 1.0; anything less is a corpus expectation that the router cannot satisfy, and is listed under corpusErrors.
+- Among heard transcripts routed to remind, add_task or remember with digit arguments, the share for which the runtime composes a confirmation read-back after success. This is visibility coverage, not command accuracy or simulated correction.
 - Every value carries its sample count. A condition under the minimum reports withheld rather than a percentage.
 
 | Condition | Utterances | WER | Command accuracy | Reference accuracy |
@@ -14,6 +15,10 @@
 | accented | 12 | 13.9% | 75.0% | 100.0% |
 | noisy | 12 | 15.2% | 66.7% | 100.0% |
 | numbers-names | 10 | 10.1% | 70.0% | 100.0% |
+
+## Numeric interpretation read-back
+
+20 of 20 heard transcripts routed to a numeric reminder, task or memory call would receive a read-back after successful execution (100.0% coverage). 3 of 3 wrong-digit command misses are therefore visible to the correction path. This does not recover digits, change command accuracy, or simulate a user correction.
 
 ## What was measured, and what was not
 

@@ -356,6 +356,14 @@ point: the numbers-and-names condition has a *lower* word error rate than the
 accented one and the *worse* command accuracy, because digit substitutions are
 small in word terms and total in command terms.
 
+Issue #158 attacks the consequence, not the score: successful numeric
+`remind`, `add_task` and `remember` calls now read back the exact values they
+stored and accept `wrong` to open a short correction path. The speech runner
+reports **read-back coverage separately**: 20 of 20 eligible heard transcripts
+would receive one after success, including all 3 wrong-digit command misses.
+Command accuracy remains **70.0%** for numbers-and-names; the corpus is unchanged,
+and no simulated correction is counted as a correct first interpretation.
+
 Every number carries its sample count, and a condition with fewer than
 `MIN_CONDITION_SAMPLES` (8) utterances reports **withheld** rather than a
 percentage, including the headline if any condition is under the line. A WER from
