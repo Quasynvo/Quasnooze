@@ -80,9 +80,15 @@ like a match and would be wrong to act on:
 The corpus is evidence about routing; these are the rules that make a wrong
 route survivable, and they are enforced in code and tests rather than measured:
 
-1. **A closed allowlist.** `FAST_TOOLS` has five entries. A fast turn cannot reach
-   a tool that writes files, runs a shell or touches the OS, and it cannot reach
-   anything marked dangerous, so the approval gate is never bypassed.
+1. **A closed allowlist.** `FAST_TOOLS` has five entries. A built-in fast turn
+   cannot reach a tool that writes files, runs a shell or touches the OS, and it
+   cannot reach anything marked dangerous, so its approval gate is never
+   bypassed. Owner-configured voice macros are a separate deterministic route:
+   they may name dangerous actions, but expansion re-enters the ordinary agent
+   gate for every step. Only non-dangerous and explicitly reversible steps may
+   inherit `preapproved:true`; destructive and fresh-consent steps still ask.
+   Macro routing is exact-phrase-only and does not use this matcher's corpus or
+   fuzzy matching.
 2. **A failed fast call is not an answer.** If the tool returns `ok:false` — an
    unparseable time, a missing argument — the turn falls through to the model
    unchanged, because "I could not understand" written by a regex is worse than a
@@ -122,7 +128,9 @@ fast path calls.
   starts producing them, and re-labelled by someone who did not write the matcher.
 - **Coverage is not usefulness.** 100% of a set chosen because it matches is
   circular. The useful number is how many real turns this captures; `voice-01`'s
-  telemetry will answer it with `mode: "fast"` counts once there are real users.
+   telemetry will answer it with `mode: "fast"` counts once there are real users.
+   Voice macros report separately as `mode: "macro"` with an `inferenceSkipped`
+   boolean, so the two kinds of model avoidance are not conflated.
 - **Latency is not the same as felt latency.** A 4 ms answer still waits for the
   microphone to stop listening and for the browser to paint. The end-to-end voice
   budget is `voice-01`'s, not this document's.

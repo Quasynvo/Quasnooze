@@ -151,6 +151,9 @@ export const config = Object.freeze({
   // discovered implicitly, because a file the user did not point at is a file the
   // user did not review.
   customToolsPath: env.PINCH_TOOLS || "",
+  // Optional data-only voice macros. Empty means none; no directory is scanned
+  // and the file must be outside the workspace.
+  macrosPath: env.QUASNOOZE_MACROS || env.PINCH_MACROS || "",
   toolsDir: env.PINCH_TOOLS_DIR || "",
   // Instruction-only skill registry (issue #151). Disabled while empty. When
   // set, it must be an absolute path OUTSIDE the workspace: a skill the agent
