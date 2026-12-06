@@ -71,6 +71,7 @@
     "scripts/doctor.js",
     "desktop/windows.ps1",
     "desktop/Companion.cs",
+    "desktop/ScreenOcr.cs",
     "desktop/SpeechDoctor.cs",
     "desktop/startup.ps1",
     "LICENSE",
