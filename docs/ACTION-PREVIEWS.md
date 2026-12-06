@@ -21,12 +21,17 @@ Version 1 fields:
 
 Supported summaries cover shell execution, file writes, file move/rename/trash plans
 (with every operation named, plus the undo path), opening URLs, screenshots,
-system/window/app actions, and clipboard read/write requests. Unknown/custom tools expose no arguments and report
+system/window/app actions, screen-grounding clicks, and clipboard read/write requests. Unknown/custom tools expose no arguments and report
 unknown targets/effects rather than inventing a dry run. Shell summaries describe
 the working directory and explicitly unknown side effects, **not** a parsed or
 predicted list of affected files. File-write content is never copied into metadata;
 URLs omit credentials, query and fragment. Screenshot summaries warn about visible
-personal information. Clipboard read summaries never read or show current clipboard
+personal information. Screen-click summaries use the current trusted preparation
+snapshot to name the element text, control type, owning window/process and rectangle.
+They state that the native host revalidates the target immediately before one action,
+that OCR uses only a locally revalidated native center, and that model coordinates are
+not accepted. A missing/stale preparation produces an explicit unresolved summary and
+no approval request. Clipboard read summaries never read or show current clipboard
 contents before approval; clipboard write summaries show the proposed replacement
 text (subject to secret/control redaction and field bounds) so you can inspect what
 would overwrite your clipboard. A generated/default target is labelled unresolved.
@@ -69,7 +74,8 @@ introduced.
 
 Synthetic tests check bounded fields, unknown tools, secret canaries, literal
 hostile HTML, immutable snapshots, allow/deny/stale IDs, desktop disconnection,
-and unattended blocks with mock tools. Existing regression tests exercise current
+unattended blocks with mock tools, and the screen-click target/window/rectangle
+preview plus its fresh-approval and single-use execution contract. Existing regression tests exercise current
 approval/scoping policies. Linux automated tests are not physical Windows, native
 UI, browser accessibility or user-acceptance validation. Those manual/hardware
 checks were not performed. Independent maintainer review remains required.

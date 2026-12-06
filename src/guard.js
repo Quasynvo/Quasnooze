@@ -25,6 +25,7 @@ const ACTION_CLAIMS = [
   { re: /\b(?:i(?:'ve| have)?\s+)?(?:ran|executed|installed|built|tested|deployed|committed|pushed)\b/i, needs: ["shell"] },
   { re: /\b(?:i(?:'ve| have)?\s+)?(?:scheduled|set(?: up)? (?:a )?(?:reminder|timer))\b/i, needs: ["remind"] },
   { re: /\b(?:i(?:'ve| have)?\s+)?(?:screenshot|screenshot taken|locked|slept)\b/i, needs: ["screenshot", "system_control"] },
+  { re: /\b(?:i(?:'ve| have)?\s+)?clicked\b/i, needs: ["click_on_screen"] },
   { re: /\b(?:i(?:'ve| have)?\s+)?(?:muted|unmuted|turned (?:up|down) the volume|set the volume)\b/i, needs: ["system_control"] },
 ];
 
@@ -130,7 +131,15 @@ export function sanitizeTraceEntry(entry = {}) {
   const copy = { ...entry };
   const summary = typeof copy.traceSummary === "string" ? copy.traceSummary : null;
   delete copy.traceSummary;
-  if (copy.tool === "read_clipboard") {
+  // Screen labels and window titles can be private. Keep the fact and outcome
+  // of the call, not the candidate text, in persisted session traces.
+  if (copy.tool === "find_on_screen") {
+    if ("args" in copy) copy.args = {};
+    if ("output" in copy) copy.output = "[screen search; candidate text omitted from trace]";
+  } else if (copy.tool === "click_on_screen") {
+    if ("args" in copy) copy.args = {};
+    if ("output" in copy) copy.output = summary || "[screen click; target text omitted from trace]";
+  } else if (copy.tool === "read_clipboard") {
     if ("args" in copy) copy.args = {};
     if ("output" in copy) copy.output = summary || "[clipboard read; content omitted from trace]";
   } else if (copy.tool === "write_clipboard") {

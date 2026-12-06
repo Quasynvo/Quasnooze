@@ -5,6 +5,8 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Globalization;
+using System.Text.RegularExpressions;
 using System.Speech.Recognition;
 using System.Speech.Synthesis;
 using System.Text;
@@ -276,16 +278,21 @@ public static class QuasnoozeWindows {
         public OsFailure(string code, string message) : base(message) { Code = code; }
     }
     internal delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+    [StructLayout(LayoutKind.Sequential)] internal struct RECT { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)] internal struct POINT { public int X, Y; }
     internal struct User32 {
         [DllImport("user32.dll")] internal static extern bool EnumWindows(EnumWindowsProc enumProc, IntPtr lParam);
         [DllImport("user32.dll")] internal static extern bool IsWindow(IntPtr hWnd);
         [DllImport("user32.dll")] internal static extern bool IsWindowVisible(IntPtr hWnd);
         [DllImport("user32.dll")] internal static extern bool IsIconic(IntPtr hWnd);
         [DllImport("user32.dll")] internal static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
+        [DllImport("user32.dll")] internal static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
         [DllImport("user32.dll")] internal static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
         [DllImport("user32.dll")] internal static extern bool SetForegroundWindow(IntPtr hWnd);
         [DllImport("user32.dll")] internal static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
         [DllImport("user32.dll")] internal static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] internal static extern IntPtr WindowFromPoint(POINT point);
+        [DllImport("user32.dll")] internal static extern IntPtr GetAncestor(IntPtr hwnd, uint gaFlags);
         [DllImport("user32.dll")] internal static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
     }
 
@@ -525,6 +532,280 @@ public static class QuasnoozeWindows {
         result["path"] = path;
         result["pid"] = pid;
         return result;
+    }
+}
+
+// Bounded local screen grounding. UI Automation is always first: no screenshot,
+// OCR, vision model, network call or coordinate injection on this path. A click
+// invokes the exact revalidated element through its UI Automation pattern;
+// unsupported controls fail instead of guessing pixels. ScreenOcr.cs supplies a
+// separate, local, in-memory fallback only when accessibility finds no match.
+public static partial class QuasnoozeScreen {
+    const int MaxWindows = 24, MaxElements = 256, MaxPerWindow = 96, MaxVisitedPerWindow = 400, MaxDepth = 20;
+    const int MaxNameChars = 160, MaxRuntimeIdChars = 160;
+    static readonly TimeSpan TraversalBudget = TimeSpan.FromMilliseconds(1200);
+    static readonly TreeWalker Walker = TreeWalker.ControlViewWalker;
+    static readonly Regex ControlChars = new Regex("[\\x00-\\x1F\\x7F\\u202A-\\u202E\\u2066-\\u2069]");
+    static readonly CultureInfo Invariant = System.Globalization.CultureInfo.InvariantCulture;
+
+    sealed class ScreenNode {
+        public AutomationElement Element;
+        public Dictionary<string, object> Data;
+    }
+    sealed class WindowScan {
+        public Dictionary<string, object> Window;
+        public List<ScreenNode> Nodes = new List<ScreenNode>();
+        public int Visited;
+        public bool Truncated;
+    }
+
+    static string CleanText(string value, int max) {
+        string clean = ControlChars.Replace(value ?? "", " ");
+        clean = Regex.Replace(clean, "\\s+", " ").Trim();
+        return clean.Length > max ? clean.Substring(0, max) : clean;
+    }
+    static string RuntimeId(AutomationElement element) {
+        int[] id = element.GetRuntimeId();
+        if (id == null || id.Length == 0) return "";
+        return String.Join(",", id.Select(n => n.ToString(Invariant)).ToArray());
+    }
+    static bool BoolValue(AutomationElement element, AutomationProperty property, bool safeFallback) {
+        try {
+            object raw = element.GetCurrentPropertyValue(property, true);
+            return raw is bool ? (bool)raw : safeFallback;
+        } catch (ElementNotAvailableException) { return safeFallback; }
+          catch (InvalidOperationException) { return safeFallback; }
+          catch (COMException) { return safeFallback; }
+    }
+    static bool SupportsClick(AutomationElement element) {
+        object pattern;
+        try {
+            if (element.TryGetCurrentPattern(InvokePattern.Pattern, out pattern)) return true;
+            if (element.TryGetCurrentPattern(TogglePattern.Pattern, out pattern)) return true;
+            if (element.TryGetCurrentPattern(SelectionItemPattern.Pattern, out pattern)) return true;
+        } catch (ElementNotAvailableException) { return false; }
+          catch (InvalidOperationException) { return false; }
+          catch (COMException) { return false; }
+        return false;
+    }
+    static Dictionary<string, object> DescribeElement(AutomationElement element, Dictionary<string, object> window, int depth, string parentRuntimeId) {
+        string runtimeId = RuntimeId(element);
+        if (runtimeId.Length == 0 || runtimeId.Length > MaxRuntimeIdChars) return null;
+        string name = CleanText(element.Current.Name, MaxNameChars);
+        if (name.Length == 0) return null;
+        System.Windows.Rect rect = element.Current.BoundingRectangle;
+        if (Double.IsNaN(rect.X) || Double.IsInfinity(rect.X) || Double.IsNaN(rect.Y) || Double.IsInfinity(rect.Y) ||
+            Double.IsNaN(rect.Width) || Double.IsInfinity(rect.Width) || Double.IsNaN(rect.Height) || Double.IsInfinity(rect.Height) ||
+            rect.Width <= 0 || rect.Height <= 0 || Math.Abs(rect.X) > 1000000 || Math.Abs(rect.Y) > 1000000 ||
+            rect.Width > 1000000 || rect.Height > 1000000) return null;
+        // Unknown safety properties fail closed: do not offer an element whose
+        // password/offscreen state could not be inspected.
+        bool password = BoolValue(element, AutomationElement.IsPasswordProperty, true);
+        bool offscreen = BoolValue(element, AutomationElement.IsOffscreenProperty, true);
+        bool enabled = BoolValue(element, AutomationElement.IsEnabledProperty, false);
+        if (password || offscreen || !enabled) return null;
+        string controlType = CleanText(element.Current.ControlType.ProgrammaticName, 40);
+        int dot = controlType.LastIndexOf('.');
+        if (dot >= 0) controlType = controlType.Substring(dot + 1);
+        if (controlType.Length == 0) controlType = "Control";
+        object windowHandle;
+        bool hasWindowHandle = window.TryGetValue("handle", out windowHandle);
+        var data = new Dictionary<string, object> {
+            { "runtime_id", runtimeId },
+            { "name", name },
+            { "control_type", controlType },
+            { "window_handle", hasWindowHandle ? windowHandle : window["window_handle"] },
+            { "rect", new Dictionary<string, object> {
+                { "x", (double)rect.X }, { "y", (double)rect.Y },
+                { "width", (double)rect.Width }, { "height", (double)rect.Height }
+            } },
+            { "enabled", enabled },
+            { "offscreen", offscreen },
+            { "password", password },
+            { "clickable", SupportsClick(element) },
+            { "depth", (double)depth },
+            { "parent_runtime_id", parentRuntimeId ?? "" }
+        };
+        return data;
+    }
+    static void Walk(AutomationElement parent, int depth, string parentRuntimeId, WindowScan scan, Stopwatch clock, int maxElements) {
+        AutomationElement child = Walker.GetFirstChild(parent);
+        while (child != null) {
+            if (clock.Elapsed > TraversalBudget || scan.Visited >= MaxVisitedPerWindow || scan.Nodes.Count >= maxElements) {
+                scan.Truncated = true;
+                break;
+            }
+            scan.Visited++;
+            string runtimeId = "";
+            try {
+                runtimeId = RuntimeId(child);
+                Dictionary<string, object> data = DescribeElement(child, scan.Window, depth, parentRuntimeId);
+                if (data != null && scan.Nodes.Count < maxElements) scan.Nodes.Add(new ScreenNode { Element = child, Data = data });
+                else if (data != null) scan.Truncated = true;
+                if (depth < MaxDepth) Walk(child, depth + 1, runtimeId, scan, clock, maxElements);
+            } catch (ElementNotAvailableException) { /* disappearing provider node: skip only this branch */ }
+              catch (InvalidOperationException) { skipProviderBranch(); }
+              catch (COMException) { skipProviderBranch(); }
+            if (clock.Elapsed > TraversalBudget || scan.Visited >= MaxVisitedPerWindow || scan.Nodes.Count >= maxElements) {
+                scan.Truncated = true;
+                break;
+            }
+            child = Walker.GetNextSibling(child);
+        }
+    }
+    static void skipProviderBranch() { /* a broken UIA provider must not abort other windows */ }
+    static WindowScan ScanWindow(IntPtr handle, Dictionary<string, object> window, Stopwatch clock, int maxElements) {
+        var scan = new WindowScan { Window = window };
+        try {
+            AutomationElement root = AutomationElement.FromHandle(handle);
+            if (root == null) { scan.Truncated = true; return scan; }
+            Walk(root, 0, "", scan, clock, maxElements);
+        } catch (ElementNotAvailableException) { scan.Truncated = true; }
+          catch (InvalidOperationException) { scan.Truncated = true; }
+          catch (COMException) { scan.Truncated = true; }
+        return scan;
+    }
+    static bool TryHandle(string text, out IntPtr handle) {
+        long raw;
+        handle = IntPtr.Zero;
+        return Int64.TryParse(text, NumberStyles.None, Invariant, out raw) && raw != 0 && (handle = new IntPtr(raw)) != IntPtr.Zero;
+    }
+    static Dictionary<string, object> WindowInfo(IntPtr handle, bool foreground) {
+        Dictionary<string, object> info = QuasnoozeWindows.Info(handle);
+        return new Dictionary<string, object> {
+            { "handle", info["handle"] },
+            { "title", CleanText(Convert.ToString(info["title"]), 200) },
+            { "process", CleanText(Convert.ToString(info["process"]), 120) },
+            { "foreground", foreground }
+        };
+    }
+    public static Dictionary<string, object> Describe() {
+        var clock = Stopwatch.StartNew();
+        List<Dictionary<string, object>> windows = QuasnoozeWindows.List();
+        IntPtr foreground = QuasnoozeWindows.User32.GetForegroundWindow();
+        windows.Sort((a, b) => {
+            bool af = Convert.ToString(a["handle"]) == foreground.ToInt64().ToString(Invariant);
+            bool bf = Convert.ToString(b["handle"]) == foreground.ToInt64().ToString(Invariant);
+            return bf.CompareTo(af);
+        });
+        var shownWindows = new List<Dictionary<string, object>>();
+        var elements = new List<Dictionary<string, object>>();
+        bool truncated = windows.Count > MaxWindows;
+        int scanned = 0;
+        foreach (Dictionary<string, object> listed in windows) {
+            if (scanned >= MaxWindows || elements.Count >= MaxElements || clock.Elapsed > TraversalBudget) { truncated = true; break; }
+            IntPtr handle;
+            if (!TryHandle(Convert.ToString(listed["handle"]), out handle)) continue;
+            // Never expose or activate our own approval widget. Otherwise a
+            // model could ask a click tool to press its own Allow once button.
+            if (QuasnoozeCompanion.IsOwnWindow(handle)) continue;
+            scanned++;
+            try {
+                Dictionary<string, object> window = WindowInfo(handle, handle == foreground);
+                shownWindows.Add(window);
+                int remaining = Math.Min(MaxPerWindow, MaxElements - elements.Count);
+                WindowScan scan = ScanWindow(handle, window, clock, remaining);
+                foreach (ScreenNode node in scan.Nodes) elements.Add(node.Data);
+                if (scan.Truncated) truncated = true;
+            } catch (InvalidOperationException) { truncated = true; }
+              catch (COMException) { truncated = true; }
+        }
+        return new Dictionary<string, object> {
+            { "windows", shownWindows },
+            { "elements", elements },
+            { "count", (double)elements.Count },
+            { "windows_scanned", (double)scanned },
+            { "truncated", truncated }
+        };
+    }
+    static bool SameRect(Dictionary<string, object> data, double x, double y, double width, double height) {
+        var rect = (Dictionary<string, object>)data["rect"];
+        return Math.Abs(Convert.ToDouble(rect["x"], Invariant) - x) <= 0.5 &&
+               Math.Abs(Convert.ToDouble(rect["y"], Invariant) - y) <= 0.5 &&
+               Math.Abs(Convert.ToDouble(rect["width"], Invariant) - width) <= 0.5 &&
+               Math.Abs(Convert.ToDouble(rect["height"], Invariant) - height) <= 0.5;
+    }
+    static void RequireWindow(IntPtr handle, string approvedTitle, string approvedProcess) {
+        if (!QuasnoozeWindows.User32.IsWindow(handle)) throw new QuasnoozeWindows.OsFailure("CLOSED", "The owning window closed after approval. Nothing was clicked.");
+        if (QuasnoozeCompanion.IsOwnWindow(handle)) throw new QuasnoozeWindows.OsFailure("WINDOW_CHANGED", "Quasnooze's own window cannot be clicked. Nothing was clicked.");
+        Dictionary<string, object> info = QuasnoozeWindows.Info(handle);
+        if (CleanText(Convert.ToString(info["title"]), 200) != CleanText(approvedTitle, 200) ||
+            CleanText(Convert.ToString(info["process"]), 120) != CleanText(approvedProcess, 120) ||
+            !QuasnoozeWindows.User32.IsWindowVisible(handle) || QuasnoozeWindows.User32.IsIconic(handle)) {
+            throw new QuasnoozeWindows.OsFailure("WINDOW_CHANGED", "The owning window changed after approval. Nothing was clicked; find and approve the current target again.");
+        }
+    }
+    static void RequireElement(ScreenNode node, IntPtr handle, string approvedTitle, string approvedProcess, string approvedRuntimeId, string approvedName, string approvedControlType, double x, double y, double width, double height) {
+        RequireWindow(handle, approvedTitle, approvedProcess);
+        Dictionary<string, object> current = DescribeElement(node.Element, node.Data, 0, "");
+        if (current == null || Convert.ToString(current["runtime_id"]) != approvedRuntimeId ||
+            Convert.ToString(current["name"]) != CleanText(approvedName, MaxNameChars) ||
+            Convert.ToString(current["control_type"]) != CleanText(approvedControlType, 40) ||
+            !SameRect(current, x, y, width, height) || !Convert.ToBoolean(current["clickable"])) {
+            throw new QuasnoozeWindows.OsFailure("STALE_TARGET", "The approved element changed or disappeared after approval. Nothing was clicked; find and approve it again.");
+        }
+        RequireWindow(handle, approvedTitle, approvedProcess);
+    }
+    public static Dictionary<string, object> Click(string handleText, string approvedTitle, string approvedProcess, string approvedRuntimeId, string approvedName, string approvedControlType, string xText, string yText, string widthText, string heightText) {
+        IntPtr handle;
+        if (!TryHandle(handleText, out handle)) throw new QuasnoozeWindows.OsFailure("BAD_TARGET", "The approved window handle is missing or malformed. Nothing was clicked.");
+        if (String.IsNullOrEmpty(approvedRuntimeId) || approvedRuntimeId.Length > MaxRuntimeIdChars || approvedName == null || approvedName.Length > 200)
+            throw new QuasnoozeWindows.OsFailure("BAD_TARGET", "The approved element snapshot is incomplete. Nothing was clicked.");
+        double x, y, width, height;
+        if (!Double.TryParse(xText, NumberStyles.Float, Invariant, out x) || !Double.TryParse(yText, NumberStyles.Float, Invariant, out y) ||
+            !Double.TryParse(widthText, NumberStyles.Float, Invariant, out width) || !Double.TryParse(heightText, NumberStyles.Float, Invariant, out height) ||
+            Double.IsNaN(x) || Double.IsInfinity(x) || Double.IsNaN(y) || Double.IsInfinity(y) ||
+            Double.IsNaN(width) || Double.IsInfinity(width) || Double.IsNaN(height) || Double.IsInfinity(height) ||
+            width <= 0 || height <= 0 || Math.Abs(x) > 1000000 || Math.Abs(y) > 1000000 || width > 1000000 || height > 1000000) {
+            throw new QuasnoozeWindows.OsFailure("BAD_TARGET", "The approved rectangle is invalid. Nothing was clicked.");
+        }
+        // Unlike the OCR pixel fallback, UI Automation does not need this to
+        // be the foreground window: Invoke/Toggle/Select stays bound to the
+        // exact revalidated element and owning window, so a foreground change
+        // cannot redirect the action to another application.
+        RequireWindow(handle, approvedTitle, approvedProcess);
+        var clock = Stopwatch.StartNew();
+        Dictionary<string, object> window = WindowInfo(handle, QuasnoozeWindows.User32.GetForegroundWindow() == handle);
+        WindowScan scan = ScanWindow(handle, window, clock, MaxElements);
+        ScreenNode node = scan.Nodes.FirstOrDefault(n => Convert.ToString(n.Data["runtime_id"]) == approvedRuntimeId);
+        if (node == null) throw new QuasnoozeWindows.OsFailure("STALE_TARGET", "The approved element is no longer present in its owning window. Nothing was clicked.");
+        RequireElement(node, handle, approvedTitle, approvedProcess, approvedRuntimeId, approvedName, approvedControlType, x, y, width, height);
+
+        object rawPattern;
+        string action;
+        if (node.Element.TryGetCurrentPattern(InvokePattern.Pattern, out rawPattern)) action = "invoke";
+        else if (node.Element.TryGetCurrentPattern(TogglePattern.Pattern, out rawPattern)) action = "toggle";
+        else if (node.Element.TryGetCurrentPattern(SelectionItemPattern.Pattern, out rawPattern)) action = "select";
+        else throw new QuasnoozeWindows.OsFailure("UNSUPPORTED_CONTROL", "That element exposes no supported invoke, toggle or selection pattern. Nothing was clicked; no pixel fallback was used.");
+        RequireElement(node, handle, approvedTitle, approvedProcess, approvedRuntimeId, approvedName, approvedControlType, x, y, width, height);
+        try {
+            if (action == "invoke") ((InvokePattern)rawPattern).Invoke();
+            else if (action == "toggle") ((TogglePattern)rawPattern).Toggle();
+            else ((SelectionItemPattern)rawPattern).Select();
+        } catch (ElementNotAvailableException e) {
+            throw new QuasnoozeWindows.OsFailure("INVOKE_FAILED", "The element disappeared while the click request was being sent. The application's outcome is unknown; inspect it before retrying. " + e.Message);
+        } catch (InvalidOperationException e) {
+            throw new QuasnoozeWindows.OsFailure("INVOKE_FAILED", "The application rejected or lost the click request. Its outcome is unknown; inspect it before retrying. " + e.Message);
+        } catch (COMException e) {
+            throw new QuasnoozeWindows.OsFailure("INVOKE_FAILED", "The native click request failed. The application's outcome is unknown; inspect it before retrying. " + e.Message);
+        }
+        var result = new Dictionary<string, object> {
+            { "handle", handle.ToInt64().ToString(Invariant) },
+            { "title", CleanText(approvedTitle, 200) },
+            { "process", CleanText(approvedProcess, 120) },
+            { "name", CleanText(approvedName, MaxNameChars) },
+            { "control_type", CleanText(approvedControlType, 40) },
+            { "action", action },
+            { "clicked", true },
+            { "verification", "unverified" }
+        };
+        return result;
+    }
+    public static string SelfTest() {
+        if (CleanText("  Export\n\tReport\u202e ", 40) != "Export Report") throw new InvalidOperationException("Screen text policy regression");
+        var rect = new Dictionary<string, object> { { "x", 10.0 }, { "y", 20.0 }, { "width", 30.0 }, { "height", 40.0 } };
+        if (!SameRect(rect, 10, 20, 30, 40) || SameRect(rect, 11, 20, 30, 40)) throw new InvalidOperationException("Screen rectangle policy regression");
+        return "Screen grounding text and rectangle policies passed. No UI Automation tree, screenshot or microphone was opened.";
     }
 }
 
@@ -779,6 +1060,8 @@ public static class QuasnoozeCompanion {
         Uri uri;
         return url.Length <= 2000 && Uri.TryCreate(url, UriKind.Absolute, out uri) && uri.Scheme == Uri.UriSchemeHttps && String.IsNullOrEmpty(uri.UserInfo);
     }
+    internal static IntPtr OwnWindowHandle() { return Window != null && !Window.IsDisposed && Window.IsHandleCreated ? Window.Handle : IntPtr.Zero; }
+    internal static bool IsOwnWindow(IntPtr handle) { IntPtr own = OwnWindowHandle(); return own != IntPtr.Zero && own == handle; }
     internal static bool Confirm(string text) { return MessageBox.Show(Window, text, "Quasnooze - confirm action", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes; }
     static void NativeAction(Dictionary<string, object> m) {
         string id = Value(m, "id"), action = Value(m, "action"), result = "";
@@ -841,6 +1124,34 @@ public static class QuasnoozeCompanion {
                     data = new Dictionary<string, object> { { "windows", windows }, { "count", (double)windows.Count } };
                     result = windows.Count + " visible window(s).";
                     ok = true;
+                    break;
+                }
+                case "describe_screen": {
+                    data = QuasnoozeScreen.Describe();
+                    result = Convert.ToString(((Dictionary<string, object>)data)["count"]) + " local UI Automation element(s); no screenshot was taken.";
+                    ok = true;
+                    break;
+                }
+                case "ocr_screen": {
+                    data = QuasnoozeScreen.DescribeOcr();
+                    result = Convert.ToString(((Dictionary<string, object>)data)["count"]) + " local OCR candidate(s); capture stayed in memory and was not uploaded.";
+                    ok = true;
+                    break;
+                }
+                case "click_ocr_element": {
+                    var info = QuasnoozeScreen.ClickOcr(Value(m, "handle"), Value(m, "approvedTitle"), Value(m, "approvedProcess"),
+                        Value(m, "approvedName"), Value(m, "approvedControlType"),
+                        Value(m, "approvedX"), Value(m, "approvedY"), Value(m, "approvedWidth"), Value(m, "approvedHeight"));
+                    data = info; ok = true;
+                    result = "Sent one approved OCR click to \"" + info["name"] + "\" in \"" + info["title"] + "\" (" + info["process"] + "). The application's resulting state is unverified; no screenshot was uploaded.";
+                    break;
+                }
+                case "click_element": {
+                    var info = QuasnoozeScreen.Click(Value(m, "handle"), Value(m, "approvedTitle"), Value(m, "approvedProcess"),
+                        Value(m, "approvedRuntimeId"), Value(m, "approvedName"), Value(m, "approvedControlType"),
+                        Value(m, "approvedX"), Value(m, "approvedY"), Value(m, "approvedWidth"), Value(m, "approvedHeight"));
+                    data = info; ok = true;
+                    result = "Sent one approved " + info["action"] + " click to \"" + info["name"] + "\" in \"" + info["title"] + "\" (" + info["process"] + "). The application's resulting state is unverified.";
                     break;
                 }
                 case "focus_window": {
@@ -1049,10 +1360,12 @@ public static class QuasnoozeCompanion {
     }
     public static string SelfTest() {
         SpeechSessionGate.SelfTest();
+        QuasnoozeScreen.SelfTest();
+        QuasnoozeScreen.OcrSelfTest();
         if (!ValidHttps("https://example.com/") || ValidHttps("javascript:alert(1)") || ValidHttps("https://user:pass@example.com/") || ValidHttps("file:///C:/Windows")) throw new Exception("URL policy regression");
         if (!QuasnoozeWindows.ValidAppKey("spotify") || !QuasnoozeWindows.ValidAppKey("my app 2")) throw new InvalidOperationException("App-name policy rejected a plain name");
         if (QuasnoozeWindows.ValidAppKey("") || QuasnoozeWindows.ValidAppKey("note; echo x") || QuasnoozeWindows.ValidAppKey("../outside") || QuasnoozeWindows.ValidAppKey("sub\\app") || QuasnoozeWindows.ValidAppKey(new string('a', 61))) throw new InvalidOperationException("App-name policy accepted a path or shell string");
-        return "Companion compiled; URL, asynchronous speech lifecycle and app-launch name policies passed. No microphone or UI was opened.";
+        return "Companion compiled; URL, asynchronous speech lifecycle, app-launch name, screen-grounding and local OCR policies passed. No microphone, UI Automation tree, screenshot, OCR engine or UI was opened.";
     }
     public static void Run() {
         Console.OutputEncoding = new UTF8Encoding(false); Console.InputEncoding = new UTF8Encoding(false);

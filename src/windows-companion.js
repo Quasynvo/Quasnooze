@@ -160,7 +160,11 @@ export function startWindowsCompanion({ onQuit = () => process.emit("SIGINT"), l
     child.stdout.on("data", chunk => {
       if (!live()) return;
       buffer += decoder.write(chunk);
-      if (buffer.length > 100_000) { fail(); return; }
+      // Native screen-tree replies are bounded by QuasnoozeScreen (256
+      // elements, 24 windows, 160-character names), but their JSON can exceed
+      // the old 100 kB pipe cap. Keep a finite 300 kB ceiling so a large,
+      // legitimate accessibility reply is not mistaken for a broken host.
+      if (buffer.length > 300_000) { fail(); return; }
       let end;
       while (live() && (end = buffer.indexOf("\n")) !== -1) {
         const line = buffer.slice(0, end); buffer = buffer.slice(end + 1);

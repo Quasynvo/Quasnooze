@@ -131,7 +131,7 @@ visible permissions.
 | **Hosted realtime voice APIs** (speech-to-speech in the cloud) | **Reject** | Sends the microphone to a vendor. Contradicts the product identity; the browser path that does this today is already labelled as such. |
 | **Autonomous background execution** (always-on loops, self-scheduling agents) | **Reject** | An assistant that acts while nobody is watching is the opposite of "your permission, first". Schedules already exist and are bounded. |
 | **Vector-store memory stacks** | **Reject for now** | BM25 + FTS covers the personal corpus. Adding an embedding service adds a process, a download and a failure mode. |
-| **Browser/computer-use agents** (browser-use, Artemis, phone-harness) | **Adapt, bounded** → `laptop-06` | The accessibility tree first, OCR second, one approved click. Never an autonomous click loop. |
+| **Browser/computer-use agents** (browser-use, Artemis, phone-harness) | **Adapt, bounded** → `laptop-06` | Issue #138 implements accessibility tree first, local in-memory OCR fallback, one freshly approved named click. Never model coordinates, replay or an autonomous click loop. |
 
 The pattern: we take the techniques that reduce **latency** and **false claims**,
 and refuse the ones that add **autonomy** or **off-device data**.
@@ -202,7 +202,7 @@ them away for a demo:
 
 1. **Approval is separate from state.** Animation, a wake phrase or a spoken "yes"
    never approves anything (`docs/ACTION-PREVIEWS.md`).
-2. **Irreversible ⇒ preview + fresh approval.** Typing, clicking, closing, trashing.
+2. **Irreversible ⇒ preview + fresh approval.** Typing, clicking, closing, trashing. A screen click names the current element/window and is never replayed.
 3. **Reversible by construction.** Trash instead of delete; an undo journal instead
    of a promise.
 4. **No silent off-device data.** Screenshots, clipboard, audio and transcripts

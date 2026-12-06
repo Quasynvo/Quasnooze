@@ -2,7 +2,7 @@ param([switch]$CheckOnly, [switch]$Doctor, [switch]$MicTest, [switch]$AudioSelfT
 $ErrorActionPreference = 'Stop'
 # This process-only execution policy is supplied by the explicit desktop launcher.
 # No machine policy, administrator rights, Python, or cloud speech service is used.
-Add-Type -AssemblyName System.Windows.Forms, System.Drawing, System.Speech, System.Web.Extensions, UIAutomationClient, UIAutomationTypes
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing, System.Speech, System.Web.Extensions, UIAutomationClient, UIAutomationTypes, System.Runtime.WindowsRuntime
 # CodeDOM does not reliably resolve a bare System.Speech.dll from the GAC.
 # Resolve the actual installed framework assemblies instead of guessing paths.
 $references = @(
@@ -12,10 +12,24 @@ $references = @(
     [System.Windows.Forms.Form].Assembly.Location
     [System.Speech.Recognition.SpeechRecognitionEngine].Assembly.Location
     [System.Web.Script.Serialization.JavaScriptSerializer].Assembly.Location
+    [System.Windows.Rect].Assembly.Location
     [System.Windows.Automation.AutomationElement].Assembly.Location
     [System.Windows.Automation.AutomationProperty].Assembly.Location
+    [System.WindowsRuntimeSystemExtensions].Assembly.Location
 )
-Add-Type -Path @((Join-Path $PSScriptRoot 'Companion.cs'), (Join-Path $PSScriptRoot 'SpeechDoctor.cs')) -ReferencedAssemblies $references
+# Windows 10/11 OCR is projected through Windows.winmd. Prefer the OS copy;
+# the SDK UnionMetadata fallback covers clean Windows CI images.
+$winmd = Join-Path $env:WINDIR 'System32\WinMetadata\Windows.winmd'
+if (-not (Test-Path $winmd)) {
+    $unionRoot = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\UnionMetadata'
+    $winmd = $null
+    if (Test-Path $unionRoot) {
+        $winmd = Get-ChildItem $unionRoot -Directory | Sort-Object Name -Descending | ForEach-Object { Join-Path $_.FullName 'Windows.winmd' } | Where-Object { Test-Path $_ } | Select-Object -First 1
+    }
+}
+if (-not $winmd) { throw 'Windows OCR metadata (Windows.winmd) is required to compile the local screen-grounding fallback.' }
+$references += $winmd
+Add-Type -Path @((Join-Path $PSScriptRoot 'Companion.cs'), (Join-Path $PSScriptRoot 'ScreenOcr.cs'), (Join-Path $PSScriptRoot 'SpeechDoctor.cs')) -ReferencedAssemblies $references
 if ($AudioSelfTest) {
     $report = [QuasnoozeSpeechDoctor]::AudioSelfTest()
     Write-Output $report
