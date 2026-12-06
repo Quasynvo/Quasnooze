@@ -616,8 +616,8 @@ public static partial class QuasnoozeScreen {
             { "control_type", controlType },
             { "window_handle", hasWindowHandle ? windowHandle : window["window_handle"] },
             { "rect", new Dictionary<string, object> {
-                { "x", (double)rect.X }, { "y", (double)rect.Y },
-                { "width", (double)rect.Width }, { "height", (double)rect.Height }
+                { "x", rect.X }, { "y", rect.Y },
+                { "width", rect.Width }, { "height", rect.Height }
             } },
             { "enabled", enabled },
             { "offscreen", offscreen },
