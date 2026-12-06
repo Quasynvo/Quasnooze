@@ -173,26 +173,6 @@ export function buildActionPreview(name, args = {}, { risk, preparation, secrets
         : 'No keystrokes have been sent. A native dry run is required before approval.';
       break;
     }
-    case 'click_on_screen': {
-      const target = preparation?.target;
-      const rect = target?.rectangle;
-      preview.action = 'click_on_screen';
-      if (target?.window && rect) {
-        const text = String(target.text || '').slice(0, 70);
-        const type = String(target.control_type || 'Control').slice(0, 30);
-        const title = String(target.window.title || '').slice(0, 80);
-        const process = String(target.window.process || '').slice(0, 30);
-        preview.target = `${JSON.stringify(text)} (${type}) in ${JSON.stringify(title)} (${process})`;
-        preview.riskRationale = 'A click can activate an irreversible application action. This exact element and window need fresh approval; stale, password and unsupported targets are refused.';
-        preview.effectSummary = `Activate ${JSON.stringify(text)} at rectangle (x=${rect.x}, y=${rect.y}, width=${rect.width}, height=${rect.height}). ` +
-          'The native host rechecks the element/OCR text and owning window immediately before one action. No model coordinates are accepted; OCR uses only a locally revalidated native center.';
-      } else {
-        preview.target = 'no current accessibility or local OCR match (dry run unavailable)';
-        preview.riskRationale = 'A click can activate an irreversible application action and always needs fresh approval for a current named target.';
-        preview.effectSummary = 'No click has been sent. A current native accessibility or local OCR dry run is required before approval.';
-      }
-      break;
-    }
     default:
       preview.status = 'unknown'; preview.redactions.push('unsupported-arguments-withheld');
   }

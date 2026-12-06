@@ -165,7 +165,7 @@ threshold with a verified summary, and never trust a long session.
 |---|---|---|
 | **UI-TARS** | Pixel grounding for any GUI, strong OSWorld scores | covered → `lead-02-accessibility-tree-grounding` (tree first, pixels as a labelled fallback) |
 | **OpenAdapt** | Record → compile → **verify against the system of record** → stop on mismatch | covered → `skill-01`, `skill-02` (shipped), `skill-03`, `lead-04-journal-first-undo` |
-| **browser-use / Playwright MCP** | Deterministic protocol calls instead of a model guessing coordinates | **adopt the ordering rule**: a stable selector or protocol beats an accessibility node, which beats a pixel. Issue #138 / `laptop-06` implements UI Automation first and a local OCR fallback, with no model coordinates |
+| **browser-use / Playwright MCP** | Deterministic protocol calls instead of a model guessing coordinates | **adopt the ordering rule**: a stable selector or protocol beats an accessibility node, which beats a pixel. `laptop-06` must implement that order |
 | **OmniParser** | Screenshot parsing into elements | refused as a first choice — it is `laptop-06`'s last resort, not its architecture |
 
 ### 3.6 Safety and permissions
