@@ -80,9 +80,27 @@ $sources = @(
 $compilerArguments = @('/nologo', '/codepage:65001', '/noconfig', '/nostdlib+', '/target:library', ('/out:"' + $assemblyPath + '"'))
 $compilerArguments += foreach ($reference in $references) { '/reference:"' + $reference + '"' }
 $compilerArguments += foreach ($source in $sources) { '"' + $source + '"' }
-$compilerOutput = @(& $compiler @compilerArguments)
-$compilerExitCode = $LASTEXITCODE
-foreach ($line in $compilerOutput) { Write-Output $line }
+$startInfo = New-Object System.Diagnostics.ProcessStartInfo
+$startInfo.FileName = $compiler
+$startInfo.Arguments = $compilerArguments -join ' '
+$startInfo.WorkingDirectory = $PSScriptRoot
+$startInfo.UseShellExecute = $false
+$startInfo.RedirectStandardOutput = $true
+$startInfo.RedirectStandardError = $true
+$startInfo.CreateNoWindow = $true
+$compilerProcess = New-Object System.Diagnostics.Process
+$compilerProcess.StartInfo = $startInfo
+try {
+    if (-not $compilerProcess.Start()) { throw "The C# compiler could not be started at $compiler." }
+    $stdoutTask = $compilerProcess.StandardOutput.ReadToEndAsync()
+    $stderrTask = $compilerProcess.StandardError.ReadToEndAsync()
+    $compilerProcess.WaitForExit()
+    $compilerOutput = @($stdoutTask.Result) + @($stderrTask.Result)
+    $compilerExitCode = $compilerProcess.ExitCode
+} finally {
+    $compilerProcess.Dispose()
+}
+foreach ($line in $compilerOutput) { if ($line) { Write-Output $line } }
 if ($compilerExitCode -ne 0) {
     $detail = ($compilerOutput | ForEach-Object { [string]$_ }) -join [Environment]::NewLine
     throw "The Windows companion did not compile (csc exit code $compilerExitCode).`n$detail"

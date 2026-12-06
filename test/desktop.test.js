@@ -169,7 +169,8 @@ test("PowerShell compilation resolves installed assemblies and passes WinRT meta
   assert.match(script, /\$compiler = Join-Path \$framework 'csc\.exe'/);
   assert.match(script, /\[System\.Object\]\.Assembly\.Location/);
   assert.match(script, /'\/codepage:65001', '\/noconfig', '\/nostdlib\+'/);
-  assert.match(script, /&\s+\$compiler\s+@compilerArguments/);
+  assert.match(script, /System\.Diagnostics\.ProcessStartInfo/);
+  assert.match(script, /\$compilerProcess\.ExitCode/);
   assert.match(script, /'\/reference:"'\s*\+\s*\$reference/);
   assert.doesNotMatch(script, /-ReferencedAssemblies\s+\$references/);
   assert.doesNotMatch(script, /-CompilerOptions/);
