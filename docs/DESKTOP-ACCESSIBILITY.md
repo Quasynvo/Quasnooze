@@ -148,21 +148,3 @@ scripted controls. Exercise each modal's Escape and explicit Close, approved and
 denied synthetic actions, in-flight/replaced requests and service loss/reconnect.
 Record skipped steps and why. Independent maintainer review and physical Windows /
 AT checks remain outstanding; automated green checks alone do not close that gap.
-
-## Screen grounding is not an accessibility certification
-
-Issue #138 adds a consumer of Windows UI Automation metadata: `find_on_screen`
-reads named controls, control types and bounding rectangles, and `click_on_screen`
-activates only a current, freshly approved target. That is application automation,
-not a screen-reader or WCAG audit of Quasnooze's own controls. The local OCR
-fallback is likewise not assistive technology and is lower-assurance than a
-native UI Automation control.
-
-`test/screen-grounding.test.js` checks bounded candidate output, opaque ids,
-window/rectangle binding, stale-target refusal, own-window exclusion in native
-source, fresh approval under auto-approve, denial/timeout, single-use execution,
-list-only referents, trace redaction and the no-upload OCR boundary. Linux tests
-and Windows compilation cannot establish Narrator/NVDA/JAWS behavior, OCR language
-availability, display-scale accuracy or physical click outcomes. Those remain
-manual Windows/AT checks, including whether the approval description is announced
-usefully before an irreversible action.

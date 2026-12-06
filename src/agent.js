@@ -1296,18 +1296,12 @@ async function runAgentTurn({
       if (mustAsk) {
         const secrets = turnSecrets();
         const preview = buildActionPreview(tool.name, call.arguments, { risk: tier || classifiedShell || toolRisk, preparation: actionPreparation, secrets });
-        const clickTarget = tool.name === "click_on_screen" && actionPreparation?.target
-          ? `\nTarget: ${JSON.stringify(actionPreparation.target.text)} (${actionPreparation.target.control_type}) ` +
-            `in window ${JSON.stringify(actionPreparation.target.window.title)} (${actionPreparation.target.window.process}); ` +
-            `rectangle (x=${actionPreparation.target.rectangle.x}, y=${actionPreparation.target.rectangle.y}, ` +
-            `width=${actionPreparation.target.rectangle.width}, height=${actionPreparation.target.rectangle.height}).`
-          : "";
         // The scope of a yes is part of the question: a session-grantable
         // approval says so in the prompt itself, never retroactively.
         const description = approvalDescription(
           (grantKey
             ? `${label}\nApproving also allows further volume/media control in this session without asking again. Lock and sleep always ask.`
-            : label) + clickTarget + (beforeScanWarning ? ` — config scan: ${beforeScanWarning}; review the preflight report before approving.` : ""),
+            : label) + (beforeScanWarning ? ` — config scan: ${beforeScanWarning}; review the preflight report before approving.` : ""),
           secrets,
         );
         const approval = createApproval({ channel, sessionId, description, preview });

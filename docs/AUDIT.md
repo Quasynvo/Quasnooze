@@ -915,46 +915,6 @@ configuration time. This pipeline coordinates in-process guard rails only; it
 does not sandbox child processes or validate arbitrary owner-written JS tools.
 
 
-### Bounded screen grounding and fresh click approval
-
-Issue #138 adds two built-ins without weakening the existing gate. The tool
-inventory grows from 37 to 39 (15 dangerous, 24 non-dangerous), so default tool
-schemas are compacted only when the configured context cannot otherwise hold the
-system prompt, schemas and current turn; names, parameter schemas, defaults and
-required fields are unchanged, and full descriptions remain in the static
-inventory. `find_on_screen` is read-only. It searches a bounded UI Automation
-tree first (24 windows, 256 elements, 400 visited nodes/window, depth 20, 1200 ms)
-and uses a local Windows OCR fallback only when accessibility has no match. OCR
-captures at most an 8-megapixel/4096-pixel foreground window into memory, masks
-Quasnooze's own widget, examines at most 4000 OCR lines/words, returns at most 240
-text/rectangle candidates and performs no network or vision-provider call. It
-withholds credential-labelled lines and their value words. Missing OCR degrades to
-the accessibility-only result.
-
-`click_on_screen` is added to `FRESH_APPROVAL_TOOLS`; auto-approve, session grants,
-demo mode and unattended policy cannot bypass it. Preparation is single-use and
-accepts only text plus an opaque candidate id, never coordinates. The native host
-revalidates the owning window handle/title/process and the exact UIA runtime id,
-name, control type, rectangle and safety properties immediately before Invoke,
-Toggle or SelectionItem. OCR clicks require the approved window to remain foreground,
-re-run OCR and require one exact text/type/rectangle match before hit-testing the
-native center against the approved root window and clicking only that point; a
-covering window is refused. Changed/closed windows, stale or ambiguous targets,
-password/unsupported controls and Quasnooze's own window fail closed. There is no replayable click
-referent, no autonomous loop and no independent success read-back, so outcomes
-remain explicitly unverified.
-
-Screen labels/window titles are removed from persisted traces; harness events
-retain only a generic click target; short-lived search ordinals are list-only and
-cannot fall back to `read_file`. The honesty guard requires `click_on_screen`
-evidence for a click claim. `test/screen-grounding.test.js` exercises ranking,
-stale/window changes, own-window source exclusion, fresh approval under
-auto-approve, denial/timeout, exact-once use, unsupported/ambiguous failures,
-redaction, no-upload OCR and native-source bounds. The Windows CI job compiles
-the C# host and passes its native self-tests on the hosted runner; physical
-UIA/OCR/click and assistive-technology behavior remain unverified manual checks,
-not claims made by the Linux suite or the headless Windows runner.
-
 ### Tool argument validation and repair
 
 Issue #137 tightens the existing pre-policy validation boundary: nested types,

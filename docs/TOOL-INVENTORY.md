@@ -21,14 +21,6 @@ Quasnooze supports four distinct ways a model can call tools, and their trust mo
 
 Without a static inventory, inspecting `QUASNOOZE_TOOLS_DIR` or `QUASNOOZE_MCP` through normal startup would execute top-level plugin code or spawn MCP child processes before you could review what was configured.
 
-The default built-in inventory contains **39 tools: 15 dangerous and 24 non-dangerous**.
-`find_on_screen` is read-only and reported as `no-prompt`; `click_on_screen` is
-reported as `fresh-approval-required` for interactive use and `refused` unattended.
-That fresh-approval classification is deliberate: `QUASNOOZE_AUTO_APPROVE=true`
-cannot turn a screen click into an automatic or replayable action. The static
-inventory describes policy only; it does not start the Windows companion, inspect
-a live UI Automation tree, capture a screen or run OCR.
-
 ## What `quasnooze tools` never does
 
 - **Never imports `.js` / `.mjs` plugin modules.** Module top-level code in `QUASNOOZE_TOOLS_DIR` is never evaluated, and plugin file contents are not read. Dynamic module exports (`toolName`, `parameters`, `declaredTrust`) remain `"unknown"` until loaded through normal startup.

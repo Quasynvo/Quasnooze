@@ -457,7 +457,7 @@ const mock = {
       }
 
       const ordinalMatch =
-        /^(?:please\s+)?(?:(read|cat|open|focus|minimise|minimize|close|click|trash|delete|remove|complete|cancel)\s+)?the\s+(first|1st|second|2nd|third|3rd|fourth|4th|fifth|5th|last)\s+(?:one|item|file|window|task|reminder|ticket|result|element|button|control|candidate)[.!?\s]*$/i.exec(text);
+        /^(?:please\s+)?(?:(read|cat|open|focus|minimise|minimize|close|trash|delete|remove|complete|cancel)\s+)?the\s+(first|1st|second|2nd|third|3rd|fourth|4th|fifth|5th|last)\s+(?:one|item|file|window|task|reminder|ticket|result)[.!?\s]*$/i.exec(text);
       if (ordinalMatch) {
         const items = Array.isArray(referents?.lastList?.items) ? referents.lastList.items : [];
         if (!items.length) {
@@ -479,9 +479,6 @@ const mock = {
           );
         }
         const resolvedCall = resolveMockListCall(ordinalMatch[1]?.toLowerCase() || "", referents.lastList.family, item);
-        if (!resolvedCall) {
-          return emitMockReply("Screen candidates can only be selected with a click. I will not read them as files or replay an old click; say which one to click.");
-        }
         return {
           content: "",
           toolCalls: [{ id: `mock_${Date.now()}`, name: resolvedCall.name, arguments: resolvedCall.arguments }],
@@ -564,11 +561,6 @@ function parseMockReferents(messages = []) {
 }
 
 function resolveMockListCall(verb, family, item) {
-  if (family === "screen") {
-    if (verb && verb !== "click") return null;
-    if (!/^el_[a-f0-9]{24}$/.test(String(item?.target || ""))) return null;
-    return { name: "click_on_screen", arguments: { text: String(item.text || item.label || ""), element_id: item.target } };
-  }
   if (verb === "focus" || (!verb && family === "window")) return { name: "focus_window", arguments: { name: item.target } };
   if (verb === "minimise" || verb === "minimize") return { name: "minimise_window", arguments: { name: item.target } };
   if (verb === "close") return { name: "close_window", arguments: { name: item.target } };

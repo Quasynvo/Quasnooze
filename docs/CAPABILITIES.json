@@ -1,7 +1,7 @@
 {
   "$comment": "Quasnooze's capability inventory. Every entry claims evidence — a file or symbol a reader can open. scripts/market.js refuses to credit a capability it cannot prove, and refuses to propose one marked out-of-scope however unanimous the market is. Update this file when a capability lands or dies; a stale inventory makes every comparison wrong in the flattering direction.",
   "$policy": "in-scope may be proposed. settled has been decided and is only shown so the decision stays visible. out-of-scope contradicts the product identity in .github/prompts/self-improvement.md; the researcher reports it and the proposer is forbidden from acting on it.",
-  "updated": "2026-12-06",
+  "updated": "2026-11-30",
   "capabilities": [
     {
       "id": "local-model",
@@ -193,30 +193,6 @@
         "scripts/test-visualizer-browser.py: synthetic-device Web Audio, reduced motion, keyboard controls and static fallback"
       ],
       "note": "Web dictation uses browser SpeechRecognition, which may send microphone audio to the browser vendor; the Windows companion keeps recognition and TTS on the device with System.Speech. Web spoken replies are opt-in per device, use only voices with localService=true, and need no WHISPER_URL, server TTS endpoint or cloud account. Telegram voice notes still need WHISPER_URL; chat channels get text, not audio replies. Long replies are capped and chunked; devices with no installed local voice stay silent rather than using a network voice. See docs/VOICE.md. Fluid Motion at /visualizer.html analyzes opt-in microphone input locally but does not transcribe it. Conversation/deck visuals consume existing state; native speaking has no output FFT and is labelled decorative. See docs/VISUALIZER.md."
-    },
-    {
-      "id": "screen-grounding",
-      "name": "Finds and clicks a named Windows screen element with fresh approval",
-      "keywords": [
-        "screen",
-        "desktop",
-        "click",
-        "ui automation",
-        "accessibility tree",
-        "ocr",
-        "computer use"
-      ],
-      "status": "have",
-      "policy": "in-scope",
-      "evidence": [
-        "desktop/Companion.cs: bounded QuasnoozeScreen UI Automation traversal and exact-element Invoke/Toggle/SelectionItem validation",
-        "desktop/ScreenOcr.cs: local in-memory Windows OCR fallback, own-window masking, bounded capture and fresh text/rectangle revalidation",
-        "src/tools.js: find_on_screen ranked candidates and separate fresh-approval-only click_on_screen with single-use preparations",
-        "src/risk.js: click_on_screen is always fresh-approval-required",
-        "test/screen-grounding.test.js: candidate shape, stale/window refusal, approval denial/timeout, exact-once use, redaction and no-upload OCR contracts",
-        "docs/DESKTOP.md: screen-grounding route, privacy boundary and unperformed Windows acceptance checks"
-      ],
-      "note": "UI Automation works without a vision model. OCR is a local fallback only when accessibility finds no match; its capture is never saved or uploaded and no vision provider is called. Clicks name the current element/window, reject model coordinates and replay, and report unverified outcomes. Physical Windows UIA/OCR/click and assistive-technology behavior remain manual checks."
     },
     {
       "id": "memory",

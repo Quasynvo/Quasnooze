@@ -162,18 +162,10 @@ test("reminders arriving during an approval do not clear native gates or resume 
   assert.equal(native.messages.filter((m) => m.op === "reply").length, 1);
 });
 
-test("PowerShell compilation resolves installed assemblies and passes WinRT metadata directly to csc", () => {
+test("PowerShell compilation resolves installed GAC assembly locations, not bare speech DLL names", () => {
   const script = readFileSync(new URL("../desktop/windows.ps1", import.meta.url), "utf8");
   assert.match(script, /\[System\.Speech\.Recognition\.SpeechRecognitionEngine\]\.Assembly\.Location/);
-  assert.match(script, /GetFolderPath\(\[System\.Environment\+SpecialFolder\]::ProgramFilesX86\)/);
-  assert.match(script, /\$compiler = Join-Path \$framework 'csc\.exe'/);
-  assert.match(script, /\[System\.Object\]\.Assembly\.Location/);
-  assert.match(script, /'\/codepage:65001', '\/noconfig', '\/nostdlib\+'/);
-  assert.match(script, /System\.Diagnostics\.ProcessStartInfo/);
-  assert.match(script, /\$compilerProcess\.ExitCode/);
-  assert.match(script, /'\/reference:"'\s*\+\s*\$reference/);
-  assert.doesNotMatch(script, /-ReferencedAssemblies\s+\$references/);
-  assert.doesNotMatch(script, /-CompilerOptions/);
+  assert.match(script, /-ReferencedAssemblies \$references/);
   assert.doesNotMatch(script, /['"]System\.Speech\.dll['"]/);
 });
 

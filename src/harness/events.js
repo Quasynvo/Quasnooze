@@ -287,14 +287,6 @@ export function summarizeToolArgs(toolName, rawArgs, { secrets = [] } = {}) {
     case "system_control":
       target = args.action === "lock" || args.action === "sleep" ? args.action : "unknown";
       break;
-    case "find_on_screen":
-      // Screen labels and window titles can be private; keep only the fact
-      // that a search happened, never its query or candidate text.
-      target = "screen elements";
-      break;
-    case "click_on_screen":
-      target = "screen element";
-      break;
     default:
       target = "withheld";
       break;

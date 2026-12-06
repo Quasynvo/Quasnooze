@@ -13,8 +13,6 @@ const TOOL_FAMILIES = Object.freeze({
   minimise_window: "window",
   close_window: "window",
   type_text: "window",
-  find_on_screen: "screen",
-  click_on_screen: "screen",
   launch_app: "app",
   read_file: "file",
   write_file: "file",
@@ -55,7 +53,6 @@ const TOOL_FAMILIES = Object.freeze({
 /** Tools that only display a list and should not overwrite "do it again" or a concrete target. */
 const LIST_ONLY_TOOLS = new Set([
   "list_windows",
-  "find_on_screen",
   "list_dir",
   "list_tasks",
   "list_reminders",
@@ -66,11 +63,6 @@ const LIST_ONLY_TOOLS = new Set([
   "search_history",
   "recall",
 ]);
-
-// A screen click is never a replayable action. Its opaque target belongs to a
-// particular search/approval and may be stale; repeating it needs a new search
-// and a new approval, not a remembered argument vector.
-const NON_REPLAY_TOOLS = new Set(["click_on_screen"]);
 
 export function toolFamily(name) {
   const key = String(name || "").trim();
@@ -114,9 +106,6 @@ export function extractTarget(name, args = {}, result = {}, { ok = Boolean(resul
       }
       return args?.target ? { target: String(args.target), summary: `type_text into ${args.target}` } : null;
     }
-    case "click_on_screen":
-      // Never retain the label, window title or opaque id as a replay target.
-      return ok ? { target: "screen element", summary: "click_on_screen: screen element (fresh search and approval required)" } : null;
     case "launch_app":
       return args?.app ? { target: String(args.app), summary: `launch_app: ${args.app}` } : null;
     case "read_file":
@@ -228,7 +217,7 @@ function parseWindowBullets(output) {
 
 export function extractList(name, args = {}, result = {}) {
   const out = String(result?.output ?? "");
-  if (name !== "find_on_screen" && !out.trim()) return null;
+  if (!out.trim()) return null;
 
   // Ambiguous or non-matching window actions return a live candidate list even when ok === false.
   if (name === "list_windows" || name === "focus_window" || name === "minimise_window" || name === "close_window") {
@@ -240,25 +229,6 @@ export function extractList(name, args = {}, result = {}) {
   if (!result?.ok) return null;
 
   switch (name) {
-    case "find_on_screen": {
-      const candidates = Array.isArray(result?.candidates) ? result.candidates.slice(0, 12) : [];
-      const items = [];
-      for (const candidate of candidates) {
-        const elementId = String(candidate?.element_id || "");
-        const text = String(candidate?.text || "").trim();
-        const title = String(candidate?.window?.title || "").trim();
-        const process = String(candidate?.window?.process || "").trim();
-        if (!/^el_[a-f0-9]{24}$/.test(elementId) || !text) continue;
-        const window = [title, process].filter(Boolean).join(" — ");
-        items.push({
-          label: window ? `${text} — ${window}` : text,
-          target: elementId,
-          kind: "screen-element",
-          text,
-        });
-      }
-      return items.length ? { family: "screen", tool: name, items } : null;
-    }
     case "list_dir": {
       if (out.trim() === "(empty directory)") return null;
       const base = String(args?.path || ".").trim().replace(/\\/g, "/").replace(/\/+$/, "");
@@ -366,9 +336,8 @@ export function extractList(name, args = {}, result = {}) {
 }
 
 function buildReplayArgs(name, args = {}, secrets = []) {
-  // Never keep raw clipboard text, screen targets or oversized content payloads
-  // in replayable args. A screen click must be searched and approved again.
-  if (name === "write_clipboard" || name === "click_on_screen") return { args: null, argsWithheld: true };
+  // Never keep raw clipboard text or oversized content payloads in replayable args.
+  if (name === "write_clipboard") return { args: null, argsWithheld: true };
   if (name === "write_file" && typeof args?.content === "string" && args.content.length > 400) {
     return { args: null, argsWithheld: true };
   }
@@ -390,8 +359,6 @@ function summarizeErrorMessage(name, result, verification) {
   if (name === "read_clipboard" || name === "write_clipboard") {
     return "Clipboard operation failed.";
   }
-  if (name === "find_on_screen") return "Screen search failed; no screen text was retained.";
-  if (name === "click_on_screen") return "Screen click failed; no target text was retained. Inspect the window before retrying.";
   if (verification?.status === "contradicted" && verification?.summary) {
     return String(verification.summary);
   }
@@ -443,7 +410,7 @@ export function summarizeTurnReferents({
       };
     }
 
-    if (effectiveOk && !LIST_ONLY_TOOLS.has(name) && !NON_REPLAY_TOOLS.has(name) && !(name === "schedule" && args?.action === "list")) {
+    if (effectiveOk && !LIST_ONLY_TOOLS.has(name) && !(name === "schedule" && args?.action === "list")) {
       const replay = buildReplayArgs(name, args, secrets);
       lastAction = {
         family,

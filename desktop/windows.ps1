@@ -2,110 +2,20 @@ param([switch]$CheckOnly, [switch]$Doctor, [switch]$MicTest, [switch]$AudioSelfT
 $ErrorActionPreference = 'Stop'
 # This process-only execution policy is supplied by the explicit desktop launcher.
 # No machine policy, administrator rights, Python, or cloud speech service is used.
-Add-Type -AssemblyName System.Windows.Forms, System.Drawing, System.Speech, System.Web.Extensions, WindowsBase, UIAutomationClient, UIAutomationTypes, System.Runtime.WindowsRuntime
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing, System.Speech, System.Web.Extensions, UIAutomationClient, UIAutomationTypes
 # CodeDOM does not reliably resolve a bare System.Speech.dll from the GAC.
 # Resolve the actual installed framework assemblies instead of guessing paths.
 $references = @(
-    [System.Object].Assembly.Location
     [System.Uri].Assembly.Location
     [System.Linq.Enumerable].Assembly.Location
     [System.Drawing.Bitmap].Assembly.Location
     [System.Windows.Forms.Form].Assembly.Location
     [System.Speech.Recognition.SpeechRecognitionEngine].Assembly.Location
     [System.Web.Script.Serialization.JavaScriptSerializer].Assembly.Location
-    [System.Windows.Rect].Assembly.Location
     [System.Windows.Automation.AutomationElement].Assembly.Location
     [System.Windows.Automation.AutomationProperty].Assembly.Location
-    [System.WindowsRuntimeSystemExtensions].Assembly.Location
 )
-# WinRT types live in the SDK API contracts. The UnionMetadata facade only
-# forwards the old Windows.winmd identity to those contracts; referencing the
-# full versioned Windows.winmd at the same time creates duplicate WinRT types.
-$contractReferences = @()
-$programFilesX86 = [System.Environment]::GetFolderPath([System.Environment+SpecialFolder]::ProgramFilesX86)
-if ([string]::IsNullOrEmpty($programFilesX86)) { $programFilesX86 = ${env:ProgramFiles(x86)} }
-$sdkReferences = $null
-if (-not [string]::IsNullOrEmpty($programFilesX86)) { $sdkReferences = Join-Path $programFilesX86 'Windows Kits\10\References' }
-if ($sdkReferences -and (Test-Path $sdkReferences)) {
-    $sdkVersion = Get-ChildItem $sdkReferences -Directory | Where-Object { $_.Name -match '^\d+\.\d+\.\d+\.\d+$' } | Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
-    if ($sdkVersion) {
-        foreach ($contractName in @('Windows.Foundation.FoundationContract', 'Windows.Foundation.UniversalApiContract')) {
-            $contractRoot = Join-Path $sdkVersion.FullName $contractName
-            if (Test-Path $contractRoot) {
-                $contract = Get-ChildItem $contractRoot -Directory | Where-Object { $_.Name -match '^\d+\.\d+\.\d+\.\d+$' } | Sort-Object { [version]$_.Name } -Descending | ForEach-Object { Join-Path $_.FullName ($contractName + '.winmd') } | Where-Object { Test-Path $_ } | Select-Object -First 1
-                if ($contract) { $contractReferences += $contract }
-            }
-        }
-    }
-}
-$unionRoot = $null
-if (-not [string]::IsNullOrEmpty($programFilesX86)) { $unionRoot = Join-Path $programFilesX86 'Windows Kits\10\UnionMetadata' }
-$winmd = $null
-if ($contractReferences.Count -eq 2 -and (Test-Path $unionRoot)) {
-    $facade = Join-Path $unionRoot 'Facade\Windows.winmd'
-    if (Test-Path $facade) { $winmd = $facade }
-}
-if (-not $winmd) {
-    # Older/minimal Windows installs may expose only the OS metadata. Use that
-    # complete metadata set alone rather than mixing it with SDK contracts.
-    $contractReferences = @()
-    $winmd = Join-Path $env:WINDIR 'System32\WinMetadata\Windows.winmd'
-    if (-not (Test-Path $winmd) -and $unionRoot -and (Test-Path $unionRoot)) {
-        $winmd = Get-ChildItem $unionRoot -Directory | Where-Object { $_.Name -match '^\d+\.\d+\.\d+\.\d+$' } | Sort-Object { [version]$_.Name } -Descending | ForEach-Object { Join-Path $_.FullName 'Windows.winmd' } | Where-Object { Test-Path $_ } | Select-Object -First 1
-    }
-}
-if (-not $winmd) { throw 'Windows OCR metadata (Windows.winmd) is required to compile the local screen-grounding fallback.' }
-$references += $winmd
-$references += $contractReferences
-$framework = [System.Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()
-foreach ($facadeName in @('System.Runtime.dll', 'System.Runtime.InteropServices.WindowsRuntime.dll')) {
-    # Depending on the installed .NET Framework, facades live directly in the
-    # runtime directory or in its Facades subdirectory.
-    $facadePath = Join-Path $framework $facadeName
-    if (-not (Test-Path $facadePath)) { $facadePath = Join-Path (Join-Path $framework 'Facades') $facadeName }
-    if (Test-Path $facadePath) { $references += $facadePath }
-}
-# A .winmd is compiler-only metadata. Passing it through Add-Type's
-# -ReferencedAssemblies makes PowerShell try to load it as a runtime assembly.
-# Windows PowerShell 5.1 also cannot forward arbitrary compiler options through
-# Add-Type, so invoke the framework compiler with every WinMD as a /reference.
-$compiler = Join-Path $framework 'csc.exe'
-if (-not (Test-Path $compiler)) { throw "The .NET Framework C# compiler is required at $compiler." }
-$assemblyPath = Join-Path ([System.IO.Path]::GetTempPath()) ('QuasnoozeCompanion-' + [guid]::NewGuid().ToString('N') + '.dll')
-$sources = @(
-    (Join-Path $PSScriptRoot 'Companion.cs')
-    (Join-Path $PSScriptRoot 'ScreenOcr.cs')
-    (Join-Path $PSScriptRoot 'SpeechDoctor.cs')
-)
-$compilerArguments = @('/nologo', '/codepage:65001', '/noconfig', '/nostdlib+', '/target:library', ('/out:"' + $assemblyPath + '"'))
-$compilerArguments += foreach ($reference in $references) { '/reference:"' + $reference + '"' }
-$compilerArguments += foreach ($source in $sources) { '"' + $source + '"' }
-$startInfo = New-Object System.Diagnostics.ProcessStartInfo
-$startInfo.FileName = $compiler
-$startInfo.Arguments = $compilerArguments -join ' '
-$startInfo.WorkingDirectory = $PSScriptRoot
-$startInfo.UseShellExecute = $false
-$startInfo.RedirectStandardOutput = $true
-$startInfo.RedirectStandardError = $true
-$startInfo.CreateNoWindow = $true
-$compilerProcess = New-Object System.Diagnostics.Process
-$compilerProcess.StartInfo = $startInfo
-try {
-    if (-not $compilerProcess.Start()) { throw "The C# compiler could not be started at $compiler." }
-    $stdoutTask = $compilerProcess.StandardOutput.ReadToEndAsync()
-    $stderrTask = $compilerProcess.StandardError.ReadToEndAsync()
-    $compilerProcess.WaitForExit()
-    $compilerOutput = @($stdoutTask.Result) + @($stderrTask.Result)
-    $compilerExitCode = $compilerProcess.ExitCode
-} finally {
-    $compilerProcess.Dispose()
-}
-foreach ($line in $compilerOutput) { if ($line) { Write-Output $line } }
-if ($compilerExitCode -ne 0) {
-    $detail = ($compilerOutput | ForEach-Object { [string]$_ }) -join [Environment]::NewLine
-    throw "The Windows companion did not compile (csc exit code $compilerExitCode).`n$detail"
-}
-Add-Type -Path $assemblyPath
+Add-Type -Path @((Join-Path $PSScriptRoot 'Companion.cs'), (Join-Path $PSScriptRoot 'SpeechDoctor.cs')) -ReferencedAssemblies $references
 if ($AudioSelfTest) {
     $report = [QuasnoozeSpeechDoctor]::AudioSelfTest()
     Write-Output $report

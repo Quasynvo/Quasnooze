@@ -83,21 +83,7 @@ Quasnooze is an agent with a shell. Read this before you leave it running.
   `.env`, never the default.
 - **Screenshots.** The `screenshot` tool captures the whole screen, which may include things you
   did not intend to show a model. It is behind the approval gate and the file stays local, but
-  read the prompt before allowing it. Saving a screenshot does not attach it to a model call;
-  image upload still requires the user to supply that image in a message.
-- **Screen grounding.** `find_on_screen` reads bounded Windows UI Automation metadata first and
-  uses local in-memory OCR only when accessibility finds no match. No screenshot is uploaded,
-  no vision provider is called, and OCR masks Quasnooze's own window. `click_on_screen` is a
-  separate dangerous tool with fresh approval every time, even under auto-approve. The approval
-  names the current element text, control type, owning window/process and rectangle. A single-use
-  preparation plus native revalidation refuses stale text/rectangles, changed or closed windows,
-  password/unsupported controls, ambiguous OCR matches and model-supplied coordinates. UI
-  Automation invokes the exact control; OCR re-reads the foreground window locally, hit-tests
-  its computed center against the approved root window to reject covering windows, and clicks
-  only that center. There is no replay or autonomous click loop, and the result is
-  explicitly unverified because Quasnooze has no independent application-state read-back.
-  Search labels, window titles and click targets are omitted from persisted traces and harness
-  metadata; OCR accuracy and physical Windows behavior still require manual validation.
+  read the prompt before allowing it.
 - **`system_control`** can lock or sleep the machine, and — through the Windows companion only —
   adjust volume, mute, and send media keys (play/pause, next, previous). Shutdown and reboot are
   deliberately not implemented, so a confused model cannot power off a workstation mid-job.

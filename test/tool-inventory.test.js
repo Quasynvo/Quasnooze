@@ -75,9 +75,9 @@ test("default static inventory describes built-in capabilities, approval policie
 
     assert.equal(report.sources.builtin.state, "enabled");
     assert.equal(report.sources.builtin.sandboxed, false);
-    assert.equal(report.sources.builtin.total, 39);
-    assert.equal(report.sources.builtin.dangerousCount, 15);
-    assert.equal(report.sources.builtin.nonDangerousCount, 24);
+    assert.equal(report.sources.builtin.total, 37);
+    assert.equal(report.sources.builtin.dangerousCount, 14);
+    assert.equal(report.sources.builtin.nonDangerousCount, 23);
 
     const shell = report.sources.builtin.tools.find((t) => t.name === "shell");
     const writeFile = report.sources.builtin.tools.find((t) => t.name === "write_file");
@@ -90,13 +90,6 @@ test("default static inventory describes built-in capabilities, approval policie
     assert.equal(writeFile.unattendedPolicy, "refused");
     assert.equal(readFile.approvalPolicy, "no-prompt");
     assert.equal(readFile.unattendedPolicy, "allowed");
-    const findScreen = report.sources.builtin.tools.find((t) => t.name === "find_on_screen");
-    const clickScreen = report.sources.builtin.tools.find((t) => t.name === "click_on_screen");
-    assert.equal(findScreen.approvalPolicy, "no-prompt");
-    assert.equal(findScreen.unattendedPolicy, "allowed");
-    assert.equal(clickScreen.approvalPolicy, "fresh-approval-required");
-    assert.equal(clickScreen.effectiveInteractivePolicy, "fresh-approval-required");
-    assert.equal(clickScreen.unattendedPolicy, "refused");
 
     assert.equal(report.sources.customManifest.state, "disabled");
     assert.equal(report.sources.localPlugins.state, "disabled");
