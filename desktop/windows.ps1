@@ -24,12 +24,12 @@ $references = @(
 $contractReferences = @()
 $sdkReferences = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\References'
 if (Test-Path $sdkReferences) {
-    $sdkVersion = Get-ChildItem $sdkReferences -Directory | Where-Object { $_.Name -match '^\\d+\\.\\d+\\.\\d+\\.\\d+$' } | Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
+    $sdkVersion = Get-ChildItem $sdkReferences -Directory | Where-Object { $_.Name -match '^\d+\.\d+\.\d+\.\d+$' } | Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
     if ($sdkVersion) {
         foreach ($contractName in @('Windows.Foundation.FoundationContract', 'Windows.Foundation.UniversalApiContract')) {
             $contractRoot = Join-Path $sdkVersion.FullName $contractName
             if (Test-Path $contractRoot) {
-                $contract = Get-ChildItem $contractRoot -Directory | Where-Object { $_.Name -match '^\\d+\\.\\d+\\.\\d+\\.\\d+$' } | Sort-Object { [version]$_.Name } -Descending | ForEach-Object { Join-Path $_.FullName ($contractName + '.winmd') } | Where-Object { Test-Path $_ } | Select-Object -First 1
+                $contract = Get-ChildItem $contractRoot -Directory | Where-Object { $_.Name -match '^\d+\.\d+\.\d+\.\d+$' } | Sort-Object { [version]$_.Name } -Descending | ForEach-Object { Join-Path $_.FullName ($contractName + '.winmd') } | Where-Object { Test-Path $_ } | Select-Object -First 1
                 if ($contract) { $contractReferences += $contract }
             }
         }
@@ -47,7 +47,7 @@ if (-not $winmd) {
     $contractReferences = @()
     $winmd = Join-Path $env:WINDIR 'System32\WinMetadata\Windows.winmd'
     if (-not (Test-Path $winmd) -and (Test-Path $unionRoot)) {
-        $winmd = Get-ChildItem $unionRoot -Directory | Where-Object { $_.Name -match '^\\d+\\.\\d+\\.\\d+\\.\\d+$' } | Sort-Object { [version]$_.Name } -Descending | ForEach-Object { Join-Path $_.FullName 'Windows.winmd' } | Where-Object { Test-Path $_ } | Select-Object -First 1
+        $winmd = Get-ChildItem $unionRoot -Directory | Where-Object { $_.Name -match '^\d+\.\d+\.\d+\.\d+$' } | Sort-Object { [version]$_.Name } -Descending | ForEach-Object { Join-Path $_.FullName 'Windows.winmd' } | Where-Object { Test-Path $_ } | Select-Object -First 1
     }
 }
 if (-not $winmd) { throw 'Windows OCR metadata (Windows.winmd) is required to compile the local screen-grounding fallback.' }

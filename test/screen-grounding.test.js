@@ -614,6 +614,7 @@ test("native screen grounding uses bounded UI Automation, revalidates the owning
   const powershell = readFileSync(new URL("../desktop/windows.ps1", import.meta.url), "utf8");
   assert.match(powershell, /Add-Type -AssemblyName[^\n]*WindowsBase/);
   assert.match(powershell, /Where-Object \{ \$_\.Name -match/);
+  assert.ok(powershell.includes("'^\\d+\\.\\d+\\.\\d+\\.\\d+$'"));
   assert.match(powershell, /\[System\.Windows\.Rect\]\.Assembly\.Location/);
 });
 
