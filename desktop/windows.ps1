@@ -2,7 +2,7 @@ param([switch]$CheckOnly, [switch]$Doctor, [switch]$MicTest, [switch]$AudioSelfT
 $ErrorActionPreference = 'Stop'
 # This process-only execution policy is supplied by the explicit desktop launcher.
 # No machine policy, administrator rights, Python, or cloud speech service is used.
-Add-Type -AssemblyName System.Windows.Forms, System.Drawing, System.Speech, System.Web.Extensions, UIAutomationClient, UIAutomationTypes, System.Runtime.WindowsRuntime
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing, System.Speech, System.Web.Extensions, WindowsBase, UIAutomationClient, UIAutomationTypes, System.Runtime.WindowsRuntime
 # CodeDOM does not reliably resolve a bare System.Speech.dll from the GAC.
 # Resolve the actual installed framework assemblies instead of guessing paths.
 $references = @(
