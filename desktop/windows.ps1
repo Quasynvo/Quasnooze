@@ -24,11 +24,9 @@ if (-not (Test-Path $winmd)) {
     $unionRoot = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\UnionMetadata'
     $winmd = $null
     if (Test-Path $unionRoot) {
-        $facade = Join-Path $unionRoot 'Facade\Windows.winmd'
-        if (Test-Path $facade) { $winmd = $facade }
-        else {
-            $winmd = Get-ChildItem $unionRoot -Directory | Where-Object { $_.Name -match '^\d+\.\d+\.\d+\.\d+$' } | Sort-Object { [version]$_.Name } -Descending | ForEach-Object { Join-Path $_.FullName 'Windows.winmd' } | Where-Object { Test-Path $_ } | Select-Object -First 1
-        }
+        # UnionMetadata\Facade is not a complete WinRT metadata set. Use the
+        # newest versioned metadata directory, matching the SDK contracts below.
+        $winmd = Get-ChildItem $unionRoot -Directory | Where-Object { $_.Name -match '^\d+\.\d+\.\d+\.\d+$' } | Sort-Object { [version]$_.Name } -Descending | ForEach-Object { Join-Path $_.FullName 'Windows.winmd' } | Where-Object { Test-Path $_ } | Select-Object -First 1
     }
 }
 if (-not $winmd) { throw 'Windows OCR metadata (Windows.winmd) is required to compile the local screen-grounding fallback.' }
@@ -53,11 +51,24 @@ foreach ($facadeName in @('System.Runtime.dll', 'System.Runtime.InteropServices.
     $facadePath = Join-Path (Join-Path $framework 'Facades') $facadeName
     if (Test-Path $facadePath) { $references += $facadePath }
 }
-# A .winmd is compiler-only metadata. Passing it through -ReferencedAssemblies
-# makes Add-Type try to load it as a runtime assembly, which fails. Send every
-# reference directly to csc instead.
-$compilerOptions = foreach ($reference in $references) { '/reference:"' + $reference + '"' }
-Add-Type -Path @((Join-Path $PSScriptRoot 'Companion.cs'), (Join-Path $PSScriptRoot 'ScreenOcr.cs'), (Join-Path $PSScriptRoot 'SpeechDoctor.cs')) -CompilerOptions $compilerOptions
+# A .winmd is compiler-only metadata. Passing it through Add-Type's
+# -ReferencedAssemblies makes PowerShell try to load it as a runtime assembly.
+# Windows PowerShell 5.1 also cannot forward arbitrary compiler options through
+# Add-Type, so invoke the framework compiler with every WinMD as a /reference.
+$compiler = Join-Path $framework 'csc.exe'
+if (-not (Test-Path $compiler)) { throw "The .NET Framework C# compiler is required at $compiler." }
+$assemblyPath = Join-Path ([System.IO.Path]::GetTempPath()) ('QuasnoozeCompanion-' + [guid]::NewGuid().ToString('N') + '.dll')
+$sources = @(
+    (Join-Path $PSScriptRoot 'Companion.cs')
+    (Join-Path $PSScriptRoot 'ScreenOcr.cs')
+    (Join-Path $PSScriptRoot 'SpeechDoctor.cs')
+)
+$compilerArguments = @('/nologo', '/target:library', ('/out:"' + $assemblyPath + '"'))
+$compilerArguments += foreach ($reference in $references) { '/reference:"' + $reference + '"' }
+$compilerArguments += foreach ($source in $sources) { '"' + $source + '"' }
+& $compiler @compilerArguments
+if ($LASTEXITCODE -ne 0) { throw "The Windows companion did not compile (csc exit code $LASTEXITCODE)." }
+Add-Type -Path $assemblyPath
 if ($AudioSelfTest) {
     $report = [QuasnoozeSpeechDoctor]::AudioSelfTest()
     Write-Output $report
