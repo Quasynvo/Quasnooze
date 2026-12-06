@@ -24,12 +24,40 @@ if (-not (Test-Path $winmd)) {
     $unionRoot = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\UnionMetadata'
     $winmd = $null
     if (Test-Path $unionRoot) {
-        $winmd = Get-ChildItem $unionRoot -Directory | Where-Object { $_.Name -match '^\d+\.\d+\.\d+\.\d+$' } | Sort-Object { [version]$_.Name } -Descending | ForEach-Object { Join-Path $_.FullName 'Windows.winmd' } | Where-Object { Test-Path $_ } | Select-Object -First 1
+        $facade = Join-Path $unionRoot 'Facade\Windows.winmd'
+        if (Test-Path $facade) { $winmd = $facade }
+        else {
+            $winmd = Get-ChildItem $unionRoot -Directory | Where-Object { $_.Name -match '^\d+\.\d+\.\d+\.\d+$' } | Sort-Object { [version]$_.Name } -Descending | ForEach-Object { Join-Path $_.FullName 'Windows.winmd' } | Where-Object { Test-Path $_ } | Select-Object -First 1
+        }
     }
 }
 if (-not $winmd) { throw 'Windows OCR metadata (Windows.winmd) is required to compile the local screen-grounding fallback.' }
 $references += $winmd
-Add-Type -Path @((Join-Path $PSScriptRoot 'Companion.cs'), (Join-Path $PSScriptRoot 'ScreenOcr.cs'), (Join-Path $PSScriptRoot 'SpeechDoctor.cs')) -ReferencedAssemblies $references
+# WinRT metadata also needs the matching Foundation contracts. Discover the
+# installed SDK version instead of hard-coding a contract version.
+$sdkReferences = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\References'
+if (Test-Path $sdkReferences) {
+    $sdkVersion = Get-ChildItem $sdkReferences -Directory | Where-Object { $_.Name -match '^\d+\.\d+\.\d+\.\d+$' } | Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
+    if ($sdkVersion) {
+        foreach ($contractName in @('Windows.Foundation.FoundationContract', 'Windows.Foundation.UniversalApiContract')) {
+            $contractRoot = Join-Path $sdkVersion.FullName $contractName
+            if (Test-Path $contractRoot) {
+                $contract = Get-ChildItem $contractRoot -Directory | Where-Object { $_.Name -match '^\d+\.\d+\.\d+\.\d+$' } | Sort-Object { [version]$_.Name } -Descending | ForEach-Object { Join-Path $_.FullName ($contractName + '.winmd') } | Where-Object { Test-Path $_ } | Select-Object -First 1
+                if ($contract) { $references += $contract }
+            }
+        }
+    }
+}
+$framework = [System.Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()
+foreach ($facadeName in @('System.Runtime.dll', 'System.Runtime.InteropServices.WindowsRuntime.dll')) {
+    $facadePath = Join-Path (Join-Path $framework 'Facades') $facadeName
+    if (Test-Path $facadePath) { $references += $facadePath }
+}
+# A .winmd is compiler-only metadata. Passing it through -ReferencedAssemblies
+# makes Add-Type try to load it as a runtime assembly, which fails. Send every
+# reference directly to csc instead.
+$compilerOptions = foreach ($reference in $references) { '/reference:"' + $reference + '"' }
+Add-Type -Path @((Join-Path $PSScriptRoot 'Companion.cs'), (Join-Path $PSScriptRoot 'ScreenOcr.cs'), (Join-Path $PSScriptRoot 'SpeechDoctor.cs')) -CompilerOptions $compilerOptions
 if ($AudioSelfTest) {
     $report = [QuasnoozeSpeechDoctor]::AudioSelfTest()
     Write-Output $report
