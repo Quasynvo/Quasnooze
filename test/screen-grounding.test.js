@@ -632,6 +632,7 @@ test("native OCR fallback is local, bounded, revalidated and separate from the U
     "SendInput", "verification", "unverified",
   ]) assert.ok(ocr.includes(needle), `missing native OCR safeguard: ${needle}`);
   assert.doesNotMatch(ocr, /HttpClient|WebClient|base64|File\.WriteAllBytes|File\.Save/);
+  assert.ok(ocr.includes('new Regex("\\\\b(?:password'), "regex word boundaries must be escaped for C#");
   assert.ok(source.includes("WindowFromPoint(POINT point)") && source.includes("GetAncestor(IntPtr hwnd"));
   assert.ok(ocr.indexOf("matches.Count != 1") < ocr.indexOf("ClickOcrPixel(clickX, clickY"));
   assert.ok(source.includes('case "ocr_screen"'));

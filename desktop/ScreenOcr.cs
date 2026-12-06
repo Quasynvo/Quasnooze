@@ -22,7 +22,7 @@ using Windows.Storage.Streams;
 
 public static partial class QuasnoozeScreen {
     const int MaxOcrCandidates = 240, MaxOcrWords = 4000, MaxOcrDimension = 4096, MaxOcrPixels = 8000000;
-    static readonly Regex SensitiveOcrText = new Regex("\b(?:password|passcode|passphrase|secret|credit card|social security)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    static readonly Regex SensitiveOcrText = new Regex("\\b(?:password|passcode|passphrase|secret|credit card|social security)\\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     static readonly Regex MaskedOcrText = new Regex("^[\u2022\u25cf*\u00b7]+$");
 
     [StructLayout(LayoutKind.Sequential)] struct OcrMouseInput {
