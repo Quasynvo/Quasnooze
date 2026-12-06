@@ -950,10 +950,10 @@ cannot fall back to `read_file`. The honesty guard requires `click_on_screen`
 evidence for a click claim. `test/screen-grounding.test.js` exercises ranking,
 stale/window changes, own-window source exclusion, fresh approval under
 auto-approve, denial/timeout, exact-once use, unsupported/ambiguous failures,
-redaction, no-upload OCR and native-source bounds. Windows CI is configured to
-compile the C# host; native compilation, physical UIA/OCR/click and
-assistive-technology behavior remain unverified manual checks, not claims made
-by the Linux suite.
+redaction, no-upload OCR and native-source bounds. The Windows CI job compiles
+the C# host and passes its native self-tests on the hosted runner; physical
+UIA/OCR/click and assistive-technology behavior remain unverified manual checks,
+not claims made by the Linux suite or the headless Windows runner.
 
 ### Tool argument validation and repair
 

@@ -2,7 +2,7 @@
 
 Quasnooze's desktop mode is a **resident Windows host**, not a browser speech API wrapped around chat. A small always-on-top widget and notification-area icon stay available while Quasnooze runs. The command deck is its control surface; closing the browser does not stop the native host. Closing the widget hides it; **Quit Quasnooze** in the tray exits the assistant.
 
-**Validation boundary:** Node tests and browser checks have run on Linux. The native host targets C# 5/.NET Framework 4.8 and has a Windows PowerShell compilation/self-test job in CI, but native compilation, Windows execution, UI Automation/OCR grounding, physical click behavior, microphone recognition, audio-device switching, login startup and hotkey behavior have **not yet been verified in this environment or on real Windows hardware**. This is a reviewable preview, not a claim of production-ready Jarvis or control of every application.
+**Validation boundary:** Node tests and browser checks have run on Linux. The native host targets C# 5/.NET Framework 4.8 and has a Windows PowerShell compilation/self-test job in CI; that CI compilation and self-test pass on the hosted Windows runner. Real Windows execution, UI Automation/OCR grounding, physical click behavior, microphone recognition, audio-device switching, login startup and hotkey behavior have **not yet been verified in this environment or on real Windows hardware**. This is a reviewable preview, not a claim of production-ready Jarvis or control of every application.
 
 ![Quasnooze command deck, captured with a mocked API fixture; no active AI or microphone](images/command-deck.png)
 
