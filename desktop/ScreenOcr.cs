@@ -290,7 +290,7 @@ public static partial class QuasnoozeScreen {
     public static string OcrSelfTest() {
         if (SensitiveOcrText.IsMatch("Password") || !SensitiveOcrText.IsMatch("credit card") || !MaskedOcrText.IsMatch("••••"))
             throw new InvalidOperationException("OCR sensitive-text policy regression");
-        var rect = new Dictionary<string, object> { { "x", 10.0 }, { "y", 20.0 }, { "width", 30.0 }, { "height", 40.0 } };
+        var rect = new Dictionary<string, object> { { "rect", new Dictionary<string, object> { { "x", 10.0 }, { "y", 20.0 }, { "width", 30.0 }, { "height", 40.0 } } };
         if (!SameRect(rect, 10, 20, 30, 40) || SameRect(rect, 12, 20, 30, 40))
             throw new InvalidOperationException("OCR rectangle policy regression");
         return "Local OCR sensitive-text and rectangle policies passed. No capture, OCR engine, network or UI was opened.";
