@@ -288,7 +288,7 @@ public static partial class QuasnoozeScreen {
     }
 
     public static string OcrSelfTest() {
-        if (!SensitiveOcrText.IsMatch("Password") || !SensitiveOcrText.IsMatch("credit card") || !MaskedOcrText.IsMatch("••••"))
+        if (!SensitiveOcrText.IsMatch("Password") || !SensitiveOcrText.IsMatch("credit card") || !MaskedOcrText.IsMatch("\u2022\u2022\u2022\u2022"))
             throw new InvalidOperationException("OCR sensitive-text policy regression");
         var rect = new Dictionary<string, object> {
             { "rect", new Dictionary<string, object> {

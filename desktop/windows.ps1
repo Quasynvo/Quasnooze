@@ -73,7 +73,7 @@ $sources = @(
     (Join-Path $PSScriptRoot 'ScreenOcr.cs')
     (Join-Path $PSScriptRoot 'SpeechDoctor.cs')
 )
-$compilerArguments = @('/nologo', '/noconfig', '/nostdlib+', '/target:library', ('/out:"' + $assemblyPath + '"'))
+$compilerArguments = @('/nologo', '/codepage:65001', '/noconfig', '/nostdlib+', '/target:library', ('/out:"' + $assemblyPath + '"'))
 $compilerArguments += foreach ($reference in $references) { '/reference:"' + $reference + '"' }
 $compilerArguments += foreach ($source in $sources) { '"' + $source + '"' }
 $compilerOutput = @(& $compiler @compilerArguments)
