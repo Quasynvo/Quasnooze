@@ -66,8 +66,13 @@ $sources = @(
 $compilerArguments = @('/nologo', '/target:library', ('/out:"' + $assemblyPath + '"'))
 $compilerArguments += foreach ($reference in $references) { '/reference:"' + $reference + '"' }
 $compilerArguments += foreach ($source in $sources) { '"' + $source + '"' }
-& $compiler @compilerArguments
-if ($LASTEXITCODE -ne 0) { throw "The Windows companion did not compile (csc exit code $LASTEXITCODE)." }
+$compilerOutput = @(& $compiler @compilerArguments)
+$compilerExitCode = $LASTEXITCODE
+foreach ($line in $compilerOutput) { Write-Output $line }
+if ($compilerExitCode -ne 0) {
+    $detail = ($compilerOutput | ForEach-Object { [string]$_ }) -join [Environment]::NewLine
+    throw "The Windows companion did not compile (csc exit code $compilerExitCode).`n$detail"
+}
 Add-Type -Path $assemblyPath
 if ($AudioSelfTest) {
     $report = [QuasnoozeSpeechDoctor]::AudioSelfTest()
