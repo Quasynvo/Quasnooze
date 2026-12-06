@@ -212,7 +212,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $output | ForEach-Object { Write-Output $_ }
           if ($code -ne 0) {
-            $detail = ($output -join [Environment]::NewLine).Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+            $detail = ("desktop-doctor exited with code $code.`n" + ($output -join [Environment]::NewLine)).Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
             Write-Output "::error::$detail"
             exit $code
           }
@@ -225,7 +225,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $output | ForEach-Object { Write-Output $_ }
           if ($code -ne 0) {
-            $detail = ($output -join [Environment]::NewLine).Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+            $detail = ("desktop-doctor exited with code $code.`n" + ($output -join [Environment]::NewLine)).Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
             Write-Output "::error::$detail"
             exit $code
           }
