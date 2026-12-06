@@ -361,7 +361,7 @@ export function extract(buffer, name = "") {
         ...base,
         text: "",
         images: [],
-        note: truncated ? "PDF extraction was incomplete or exceeded safety limits." : "this PDF has no extractable text — it is probably a scan. Quasnooze does not do OCR; attach a screenshot instead and use a vision model.",
+        note: truncated ? "PDF extraction was incomplete or exceeded safety limits." : "this PDF has no extractable text — it is probably a scan. Quasnooze does not do document OCR; attach a screenshot instead and use a vision model, or use the Windows screen-grounding OCR fallback for visible screen text.",
       };
     }
     return { ...base, text, images: [], note: truncated || !pages ? "partial" : null, truncated: Boolean(truncated) };

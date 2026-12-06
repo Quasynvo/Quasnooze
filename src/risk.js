@@ -723,13 +723,22 @@ export function describeTier(result) {
 }
 
 /* ─────────────────────── tools that always need fresh consent ─────────────
- * Typed input can submit forms or trigger shortcuts in arbitrary applications.
- * No global auto-approve, demo mode, remembered grant or policy "allow" may
- * bypass this gate. The dry-run target is revalidated by the native host too.
+ * Typed input and screen clicks can submit forms or trigger actions in
+ * arbitrary applications. No global auto-approve, demo mode, remembered grant
+ * or policy "allow" may bypass this gate. The dry-run target is revalidated by
+ * the native host too, and a click is never replayed from an earlier approval.
  */
+export const FRESH_APPROVAL_TOOLS = Object.freeze(["type_text", "click_on_screen"]);
+
 export function classifyToolAction(name) {
-  if (name === "type_text") {
-    return { tier: ACT, why: "typed input can submit forms or trigger shortcuts and always needs fresh approval", freshApproval: true };
+  if (FRESH_APPROVAL_TOOLS.includes(name)) {
+    return {
+      tier: ACT,
+      why: name === "click_on_screen"
+        ? "a screen click can activate an irreversible application action and always needs fresh approval"
+        : "typed input can submit forms or trigger shortcuts and always needs fresh approval",
+      freshApproval: true,
+    };
   }
   return { tier: ACT, why: "this action follows the standard tool approval policy", freshApproval: false };
 }
