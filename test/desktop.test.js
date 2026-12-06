@@ -166,6 +166,8 @@ test("PowerShell compilation resolves installed assemblies and passes WinRT meta
   const script = readFileSync(new URL("../desktop/windows.ps1", import.meta.url), "utf8");
   assert.match(script, /\[System\.Speech\.Recognition\.SpeechRecognitionEngine\]\.Assembly\.Location/);
   assert.match(script, /\$compiler = Join-Path \$framework 'csc\.exe'/);
+  assert.match(script, /\[System\.Object\]\.Assembly\.Location/);
+  assert.match(script, /'\/noconfig', '\/nostdlib\+'/);
   assert.match(script, /&\s+\$compiler\s+@compilerArguments/);
   assert.match(script, /'\/reference:"'\s*\+\s*\$reference/);
   assert.doesNotMatch(script, /-ReferencedAssemblies\s+\$references/);

@@ -6,6 +6,7 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing, System.Speech, Syst
 # CodeDOM does not reliably resolve a bare System.Speech.dll from the GAC.
 # Resolve the actual installed framework assemblies instead of guessing paths.
 $references = @(
+    [System.Object].Assembly.Location
     [System.Uri].Assembly.Location
     [System.Linq.Enumerable].Assembly.Location
     [System.Drawing.Bitmap].Assembly.Location
@@ -63,7 +64,7 @@ $sources = @(
     (Join-Path $PSScriptRoot 'ScreenOcr.cs')
     (Join-Path $PSScriptRoot 'SpeechDoctor.cs')
 )
-$compilerArguments = @('/nologo', '/target:library', ('/out:"' + $assemblyPath + '"'))
+$compilerArguments = @('/nologo', '/noconfig', '/nostdlib+', '/target:library', ('/out:"' + $assemblyPath + '"'))
 $compilerArguments += foreach ($reference in $references) { '/reference:"' + $reference + '"' }
 $compilerArguments += foreach ($source in $sources) { '"' + $source + '"' }
 $compilerOutput = @(& $compiler @compilerArguments)
