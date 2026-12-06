@@ -554,7 +554,7 @@ public static partial class QuasnoozeScreen {
     }
     sealed class WindowScan {
         public Dictionary<string, object> Window;
-        public List<ScreenNode> Nodes = new List<ScreenNode>();
+        public readonly List<ScreenNode> Nodes = new List<ScreenNode>();
         public int Visited;
         public bool Truncated;
     }
