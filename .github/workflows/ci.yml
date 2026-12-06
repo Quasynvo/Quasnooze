@@ -206,22 +206,26 @@ jobs:
       - name: Speech prerequisite inventory (no microphone)
         shell: powershell
         run: |
-          $output = & node scripts/desktop-doctor.js 2>&1
+          $ErrorActionPreference = 'Continue'
+          $output = @(& node scripts/desktop-doctor.js 2>&1 | ForEach-Object { [string]$_ })
           $code = $LASTEXITCODE
+          $ErrorActionPreference = 'Stop'
           $output | ForEach-Object { Write-Output $_ }
           if ($code -ne 0) {
-            $detail = ($output | Out-String).Trim().Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+            $detail = ($output -join [Environment]::NewLine).Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
             Write-Output "::error::$detail"
             exit $code
           }
       - name: Synthetic speech probe (no microphone; reports unavailable prerequisites explicitly)
         shell: powershell
         run: |
-          $output = & node scripts/desktop-doctor.js --self-test 2>&1
+          $ErrorActionPreference = 'Continue'
+          $output = @(& node scripts/desktop-doctor.js --self-test 2>&1 | ForEach-Object { [string]$_ })
           $code = $LASTEXITCODE
+          $ErrorActionPreference = 'Stop'
           $output | ForEach-Object { Write-Output $_ }
           if ($code -ne 0) {
-            $detail = ($output | Out-String).Trim().Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+            $detail = ($output -join [Environment]::NewLine).Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
             Write-Output "::error::$detail"
             exit $code
           }
