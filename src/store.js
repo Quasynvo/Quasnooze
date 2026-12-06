@@ -164,11 +164,11 @@ export function remember(text, tag = "general", { scope = config.memoryScope, so
 }
 
 /** Replace one active fact, keeping its provenance and linking its history. */
-export function correctMemory(id, text, { scope = config.memoryScope, source } = {}) {
+export function correctMemory(id, text, { scope = config.memoryScope, source, tag } = {}) {
   const selected = memoryScope(scope), state = memoryState();
   const original = state.facts.find(f => validFact(f) && f.scope === selected && f.id === id && !f.supersededBy);
   if (!original) throw new Error('Active fact not found in this scope.');
-  const replacement = createFact(text, original.tag, selected, source);
+  const replacement = createFact(text, tag === undefined ? original.tag : tag, selected, source);
   original.supersededBy = replacement.id;
   state.facts.push(replacement);
   writeMemory(state);

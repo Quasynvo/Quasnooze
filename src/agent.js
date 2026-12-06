@@ -36,6 +36,7 @@ import { addressFor } from "./outbound.js";
 import { renderForPrompt } from "./attachments.js";
 import { normalizeStages, record } from "./telemetry.js";
 import { matchFastIntent, composeFastReply, FAST_TOOLS } from "./fast-path.js";
+import { prepareNumericTurn, recordNumericConfirmation } from "./numeric-confirmation.js";
 import { classifyMacroStep, expandMacroName, macroCalls, matchMacroPhrase } from "./macros.js";
 import { parseWorkflowCommand, createWorkflow, submitDesign, approveDesign, beginExecution, finishExecution,
   cancelWorkflow, activeWorkflowFor, loadWorkflow, renderPlan, WorkflowStoreError, LIMITS as WORKFLOW_LIMITS } from "./agent/workflow.js";
@@ -612,13 +613,24 @@ async function runAgentTurn({
       : `∿ Nothing was compiled: ${saved.reason}`);
   }
 
+  // Numeric read-backs are resolved before normal routing. "wrong" only opens
+  // a bounded edit prompt; the next reply becomes a forced update of the same
+  // reminder/task/fact through the ordinary tool pipeline, never a model guess.
+  const numericTurn = prepareNumericTurn({ sessionId, text, attachments, unattended, signal });
+  if (numericTurn.handled) {
+    appendMessage(sessionId, { role: "user", content: text });
+    appendMessage(sessionId, { role: "assistant", content: numericTurn.reply, trace: [], guard: [] });
+    return simpleTurn(numericTurn.reply);
+  }
+  const correctionFast = numericTurn.correction || null;
+
   // Exact owner-written macro phrases are decided before the model. A miss is
   // an ordinary conversation turn; a hit expands into the same per-tool loop as
   // a model call, so approval, policy, verification and receipts are unchanged.
   const macroFast = !unattended && !attachments.length && !workflowRun && !signal?.aborted
     ? matchMacroPhrase(text)
     : null;
-  const talk = macroFast ? { kind: "act", reason: "macro" } : workflowRun ? { kind: "act", reason: "workflow" } : classifyTalk(text, attachments);
+  const talk = correctionFast ? { kind: "act", reason: "numeric-correction" } : macroFast ? { kind: "act", reason: "macro" } : workflowRun ? { kind: "act", reason: "workflow" } : classifyTalk(text, attachments);
   const social = talk.kind === "social";
   const talkOnly = talk.kind === "social" || talk.kind === "talk";
 
@@ -706,8 +718,10 @@ async function runAgentTurn({
   // while a false match is an action nobody asked for — so ambiguity falls
   // through unchanged, and a tool that fails falls through too, because the
   // model can ask a better question than an error string.
-  if (config.fastPath && !macroFast && !unattended && !social && !attachments.length && !workflowRun && !signal?.aborted) {
-    const fast = matchFastIntent(text);
+  const fast = correctionFast || (config.fastPath && !macroFast && !unattended && !social && !attachments.length && !workflowRun && !signal?.aborted
+    ? matchFastIntent(text)
+    : null);
+  if (fast) {
     const tool = fast ? TOOL_MAP.get(fast.name) : null;
     if (tool && FAST_TOOLS.has(fast.name) && !DANGEROUS.has(fast.name) && !validateArgs(tool, fast.args)) {
       if (isArmed()) {
@@ -792,6 +806,7 @@ async function runAgentTurn({
             userText: text,
             clipboardTouched: false,
             clipboardReads: [],
+            ...(correctionFast?.numericCorrection ? { numericCorrection: correctionFast.numericCorrection } : {}),
           });
         } catch (err) {
           fastResult = { ok: false, output: err instanceof SafePathError ? err.message : `Tool ${fast.name} threw: ${err.message}` };
@@ -817,6 +832,23 @@ async function runAgentTurn({
             { secrets: turnSecrets() },
           );
         }
+        // A correction is a forced update, not a new request. If it fails,
+        // return the tool's reason directly; falling through to the model could
+        // create a duplicate reminder/task/fact instead of fixing the original.
+        if (correctionFast && (!fastResult?.ok || fastVerification?.status === VERIFY_CONTRADICTED)) {
+          const reply = `Could not apply the correction: ${String(fastResult?.output || "the update was not confirmed").slice(0, 600)}`;
+          const failedTrace = [{
+            tool: fast.name,
+            args: fast.args,
+            ok: false,
+            output: String(fastResult?.output || "").slice(0, 400),
+            ...(fastVerification ? { verification: fastVerification } : {}),
+          }];
+          appendMessage(sessionId, { role: "assistant", content: reply, trace: failedTrace, guard: [] });
+          onEvent({ type: "tool_done", name: fast.name, ok: false, preview: reply.slice(0, 200) });
+          const fastMs = Date.now() - startedAt;
+          return { text: reply, firstTextMs: fastMs, error: null, trace: failedTrace, sessionId, guard: [], sources: [], ms: fastMs };
+        }
         // A deterministic answer that cannot be confirmed is not an answer: hand
         // the turn to the model rather than return a claim nobody checked.
         if (fastResult?.ok && fastVerification?.status !== VERIFY_CONTRADICTED) {
@@ -825,6 +857,8 @@ async function runAgentTurn({
           // receipt. It runs before the ledger exists precisely so an everyday
           // turn costs nothing extra (issue #136).
           let reply = composeFastReply(fast, fastResult.output);
+          const numericReadback = recordNumericConfirmation({ sessionId, tool: fast.name, args: fast.args, result: fastResult });
+          if (numericReadback) reply += `\n${numericReadback}`;
           const fastTrace = [{
             tool: fast.name,
             args: fast.args,
@@ -908,6 +942,7 @@ async function runAgentTurn({
   ];
 
   const trace = [];
+  const numericReadbacks = [];
   const executedForReferents = [];
   const toolOutputs = [];
   /** Shown once per turn, before the first tool call it describes. */
@@ -1565,6 +1600,10 @@ async function runAgentTurn({
         : kept;
 
       const effectiveOk = Boolean(result.ok) && verification?.status !== VERIFY_CONTRADICTED;
+      if (effectiveOk) {
+        const numericReadback = recordNumericConfirmation({ sessionId, tool: tool.name, args: call.arguments, result });
+        if (numericReadback) numericReadbacks.push(numericReadback);
+      }
       executedForReferents.push({
         name: tool.name,
         args: call.arguments || {},
@@ -1792,6 +1831,10 @@ async function runAgentTurn({
       onEvent({ type: "guard", flags: guard.flags });
     }
   }
+
+  // Read-backs are composed from the exact tool arguments, not model prose, so
+  // they are appended after the honesty audit and before the receipt footer.
+  if (numericReadbacks.length) finalText += `\n${numericReadbacks.join("\n")}`;
 
   // If an action was contradicted, the user is told by the transcript itself.
   // The model was already handed the contradiction; this is the half that does

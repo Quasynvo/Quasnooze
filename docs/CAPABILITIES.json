@@ -184,6 +184,8 @@
         "desktop/Companion.cs: System.Speech SpeechSynthesizer reads results back, with local wake/dictation recognition on Windows",
         "src/voice.js: optional OpenAI-compatible Whisper adapter for recorded audio",
         "src/server.js: /api/transcribe keeps audio uploads behind the existing host, origin, key and MIME guards",
+        "src/numeric-confirmation.js: numeric reminder/task/memory arguments get an exact read-back and a bounded session-scoped wrong correction path",
+        "test/numeric-confirmation.test.js: corrections update the original record without duplicates; model-selected calls and failed corrections are covered",
         "test/voice-reply.test.js: the whole panel module boots with a fake DOM and speech synthesis; replies are spoken, remote voices are refused, long replies are chunked and off cancels",
         "docs/VOICE.md: reproduction commands, the offline boundary and what is not claimed",
         "public/visualizer.js: five-state Canvas 2D engine with signal provenance, bounded motion and reduced-motion support",

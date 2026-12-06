@@ -32,6 +32,7 @@
  */
 import { readFile } from "node:fs/promises";
 import { matchFastIntent } from "../src/fast-path.js";
+import { formatNumericReadback, numericArguments } from "../src/numeric-confirmation.js";
 
 const FIXTURE = new URL("../test-fixtures/speech/v1/corpus.json", import.meta.url);
 
@@ -103,6 +104,17 @@ const singular = (word) => (word.length > 3 && word.endsWith("s") && !word.endsW
 const normalizeArg = (value) =>
   normalizeWords(value).map((word) => (NUMBER_WORDS[word] ?? word)).map(singular).join(" ");
 
+/** A read-back can expose a wrong digit, not a wrong word around the same digit. */
+const numericTokens = (value) => normalizeWords(value)
+  .map((word) => NUMBER_WORDS[word] ?? word)
+  .filter((word) => /\d/.test(word));
+const numericArgumentMismatch = (got, expectedArgs = {}) =>
+  Object.entries(expectedArgs).some(([key, value]) => {
+    const expected = numericTokens(value);
+    const actual = numericTokens(got?.[key]);
+    return expected.length > 0 && actual.length > 0 && JSON.stringify(actual) !== JSON.stringify(expected);
+  });
+
 /**
  * Did this transcript select the intended tool with the intended arguments?
  *
@@ -120,7 +132,14 @@ export function scoreCommand(transcript, expect) {
   for (const [key, value] of Object.entries(expect?.args ?? {})) {
     if (normalizeArg(args[key]) !== normalizeArg(value)) argsMatch = false;
   }
-  return { ok: intentMatch && argsMatch, intent, expected: expect?.intent ?? null, argsMatch, got: args };
+  return {
+    ok: intentMatch && argsMatch,
+    intent,
+    expected: expect?.intent ?? null,
+    argsMatch,
+    got: args,
+    numericFields: numericArguments(intent, args),
+  };
 }
 
 function validateCorpus(corpus) {
@@ -159,6 +178,10 @@ export async function evaluateSpeech({ corpus: injected = null, now = Date.now()
   const conditions = {};
   const misses = [];
   const corpusErrors = [];
+  let numericEligible = 0;
+  let numericReadbacks = 0;
+  let numericArgumentMisses = 0;
+  let numericArgumentMissesWithReadback = 0;
 
   for (const condition of CONDITIONS) {
     const rows = corpus.utterances.filter((u) => u.condition === condition);
@@ -174,6 +197,15 @@ export async function evaluateSpeech({ corpus: injected = null, now = Date.now()
       insertions += distance.insertions;
 
       const heard = scoreCommand(row.hypothesis, row.expect);
+      const wouldReadBack = Boolean(formatNumericReadback(heard.intent, heard.got));
+      if (heard.numericFields.length) {
+        numericEligible += 1;
+        if (wouldReadBack) numericReadbacks += 1;
+        if (!heard.ok && numericArgumentMismatch(heard.got, row.expect.args)) {
+          numericArgumentMisses += 1;
+          if (wouldReadBack) numericArgumentMissesWithReadback += 1;
+        }
+      }
       if (heard.ok) commandHits++;
       else {
         misses.push({
@@ -248,10 +280,21 @@ export async function evaluateSpeech({ corpus: injected = null, now = Date.now()
       wer: "Word error rate = (substitutions + deletions + insertions) / reference words, corpus-level per condition after lowercasing and stripping punctuation.",
       commandAccuracy: "Command accuracy = the heard transcript routes to the expected tool with the expected arguments, compared after normalising number words and plurals, so a cosmetic word error is not scored as a broken command. `intent: null` means no tool was correct. Measured on the hypotheses.",
       referenceAccuracy: "The same measure on the reference transcripts. It should be 1.0; anything less is a corpus expectation that the router cannot satisfy, and is listed under corpusErrors.",
+      numericReadback: "Among heard transcripts routed to remind, add_task or remember with digit arguments, the share for which the runtime composes a confirmation read-back after success. This is visibility coverage, not command accuracy or simulated correction.",
       samples: "Every value carries its sample count. A condition under the minimum reports withheld rather than a percentage.",
     },
     conditions,
     headline,
+    numericReadback: {
+      eligibleUtterances: numericEligible,
+      readbackUtterances: numericReadbacks,
+      coverage: numericEligible ? ratio(numericReadbacks / numericEligible) : null,
+      numericArgumentMisses,
+      numericArgumentMissesWithReadback: numericArgumentMissesWithReadback,
+      reported: numericEligible > 0,
+      reason: numericEligible > 0 ? null : "no heard transcript routed to a numeric reminder, task or memory call",
+      note: "Coverage means the shipped runtime would append a read-back after a successful call. It does not recover digits, change command accuracy, or simulate a user correction.",
+    },
     misses,
     corpusErrors,
     totals: { samples: totals.samples, referenceWords: totals.words, errors: totals.errors },
@@ -289,6 +332,12 @@ export function renderSpeechEvaluation(report) {
     "|---|---:|---:|---:|---:|",
     ...Object.entries(report.conditions).map(([name, row]) =>
       `| ${name} | ${row.samples} | ${pct(row.wer.value)} | ${pct(row.commandAccuracy.value)} | ${pct(row.referenceAccuracy.value)} |`),
+    "",
+    "## Numeric interpretation read-back",
+    "",
+    report.numericReadback.reported
+      ? `${report.numericReadback.readbackUtterances} of ${report.numericReadback.eligibleUtterances} heard transcripts routed to a numeric reminder, task or memory call would receive a read-back after successful execution (${pct(report.numericReadback.coverage)} coverage). ${report.numericReadback.numericArgumentMissesWithReadback} of ${report.numericReadback.numericArgumentMisses} wrong-digit command misses are therefore visible to the correction path. This does not recover digits, change command accuracy, or simulate a user correction.`
+      : report.numericReadback.reason,
     "",
     "## What was measured, and what was not",
     "",
@@ -338,6 +387,7 @@ export async function speechBaseline() {
       ? { reported: true, wer: report.headline.wer, commandAccuracy: report.headline.commandAccuracy, samples: report.headline.samples }
       : { reported: false, reason: report.headline.reason },
     misses: report.misses.length,
+    numericReadback: report.numericReadback,
     corpusErrors: report.corpusErrors.length,
     baseline: committed === null ? "missing" : committed.trimEnd() === rendered.trimEnd() ? "current" : "stale",
     provenance: report.provenance,

@@ -117,6 +117,26 @@ reminder arrives on Telegram, at 3am, when the panel is closed.
   silently disappears.
 - Survives restarts: the queue is a JSON file you can read.
 
+### When a number may have been misheard
+
+A successful `remind`, `add_task` or `remember` call whose arguments contain digits
+adds a deterministic **Read-back** line naming the exact values it stored. For
+example, a reminder heard as “in 50 minutes” says so and adds **“say wrong to
+fix”**. Non-numeric calls are unchanged.
+
+Reply **`wrong`** to open a ten-minute, session-scoped edit prompt. With one
+numeric field, reply with the corrected value (`15` changes “in 50 minutes” to
+“in 15 minutes”; `4417` changes “call 4471” to “call 4417”). With multiple numeric
+fields, name one (`when: 15` or `text: call 4417`). Reply `cancel` to leave the
+original as it is.
+
+A correction updates the original reminder, task or memory fact through the same
+tool pipeline; it does not create a duplicate. If the original is gone or the new
+value is invalid, the tool says so and no model fallback guesses a replacement.
+The read-back makes a wrong numeric interpretation visible and editable — it does
+not improve the offline command-accuracy score, which still counts the original
+wrong-digit transcript as a miss.
+
 ---
 
 ## Tasks that run without you
