@@ -54,6 +54,10 @@ const TELEMETRY_ALLOWED_KEYS = new Set([
   // file to look at, and an id is not secrets.
   "skills",
   "skillTask",
+  // Macro id and whether exact-phrase routing avoided inference. Never the
+  // phrase, step arguments or tool output.
+  "macro",
+  "inferenceSkipped",
 ]);
 
 /**

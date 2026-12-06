@@ -377,6 +377,26 @@
       "note": "stdio transport only, and every tool from an untrusted server goes through the approval gate. No HTTP/SSE transport, no server-side resources or prompts, no OAuth."
     },
     {
+      "id": "voice-macros",
+      "name": "Owner-written voice shortcuts that run an approved tool chain",
+      "keywords": [
+        "voice macro",
+        "voice shortcut",
+        "run_macro",
+        "exact phrase",
+        "preapproved chain"
+      ],
+      "status": "have",
+      "policy": "in-scope",
+      "evidence": [
+        "src/macros.js: bounded JSON macro loading, exact-phrase matching and conservative reversible-step classification",
+        "src/agent.js: exact phrases skip inference; model-selected run_macro expands into the ordinary approval/execution/verification loop",
+        "test/macros.test.js: inference skipping, literal arguments, per-call destructive approval, stop-on-denial and unknown-phrase fall-through",
+        "docs/GUIDE.md: Voice macros — shortcuts you write once"
+      ],
+      "note": "Data-only QUASNOOZE_MACROS chains with literal arguments. preapproved:true never waives destructive, fresh-consent or third-party steps; unattended turns cannot run macros. Exact matches avoid model inference and are recorded in transcript and telemetry without exposing phrases or arguments."
+    },
+    {
       "id": "plugin-api",
       "name": "A documented way to add tools without editing core files",
       "keywords": [
@@ -399,9 +419,12 @@
         "src/custom-tools.js: startCustomTools() resolves the executable, refuses anything inside the workspace, registers via registerTool() with dangerous:true",
         "src/index.js: loaded before listen(), so the tool list is final before anything can ask for it",
         "test/custom-tools.test.js: 'a model-supplied argument is data, never a shell' — the semicolon test",
-        "docs/GUIDE.md: 'Your own tools (no code required)' — the five guards and what is not supported"
+        "src/macros.js: startMacros() loads data-only chains from an explicit file outside the workspace",
+        "src/agent.js: expanded steps retain normal approval, policy, verification and receipts",
+        "test/macros.test.js: exact-phrase routing, literal arguments and per-call destructive approval",
+        "docs/GUIDE.md: 'Your own tools (no code required)' and 'Voice macros — shortcuts you write once' — guards and approval scope"
       ],
-      "note": "Four extension paths: owner-reviewed local JavaScript modules (QUASNOOZE_TOOLS_DIR; not sandboxed), a JSON manifest for a command you already run (src/custom-tools.js), an MCP server for someone else's tools (src/mcp.js), and a built-in for contributors. Manifest tools are always behind the approval gate — there is no trusted-server opt-out, because the arguments come from the model rather than from code you can read first."
+      "note": "Five extension paths: owner-reviewed local JavaScript modules (QUASNOOZE_TOOLS_DIR; not sandboxed), a JSON manifest for a command you already run (src/custom-tools.js), an MCP server for someone else's tools (src/mcp.js), literal voice/tool chains (src/macros.js), and a built-in for contributors. Manifest and third-party tools are always behind the approval gate — there is no trusted-server opt-out, because the arguments come from the model rather than from code you can read first."
     },
     {
       "id": "scheduled-agents",

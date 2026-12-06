@@ -1,0 +1,22 @@
+{
+  "$comment": "Copy outside QUASNOOZE_WORKSPACE and point QUASNOOZE_MACROS at it. Arguments are literal; {{parameters}} are not supported. See docs/GUIDE.md.",
+  "macros": [
+    {
+      "name": "focus_work",
+      "phrases": ["focus work", "start focus mode"],
+      "preapproved": true,
+      "calls": [
+        { "tool": "focus_window", "args": { "name": "Work" } },
+        { "tool": "time_now", "args": {} }
+      ]
+    },
+    {
+      "name": "open_standup_notes",
+      "phrases": ["open standup notes"],
+      "preapproved": true,
+      "calls": [
+        { "tool": "open_url", "args": { "url": "https://example.com/standup" } }
+      ]
+    }
+  ]
+}

@@ -8,7 +8,8 @@
  *   1. Shipped built-in tools (`src/tools.js` `TOOLS`)
  *   2. Declarative JSON command manifests (`QUASNOOZE_TOOLS`, `src/custom-tools.js`)
  *   3. Opt-in local JavaScript plugin directory (`QUASNOOZE_TOOLS_DIR`, `src/tools.js`)
- *   4. Stdio MCP server configuration (`QUASNOOZE_MCP` / `QUASNOOZE_MCP_TRUSTED`, `src/mcp.js`)
+ *   4. Data-only voice macro files (`QUASNOOZE_MACROS`, `src/macros.js`)
+ *   5. Stdio MCP server configuration (`QUASNOOZE_MCP` / `QUASNOOZE_MCP_TRUSTED`, `src/mcp.js`)
  *
  * Security invariants:
  *   - Configured, installed, or listed entries are NEVER marked verified safe,
@@ -28,6 +29,7 @@ import { config } from "./config.js";
 import { normalizeBrandEnv } from "./brand-config.js";
 import { describeBuiltinTools, isProtected } from "./tools.js";
 import { MANIFEST_LIMITS, inspectManifestData } from "./custom-tools.js";
+import { inspectMacroData } from "./macros.js";
 import { MCP_INVENTORY_LIMITS, inspectMcpConfig } from "./mcp.js";
 
 export const INVENTORY_LIMITS = Object.freeze({
@@ -103,6 +105,7 @@ function collectSensitivePaths({
   workspaceRoots = [],
   dataDir = "",
   customToolsPath = "",
+  macrosPath = "",
   toolsDir = "",
   extraPaths = [],
 } = {}) {
@@ -125,6 +128,7 @@ function collectSensitivePaths({
   add(home);
   add(dataDir);
   add(customToolsPath);
+  add(macrosPath);
   add(toolsDir);
   for (const root of workspaceRoots) {
     add(root);
@@ -570,6 +574,99 @@ function inspectCustomManifestSource({
   };
 }
 
+function inspectMacroSource({
+  rawPath,
+  reservedNames,
+  workspaceRoots,
+  home,
+  io,
+  platform,
+  maxBytes,
+  sanitizeText,
+}) {
+  const base = {
+    configured: Boolean(rawPath && String(rawPath).trim()),
+    state: "disabled",
+    reason: null,
+    pathRedacted: Boolean(rawPath && String(rawPath).trim()),
+    trustModel: "owner-authored-literal-tool-chain",
+    preapprovalScope: "exact-reversible-calls-only",
+    inspected: false,
+    executed: false,
+    sandboxed: false,
+    bytesRead: 0,
+    declaredMacros: 0,
+    validMacros: 0,
+    skippedMacros: 0,
+    redactions: rawPath && String(rawPath).trim() ? ["personal-or-filesystem-path", "arguments-withheld"] : [],
+    warnings: [],
+    macros: [],
+    skipped: [],
+  };
+  if (!base.configured) return base;
+
+  const prepared = prepareSafeTargetPath(rawPath, { home });
+  if (!prepared.ok) return { ...base, state: "rejected", reason: prepared.reason };
+  if (isInsideAnyWorkspace(prepared.abs, workspaceRoots, { io, home })) {
+    return { ...base, state: "rejected", reason: "inside-workspace-rejected" };
+  }
+
+  const readRes = readBoundedManifestFile(rawPath, { io, home, platform, maxBytes });
+  if (readRes.status !== "ok") {
+    return { ...base, state: readRes.status, reason: readRes.reason };
+  }
+
+  let parsed;
+  try {
+    parsed = JSON.parse(readRes.data.toString("utf8"));
+  } catch {
+    return { ...base, state: "rejected", reason: "invalid-json", bytesRead: readRes.bytesRead };
+  }
+  const inspected = inspectMacroData(parsed, { reservedNames });
+  const cleanSkipped = inspected.skipped.map((skip) => ({
+    name: sanitizeText(skip.name, { maxLength: 80 }).text,
+    reason: sanitizeText(skip.reason, { maxLength: 200 }).text,
+  }));
+  if (!inspected.ok) {
+    return {
+      ...base,
+      state: "rejected",
+      reason: inspected.reason,
+      inspected: true,
+      bytesRead: readRes.bytesRead,
+      declaredMacros: inspected.declaredMacros,
+      skippedMacros: cleanSkipped.length,
+      skipped: cleanSkipped,
+    };
+  }
+
+  const state = inspected.macros.length === 0 && inspected.skipped.length > 0
+    ? "rejected"
+    : inspected.skipped.length > 0
+      ? "partial"
+      : "inspected";
+  const macros = inspected.macros.map((macro) => Object.freeze({
+    name: macro.name,
+    preapproved: macro.preapproved,
+    callCount: macro.callCount,
+    tools: macro.tools,
+    digest: macro.digest,
+  }));
+  return {
+    ...base,
+    state,
+    reason: state === "rejected" ? "all-entries-rejected" : null,
+    inspected: true,
+    bytesRead: readRes.bytesRead,
+    declaredMacros: inspected.declaredMacros,
+    validMacros: macros.length,
+    skippedMacros: cleanSkipped.length,
+    macros,
+    skipped: cleanSkipped,
+    warnings: macros.some((macro) => macro.preapproved) ? ["preapproval-never-waives-destructive-steps"] : [],
+  };
+}
+
 function inspectLocalPluginsSource({
   rawDir,
   workspaceRoots,
@@ -823,6 +920,7 @@ function resolveEffectiveSettings(options) {
       workspaceRoots: options.workspaceRoots ?? config.workspaceRoots,
       dataDir: options.dataDir ?? config.dataDir,
       customToolsPath: options.customToolsPath ?? config.customToolsPath,
+      macrosPath: options.macrosPath ?? config.macrosPath,
       toolsDir: options.toolsDir ?? config.toolsDir,
       mcpSpec: options.mcpSpec ?? config.mcpSpec,
       mcpTrusted: options.mcpTrusted ?? config.mcpTrusted,
@@ -858,6 +956,7 @@ function resolveEffectiveSettings(options) {
     workspaceRoots,
     dataDir: options.dataDir ?? (get("PINCH_DATA") || config.dataDir),
     customToolsPath: options.customToolsPath ?? get("PINCH_TOOLS"),
+    macrosPath: options.macrosPath ?? get("PINCH_MACROS"),
     toolsDir: options.toolsDir ?? get("PINCH_TOOLS_DIR"),
     mcpSpec: options.mcpSpec ?? get("PINCH_MCP"),
     mcpTrusted: options.mcpTrusted ?? get("PINCH_MCP_TRUSTED"),
@@ -893,12 +992,14 @@ export function buildToolInventory(options = {}) {
   });
 
   const settings = resolveEffectiveSettings(options);
+  const desktopMode = settings.desktopMode;
   const secrets = collectInventorySecrets({ env: settings.envForSecrets, extraSecrets });
   const sensitivePaths = collectSensitivePaths({
     home,
     workspaceRoots: settings.workspaceRoots,
     dataDir: settings.dataDir,
     customToolsPath: settings.customToolsPath,
+    macrosPath: settings.macrosPath,
     toolsDir: settings.toolsDir,
     extraPaths,
   });
@@ -929,6 +1030,17 @@ export function buildToolInventory(options = {}) {
     sanitizeText,
   });
 
+  const macros = inspectMacroSource({
+    rawPath: settings.macrosPath,
+    reservedNames,
+    workspaceRoots: settings.workspaceRoots,
+    home,
+    io,
+    platform,
+    maxBytes: effectiveLimits.manifestBytes,
+    sanitizeText,
+  });
+
   const localPlugins = inspectLocalPluginsSource({
     rawDir: settings.toolsDir,
     workspaceRoots: settings.workspaceRoots,
@@ -949,7 +1061,7 @@ export function buildToolInventory(options = {}) {
     isCredentialKey,
   });
 
-  const hasDegradedSource = [customManifest.state, localPlugins.state, mcp.state].some((s) =>
+  const hasDegradedSource = [customManifest.state, macros.state, localPlugins.state, mcp.state].some((s) =>
     ["rejected", "unavailable", "partial"].includes(s),
   );
 
@@ -958,6 +1070,7 @@ export function buildToolInventory(options = {}) {
     "Built-in workspace path checks guard file tools only; shell, local plugins, custom manifests and MCP servers run with your OS user permissions once invoked.",
     "Local JS plugins (QUASNOOZE_TOOLS_DIR) are NOT imported by this inventory; on normal startup, module top-level code runs in-process before any tool approval prompt.",
     "Custom manifest tools (QUASNOOZE_TOOLS) are NOT executed and PATH binaries are not probed here; manifest tools always require approval and cannot declare trusted:true.",
+    "Voice macros (QUASNOOZE_MACROS) are inspected as data only; exact phrases never run here. preapproved:true never waives destructive, fresh-consent, shell, clipboard or third-party steps.",
     "MCP servers (QUASNOOZE_MCP) are NOT spawned or queried here; remote tool lists and schemas remain unknown until enabled through normal startup.",
   ];
   if (settings.autoApprove) {
@@ -993,6 +1106,16 @@ export function buildToolInventory(options = {}) {
       unattendedGate:
         "Unattended scheduled runs refuse all dangerous tools (and cannot create schedules), even if QUASNOOZE_AUTO_APPROVE=true.",
     },
+    settings: {
+      riskTiers: Boolean(settings.riskTiers),
+      autoApprove: settings.autoApprove,
+      desktopMode,
+      scheduledRuns: settings.scheduledRuns,
+      customToolsConfigured: Boolean(settings.customToolsPath),
+      macrosConfigured: Boolean(settings.macrosPath),
+      localPluginsConfigured: Boolean(settings.toolsDir),
+      mcpConfigured: Boolean(settings.mcpSpec),
+    },
     sources: {
       builtin: {
         configured: true,
@@ -1007,6 +1130,7 @@ export function buildToolInventory(options = {}) {
         tools: builtinTools,
       },
       customManifest,
+      macros,
       localPlugins,
       mcp,
     },
@@ -1071,10 +1195,37 @@ export function renderToolInventory(report) {
   }
   lines.push("");
 
-  // 3. Local JS plugins
+  // 3. Voice macros
+  const macros = sources.macros;
+  lines.push(
+    `3. Voice macros [QUASNOOZE_MACROS] (${macros.state}${macros.reason ? `: ${macros.reason}` : ""} · ${macros.trustModel})`,
+  );
+  if (!macros.configured) {
+    lines.push(
+      "   - Not configured. Exact phrases are data-only; preapproval never waives destructive or fresh-consent steps.",
+    );
+  } else {
+    lines.push(
+      `   - Path: [REDACTED_PATH] · valid=${macros.validMacros} · skipped=${macros.skippedMacros} · executed=false · not sandboxed`,
+    );
+    for (const macro of macros.macros) {
+      lines.push(
+        `   - ${macro.name}: ${macro.callCount} literal call(s), preapproved=${macro.preapproved}, tools=${macro.tools.join(", ")}; phrases withheld`,
+      );
+    }
+    for (const skip of macros.skipped) {
+      lines.push(`   - skipped ${skip.name}: ${skip.reason}`);
+    }
+    for (const warning of macros.warnings) {
+      lines.push(`   - warning: ${warning}`);
+    }
+  }
+  lines.push("");
+
+  // 4. Local JS plugins
   const plugins = sources.localPlugins;
   lines.push(
-    `3. Local JS plugins [QUASNOOZE_TOOLS_DIR] (${plugins.state}${plugins.reason ? `: ${plugins.reason}` : ""} · ${plugins.trustModel})`,
+    `4. Local JS plugins [QUASNOOZE_TOOLS_DIR] (${plugins.state}${plugins.reason ? `: ${plugins.reason}` : ""} · ${plugins.trustModel})`,
   );
   if (!plugins.configured) {
     lines.push(
@@ -1099,10 +1250,10 @@ export function renderToolInventory(report) {
   }
   lines.push("");
 
-  // 4. MCP stdio servers
+  // 5. MCP stdio servers
   const mcp = sources.mcp;
   lines.push(
-    `4. MCP stdio servers [QUASNOOZE_MCP] (${mcp.state}${mcp.reason ? `: ${mcp.reason}` : ""} · ${mcp.trustModel})`,
+    `5. MCP stdio servers [QUASNOOZE_MCP] (${mcp.state}${mcp.reason ? `: ${mcp.reason}` : ""} · ${mcp.trustModel})`,
   );
   if (!mcp.configured) {
     lines.push(

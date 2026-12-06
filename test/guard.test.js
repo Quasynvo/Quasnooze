@@ -141,11 +141,14 @@ test("clipboard guard helpers block unrequested memory, scrub telemetry/traces, 
   const scrubbed = sanitizeTelemetryEvent({
     kind: "turn",
     ms: 12,
+    macro: "morning",
+    inferenceSkipped: true,
+    phrase: "private trigger",
     clipboard: "secret-clip",
     output: "secret-out",
     prompt: "secret-prompt",
   });
-  assert.deepEqual(scrubbed, { kind: "turn", ms: 12 });
+  assert.deepEqual(scrubbed, { kind: "turn", ms: 12, macro: "morning", inferenceSkipped: true });
 
   const writeTrace = sanitizeTraceEntry({
     tool: "write_clipboard",

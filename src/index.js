@@ -9,6 +9,7 @@
  */
 import { config } from "./config.js";
 import { startCustomTools } from "./custom-tools.js";
+import { startMacros } from "./macros.js";
 import { createQuasnoozeServer, lanAddresses, status } from "./server.js";
 import { startChannels } from "./channels/index.js";
 import { brain } from "./brain.js";
@@ -19,7 +20,7 @@ import { startScheduler } from "./scheduler.js";
 import { nodeSupport } from "./runtime.js";
 import { startMcpTools } from "./mcp.js";
 import { startWindowsCompanion } from "./windows-companion.js";
-import { registerTool, loadLocalTools } from "./tools.js";
+import { registerTool, loadLocalTools, macroTool, TOOL_MAP } from "./tools.js";
 
 const c = {
   coral: (s) => `\x1b[38;5;87m${s}\x1b[0m`,
@@ -108,6 +109,22 @@ async function main() {
   if (config.mcpSpec) {
     mcp = await startMcpTools({ registerTool, log });
     if (mcp.registered.length) log.info(`mcp: ${mcp.registered.length} tool(s) from ${mcp.servers.length} server(s)`);
+  }
+
+  // Voice macros are data, but preapproved:true is authority-bearing, so load
+  // them only after every tool they can name is registered and only from an
+  // owner-selected file outside the workspace. No directory is scanned.
+  if (config.macrosPath) {
+    const macros = await startMacros({
+      registerTool,
+      tool: macroTool,
+      path: config.macrosPath,
+      workspaceRoots: config.workspaceRoots,
+      tools: TOOL_MAP,
+      log,
+    });
+    if (macros.registered.length) log.info(`macros: ${macros.registered.join(", ")} from ${config.macrosPath}`);
+    if (macros.skipped.length) log.warn(`macros: ${macros.skipped.length} entr${macros.skipped.length === 1 ? "y" : "ies"} skipped`);
   }
 
   // ── http ───────────────────────────────────────────────────────────────

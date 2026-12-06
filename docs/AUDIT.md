@@ -74,6 +74,25 @@ Residual risk: the ledger is a record, not a lock — a local process can edit
 that the world agrees (that is the read-back's job, in `src/verify.js`).
 Retention is age-based on `updatedAt`, not a legal hold.
 
+## Follow-up: voice macro pre-approval (issue #140)
+
+`src/macros.js` and the agent tool loop add owner-written `run_macro` chains and
+exact-phrase routing. This **touches the approval gate**: `preapproved:true`
+waives the outer prompt only for non-dangerous calls and enumerated reversible
+window, URL, reminder and volume/media actions. Destructive calls remain
+approval-required on every step, fresh-consent tools retain their per-call gate,
+third-party tools never inherit macro approval, and unattended runs cannot
+invoke macros. Workspace sandbox enforcement, `screenCommand()`, host/origin
+validation and the honesty guard are unchanged; macro execution reuses those
+existing checks. The macro file itself must be outside the workspace, and
+macro trace entries, receipts and a model-free transcript reply make each
+expanded step and any stop condition visible. Guarded by
+`test/macros.test.js` and read-only macro coverage in `test/tool-inventory.test.js`.
+
+Residual risk: a macro file is owner authority, not a sandbox; shell or other
+tools can still affect the machine after their normal approval, and replacing
+the file requires a restart to take effect.
+
 ## Why this document exists
 
 The repository shipped with 35 passing tests and a green CI run. Then I stopped trusting

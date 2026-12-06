@@ -24,8 +24,9 @@ const C = {
 
 const TOOLS_USAGE =
   "quasnooze tools [--json] [--strict]\n" +
-  "Read-only capability and trust inventory across built-in tools, QUASNOOZE_TOOLS,\n" +
-  "QUASNOOZE_TOOLS_DIR and QUASNOOZE_MCP. Never imports plugins, runs commands or spawns MCP servers.\n" +
+  "Read-only capability and trust inventory across built-in tools,\n" +
+  "QUASNOOZE_TOOLS, QUASNOOZE_MACROS, QUASNOOZE_TOOLS_DIR and QUASNOOZE_MCP. Never imports plugins,\n" +
+  "runs commands, executes macro phrases or spawns MCP servers.\n" +
   "See docs/TOOL-INVENTORY.md.";
 
 const SKILLS_USAGE = `quasnooze skills list [--json]
@@ -600,7 +601,12 @@ async function main() {
 
   function render(event) {
     if (event.type === "status") process.stdout.write(C.dim(`  ${event.message}…\r`));
-    else if (event.type === "plan") {
+    else if (event.type === "macro") {
+      const skipped = event.inferenceSkipped ? " (model inference skipped)" : "";
+      const reason = event.reason ? " — " + event.reason : "";
+      const summary = "  ⌁ macro " + event.name + ": " + event.status + skipped + reason;
+      process.stdout.write(C.dim(summary) + "\n");
+    } else if (event.type === "plan") {
       // Shown above the work, as a plan, in one line per step: a terminal has
       // no bubble to put it in, so the label has to do that job.
       process.stdout.write(`${C.dim(`  ⌁ plan (${event.steps.length} steps, not an approval)` )}\n`);
@@ -640,6 +646,22 @@ async function main() {
 
   // local modules loaded before terminal turns (never in `tools` inventory mode above)
   await loadLocalTools();
+  const [{ config }, { startMacros }, { macroTool, TOOL_MAP, registerTool }] = await Promise.all([
+    import("./config.js"),
+    import("./macros.js"),
+    import("./tools.js"),
+  ]);
+  if (config.macrosPath) {
+    const macros = await startMacros({
+      registerTool,
+      tool: macroTool,
+      path: config.macrosPath,
+      workspaceRoots: config.workspaceRoots,
+      tools: TOOL_MAP,
+    });
+    if (macros.registered.length) process.stdout.write(`${C.dim(`macros: ${macros.registered.join(", ")}`)}\n`);
+    if (macros.skipped.length) process.stdout.write(`${C.gold(`macros: ${macros.skipped.length} entry/entries skipped`)}\n`);
+  }
   const rl = createInterface({ input: stdin, output: stdout });
 
   if (mode === "ask") {

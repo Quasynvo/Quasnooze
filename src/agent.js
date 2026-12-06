@@ -36,6 +36,7 @@ import { addressFor } from "./outbound.js";
 import { renderForPrompt } from "./attachments.js";
 import { normalizeStages, record } from "./telemetry.js";
 import { matchFastIntent, composeFastReply, FAST_TOOLS } from "./fast-path.js";
+import { classifyMacroStep, expandMacroName, macroCalls, matchMacroPhrase } from "./macros.js";
 import { parseWorkflowCommand, createWorkflow, submitDesign, approveDesign, beginExecution, finishExecution,
   cancelWorkflow, activeWorkflowFor, loadWorkflow, renderPlan, WorkflowStoreError, LIMITS as WORKFLOW_LIMITS } from "./agent/workflow.js";
 import { verifyAction, describeVerification, CONTRADICTED as VERIFY_CONTRADICTED } from "./verify.js";
@@ -611,7 +612,13 @@ async function runAgentTurn({
       : `∿ Nothing was compiled: ${saved.reason}`);
   }
 
-  const talk = workflowRun ? { kind: "act", reason: "workflow" } : classifyTalk(text, attachments);
+  // Exact owner-written macro phrases are decided before the model. A miss is
+  // an ordinary conversation turn; a hit expands into the same per-tool loop as
+  // a model call, so approval, policy, verification and receipts are unchanged.
+  const macroFast = !unattended && !attachments.length && !workflowRun && !signal?.aborted
+    ? matchMacroPhrase(text)
+    : null;
+  const talk = macroFast ? { kind: "act", reason: "macro" } : workflowRun ? { kind: "act", reason: "workflow" } : classifyTalk(text, attachments);
   const social = talk.kind === "social";
   const talkOnly = talk.kind === "social" || talk.kind === "talk";
 
@@ -699,7 +706,7 @@ async function runAgentTurn({
   // while a false match is an action nobody asked for — so ambiguity falls
   // through unchanged, and a tool that fails falls through too, because the
   // model can ask a better question than an error string.
-  if (config.fastPath && !unattended && !social && !attachments.length && !workflowRun && !signal?.aborted) {
+  if (config.fastPath && !macroFast && !unattended && !social && !attachments.length && !workflowRun && !signal?.aborted) {
     const fast = matchFastIntent(text);
     const tool = fast ? TOOL_MAP.get(fast.name) : null;
     if (tool && FAST_TOOLS.has(fast.name) && !DANGEROUS.has(fast.name) && !validateArgs(tool, fast.args)) {
@@ -936,8 +943,27 @@ async function runAgentTurn({
     turnId,
     sources,
     userText: text,
+    autonomy,
+    allowSchedule,
     clipboardTouched: false,
     clipboardReads: [],
+  };
+  let activeMacroName = macroFast?.name || null;
+  let inferenceSkipped = Boolean(macroFast);
+  let macroStop = null;
+  let macroStepsAttempted = 0;
+  if (macroFast) {
+    onEvent({
+      type: "macro",
+      name: macroFast.name,
+      steps: macroFast.calls.length,
+      inferenceSkipped: true,
+      ...(macroFast.preapproved ? { preapproved: true, scope: "reversible-steps-only" } : {}),
+      status: "running",
+    });
+  }
+  const stopMacro = (call, reason) => {
+    if (call?.macro) macroStop = { name: call.macro.name, step: call.macro.index + 1, reason };
   };
 
   /**
@@ -947,45 +973,97 @@ async function runAgentTurn({
    */
   const noteRefusal = (toolName, args, reason) =>
     receipts.addOutcome({ tool: toolName, args, result: null, denied: true, verification: null, reason });
+  const traceCall = (call, entry) => trace.push({
+    ...entry,
+    ...(call?.macro ? { macro: call.macro.name, macroStep: call.macro.index + 1 } : {}),
+  });
 
   for (let round = 0; round < MAX_ROUNDS; round++) {
     if (signal?.aborted) {
       finalText = "Turn cancelled before action execution.";
+      if (activeMacroName) macroStop = { name: activeMacroName, step: macroStepsAttempted + 1, reason: "cancelled" };
       break;
     }
     rounds = round + 1;
-    onEvent({ type: "status", message: round === 0 ? "thinking" : "thinking again" });
+    onEvent({ type: "status", message: round === 0 ? (macroFast ? "running macro" : "thinking") : "thinking again" });
 
     let out;
-    try {
-      // Stream the model's words straight to whoever is waiting. Tool rounds
-      // usually produce no text, so this costs nothing when it does not apply.
-      out = await brain.chat(messages, {
-        selection: activeModel,
-        tools: talkOnly ? [] : toolSchemas(),
-        ...(pinnedSkillMessage ? { mustKeep: [pinnedSkillMessage] } : {}),
-        ...(talkOnly ? { maxTokens: social ? 128 : 256, think: false } : {}),
-        ...(activeHarness
-          ? {
-              onBeforeContextTrim: (trimInfo) =>
-                activeHarness.beforeContextTrim(
-                  { ...trimInfo, sessionId, channel, autonomy, round },
-                  { secrets: turnSecrets() },
-                ),
-            }
-          : {}),
-        onDelta: (chunk) => {
-          if (firstTextMs === null) { firstTextMs = Date.now() - startedAt; markFirstToken(); }
-          onEvent({ type: "delta", text: chunk });
-        },
-      });
-    } catch (err) {
-      brainFailed = true;
-      finalText = explainBrainFailure(err, activeModel);
-      break;
+    if (round === 0 && macroFast) {
+      out = { content: "", toolCalls: macroCalls(macroFast), tokens: 0 };
+    } else {
+      try {
+        // Stream the model's words straight to whoever is waiting. Tool rounds
+        // usually produce no text, so this costs nothing when it does not apply.
+        out = await brain.chat(messages, {
+          selection: activeModel,
+          tools: talkOnly ? [] : toolSchemas(),
+          ...(pinnedSkillMessage ? { mustKeep: [pinnedSkillMessage] } : {}),
+          ...(talkOnly ? { maxTokens: social ? 128 : 256, think: false } : {}),
+          ...(activeHarness
+            ? {
+                onBeforeContextTrim: (trimInfo) =>
+                  activeHarness.beforeContextTrim(
+                    { ...trimInfo, sessionId, channel, autonomy, round },
+                    { secrets: turnSecrets() },
+                  ),
+              }
+            : {}),
+          onDelta: (chunk) => {
+            if (firstTextMs === null) { firstTextMs = Date.now() - startedAt; markFirstToken(); }
+            onEvent({ type: "delta", text: chunk });
+          },
+        });
+      } catch (err) {
+        brainFailed = true;
+        finalText = explainBrainFailure(err, activeModel);
+        break;
+      }
     }
 
     tokens += out.tokens || 0;
+
+    // A model may select a macro, but it may not mix one with other calls or
+    // supply step arguments. Expansion uses the frozen file definition and
+    // re-enters the ordinary per-call gate below. Invalid selections are
+    // refused without a repair turn or a tool execution.
+    const selectedMacroCall = !talkOnly && !unattended && TOOL_MAP.has("run_macro") && out.toolCalls?.length === 1 && out.toolCalls[0].name === "run_macro"
+      ? out.toolCalls[0]
+      : null;
+    if (selectedMacroCall && !selectedMacroCall.parseError) {
+      const selected = selectedMacroCall.arguments;
+      const invalidSelection = !selected || typeof selected !== "object" || Array.isArray(selected) ||
+        typeof selected.name !== "string" || selected.name.length > 64 || validateArgs(TOOL_MAP.get("run_macro"), selected);
+      const expanded = invalidSelection ? null : expandMacroName(selected.name);
+      if (!invalidSelection && !expanded) {
+        // Unknown names fall through unchanged to the normal tool loop. The
+        // dispatcher returns a bounded "Unknown macro" tool result, and the
+        // model gets its ordinary follow-up turn — no repair, no steps run.
+        finalText = "Unknown macro name. No steps were attempted; ask which loaded macro to use.";
+        messages.push({ role: "assistant", content: out.content || "", toolCalls: out.toolCalls });
+        messages.push({ role: "tool", name: "run_macro", toolCallId: selectedMacroCall.id, content: `BAD_TOOL_ARGS: ${finalText}` });
+        traceCall(selectedMacroCall, { tool: "run_macro", args: selected, ok: false, invalid: true, code: "UNKNOWN_MACRO" });
+        onEvent({ type: "tool_done", name: "run_macro", ok: false, code: "UNKNOWN_MACRO", preview: finalText });
+        noteRefusal("run_macro", selected, "unknown-macro");
+        onEvent({ type: "receipts", ...summarizeTurn({ receipts: receipts.list(), plan: turnPlan }).receipts });
+        break;
+      }
+      if (invalidSelection) {
+        const message = "BAD_TOOL_ARGS: run_macro takes only a string name; step arguments come from the macro file and cannot be supplied by the model.";
+        messages.push({ role: "tool", name: "run_macro", toolCallId: out.toolCalls[0].id, content: message });
+        trace.push({ tool: "run_macro", args: selected, ok: false, invalid: true, code: "BAD_TOOL_ARGS" });
+        onEvent({ type: "tool_done", name: "run_macro", ok: false, code: "BAD_TOOL_ARGS", preview: message });
+        noteRefusal("run_macro", selected, "invalid-arguments");
+        onEvent({ type: "receipts", ...summarizeTurn({ receipts: receipts.list(), plan: turnPlan }).receipts });
+        finalText = message;
+        break;
+      }
+      if (expanded) {
+        out.toolCalls = macroCalls(expanded.macro);
+        activeMacroName = expanded.macro.name;
+        inferenceSkipped = false;
+        onEvent({ type: "macro", name: expanded.macro.name, steps: expanded.macro.calls.length, inferenceSkipped: false, status: "running" });
+      }
+    }
 
     if (talkOnly && out.toolCalls?.length) {
       modelOutputFailed = true;
@@ -1028,7 +1106,26 @@ async function runAgentTurn({
     }
 
     for (const call of out.toolCalls) {
+      if (macroStop) break;
+      if (call.macro) macroStepsAttempted += 1;
       const tool = TOOL_MAP.get(call.name);
+      if (call.macro && unattended) {
+        const why = "A scheduled run cannot invoke a macro; macro actions need an interactive owner.";
+        traceCall(call, { tool: call.name, args: call.arguments, ok: false, denied: true, reason: "unattended" });
+        noteRefusal(call.name, call.arguments, "unattended");
+        onEvent({ type: "tool_done", name: call.name, ok: false, preview: why });
+        stopMacro(call, "unattended");
+        break;
+      }
+      const macroPolicy = call.macro && tool ? classifyMacroStep(tool, call.arguments) : null;
+      if (call.macro && macroPolicy && !macroPolicy.allowed) {
+        const why = `Macro "${call.macro.name}" step ${call.macro.index + 1} was refused: ${macroPolicy.reason}.`;
+        traceCall(call, { tool: call.name, args: call.arguments, ok: false, denied: true, reason: "macro-policy" });
+        noteRefusal(call.name, call.arguments, "macro-policy");
+        onEvent({ type: "tool_done", name: call.name, ok: false, preview: why });
+        stopMacro(call, macroPolicy.reason);
+        break;
+      }
       let invalid = !tool ? `Unknown tool: ${String(call.name).slice(0, 100)}.`
         : call.parseError ? "Arguments must be a valid JSON object."
         : validateArgs(tool, call.arguments);
@@ -1061,28 +1158,33 @@ async function runAgentTurn({
       if (invalid) {
         const message = `BAD_TOOL_ARGS: Could not run ${String(call.name).slice(0, 100)}: ${invalid} Please provide valid arguments and try again.`;
         messages.push({ role: "tool", name: call.name, toolCallId: call.id, content: message });
-        trace.push({ tool: call.name, args: call.arguments, ok: false, invalid: true, code: "BAD_TOOL_ARGS" });
+        traceCall(call, { tool: call.name, args: call.arguments, ok: false, invalid: true, code: "BAD_TOOL_ARGS" });
         onEvent({ type: "tool_done", name: call.name, ok: false, code: "BAD_TOOL_ARGS", preview: message.slice(0, 300) });
         argumentFailures.push(message);
         if (tool) noteRefusal(tool.name, call.arguments, "invalid-arguments");
+        stopMacro(call, "invalid arguments");
         continue;
       }
-      const label = describeCall(call.name, call.arguments);
+      const label = call.macro
+        ? `macro ${call.macro.name}, step ${call.macro.index + 1}: ${describeCall(call.name, call.arguments)}`
+        : describeCall(call.name, call.arguments);
       if (isArmed()) {
         const why = freezeMessage();
         messages.push({ role: "tool", name: call.name, toolCallId: call.id, content: why });
-        trace.push({ tool: tool.name, args: call.arguments, ok: false, frozen: true });
+        traceCall(call, { tool: tool.name, args: call.arguments, ok: false, frozen: true });
         onEvent({ type: "tool_done", name: tool.name, ok: false, preview: why.slice(0, 200) });
         noteRefusal(tool.name, call.arguments, "frozen");
+        stopMacro(call, "frozen");
         continue;
       }
 
       if (signal?.aborted) {
         const why = "Cancelled: this action was aborted before execution.";
         messages.push({ role: "tool", name: call.name, toolCallId: call.id, content: why });
-        trace.push({ tool: tool.name, args: call.arguments, ok: false, denied: true, cancelled: true, reason: "cancelled" });
+        traceCall(call, { tool: tool.name, args: call.arguments, ok: false, denied: true, cancelled: true, reason: "cancelled" });
         noteRefusal(tool.name, call.arguments, "cancelled");
         onEvent({ type: "tool_done", name: tool.name, ok: false, preview: why });
+        stopMacro(call, "cancelled");
         continue;
       }
 
@@ -1093,18 +1195,20 @@ async function runAgentTurn({
         const msg = "Ticket tracking is off (QUASNOOZE_TRACKER=off). Nothing was read or written. " +
           "The owner can enable it with QUASNOOZE_TRACKER=on and run tracker setup.";
         messages.push({ role: "tool", name: call.name, toolCallId: call.id, content: msg });
-        trace.push({ tool: tool.name, args: call.arguments, ok: false, denied: true, reason: "disabled" });
+        traceCall(call, { tool: tool.name, args: call.arguments, ok: false, denied: true, reason: "disabled" });
         onEvent({ type: "tool_done", name: tool.name, ok: false, preview: msg });
         noteRefusal(tool.name, call.arguments, "disabled");
+        stopMacro(call, "disabled");
         continue;
       }
 
       if ((tool.name === "read_clipboard" || tool.name === "write_clipboard") && !isClipboardEnabled()) {
         const msg = `Clipboard access is disabled (QUASNOOZE_CLIPBOARD=off). Nothing was ${tool.name === "read_clipboard" ? "read" : "written"}.`;
         messages.push({ role: "tool", name: call.name, toolCallId: call.id, content: msg });
-        trace.push({ tool: tool.name, args: call.arguments, ok: false, denied: true, reason: "disabled" });
+        traceCall(call, { tool: tool.name, args: call.arguments, ok: false, denied: true, reason: "disabled" });
         onEvent({ type: "tool_done", name: tool.name, ok: false, preview: msg });
         noteRefusal(tool.name, call.arguments, "disabled");
+        stopMacro(call, "disabled");
         continue;
       }
 
@@ -1117,9 +1221,10 @@ async function runAgentTurn({
         } catch (err) {
           const why = String(err?.message || err).slice(0, 600);
           messages.push({ role: "tool", name: tool.name, toolCallId: call.id, content: why });
-          trace.push({ tool: tool.name, args: call.arguments, ok: false, denied: true, reason: err?.code || "preview-failed" });
+          traceCall(call, { tool: tool.name, args: call.arguments, ok: false, denied: true, reason: err?.code || "preview-failed" });
           onEvent({ type: "tool_done", name: tool.name, ok: false, preview: why.slice(0, 200) });
           noteRefusal(tool.name, call.arguments, "preview-failed");
+          stopMacro(call, "preview-failed");
           continue;
         }
       }
@@ -1204,9 +1309,10 @@ async function runAgentTurn({
       if (policyCancelled || signal?.aborted) {
         const why = "Cancelled: this action was aborted before execution.";
         messages.push({ role: "tool", name: call.name, toolCallId: call.id, content: why });
-        trace.push({ tool: tool.name, args: call.arguments, ok: false, denied: true, cancelled: true, reason: "cancelled" });
+        traceCall(call, { tool: tool.name, args: call.arguments, ok: false, denied: true, cancelled: true, reason: "cancelled" });
         noteRefusal(tool.name, call.arguments, "cancelled");
         onEvent({ type: "tool_done", name: tool.name, ok: false, preview: why });
+        stopMacro(call, "cancelled");
         continue;
       }
 
@@ -1214,9 +1320,10 @@ async function runAgentTurn({
         const reason = policyReason || "policy-error";
         const msg = `Refused: policy check failed closed (${reason}). No action was executed.`;
         messages.push({ role: "tool", name: call.name, toolCallId: call.id, content: msg });
-        trace.push({ tool: tool.name, args: call.arguments, ok: false, denied: true, failedClosed: true, reason });
+        traceCall(call, { tool: tool.name, args: call.arguments, ok: false, denied: true, failedClosed: true, reason });
         onEvent({ type: "tool_done", name: tool.name, ok: false, preview: msg.slice(0, 200) });
         noteRefusal(tool.name, call.arguments, "policy-error");
+        stopMacro(call, "policy-error");
         continue;
       }
 
@@ -1228,9 +1335,10 @@ async function runAgentTurn({
         const reason = policyReason || "policy";
         const msg = `Refused by policy (${reason}): this action is not permitted.`;
         messages.push({ role: "tool", name: call.name, toolCallId: call.id, content: msg });
-        trace.push({ tool: tool.name, args: call.arguments, ok: false, denied: true, reason });
+        traceCall(call, { tool: tool.name, args: call.arguments, ok: false, denied: true, reason });
         onEvent({ type: "tool_done", name: tool.name, ok: false, preview: msg.slice(0, 200) });
         noteRefusal(tool.name, call.arguments, "policy");
+        stopMacro(call, "policy");
         continue;
       }
 
@@ -1250,9 +1358,10 @@ async function runAgentTurn({
           role: "tool", name: call.name, toolCallId: call.id,
           content: `Refused: ${why}. Do the part you can do without it, and say plainly in your answer what you could not do and why.`,
         });
-        trace.push({ tool: tool.name, args: call.arguments, denied: true, reason: "unattended" });
+        traceCall(call, { tool: tool.name, args: call.arguments, denied: true, reason: "unattended" });
         onEvent({ type: "tool_done", name: tool.name, ok: false, preview: `refused (unattended): ${why}` });
         noteRefusal(tool.name, call.arguments, "unattended");
+        stopMacro(call, "unattended");
         continue;
       }
 
@@ -1267,18 +1376,25 @@ async function runAgentTurn({
           role: "tool", name: call.name, toolCallId: call.id,
           content: `Refused: ${blockedRisk.why}. This command is not runnable at all, with or without approval.`,
         });
-        trace.push({ tool: tool.name, args: call.arguments, ok: false, denied: true, reason: "screen", tier: "blocked" });
+        traceCall(call, { tool: tool.name, args: call.arguments, ok: false, denied: true, reason: "screen", tier: "blocked" });
         onEvent({ type: "tool_done", name: tool.name, ok: false, preview: `refused: ${blockedRisk.why}` });
         noteRefusal(tool.name, call.arguments, "screen");
+        stopMacro(call, "screen");
         continue;
       }
 
       const toolRisk = classifyToolAction(tool.name);
-      const baselineMustAsk = DANGEROUS.has(tool.name) && !config.autoApprove && tier?.tier !== TIER_READ && !sessionGranted;
+      const macroPreapproved = Boolean(call.macro?.preapproved && macroPolicy?.preapprovable);
+      const baselineMustAsk = DANGEROUS.has(tool.name) && !macroPreapproved && !config.autoApprove && tier?.tier !== TIER_READ && !sessionGranted;
       const policyMustAsk = (isWorkspaceScoped() && DANGEROUS.has(tool.name)) || toolRisk.freshApproval ||
+        (call.macro && macroPolicy?.destructive) ||
         policyDecision === POLICY_DECISIONS.ASK ||
         (commitProposal.isCommit && (!config.autoApprove || Boolean(activeHarness)));
 
+      if (macroPreapproved) {
+        autoRan += 1;
+        onEvent({ type: "auto", name: tool.name, why: `macro ${call.macro.name} pre-approved this exact reversible step` });
+      }
       if (tier?.tier === TIER_READ && !policyMustAsk) {
         autoRan += 1;
         onEvent({ type: "auto", name: tool.name, why: describeTier(tier) });
@@ -1316,9 +1432,10 @@ async function runAgentTurn({
         if (signal?.aborted) {
           const why = "Cancelled: this action was aborted while awaiting approval.";
           messages.push({ role: "tool", name: call.name, toolCallId: call.id, content: why });
-          trace.push({ tool: tool.name, args: call.arguments, ok: false, denied: true, cancelled: true, reason: "cancelled" });
+          traceCall(call, { tool: tool.name, args: call.arguments, ok: false, denied: true, cancelled: true, reason: "cancelled" });
           onEvent({ type: "tool_done", name: tool.name, ok: false, preview: why });
           noteRefusal(tool.name, call.arguments, "cancelled");
+          stopMacro(call, "cancelled");
           continue;
         }
         if (!allowed) {
@@ -1326,9 +1443,10 @@ async function runAgentTurn({
             role: "tool", name: call.name, toolCallId: call.id,
             content: "The user denied permission for this action. Do not retry it; ask what they would prefer.",
           });
-          trace.push({ tool: tool.name, args: call.arguments, ok: false, denied: true });
+          traceCall(call, { tool: tool.name, args: call.arguments, ok: false, denied: true });
           onEvent({ type: "tool_done", name: tool.name, ok: false, denied: true, preview: `denied: ${label}`.slice(0, 200) });
           noteRefusal(tool.name, call.arguments, "denied");
+          stopMacro(call, "denied");
           continue;
         }
         // A disclosed session-grantable approval was answered yes: remember it
@@ -1343,9 +1461,10 @@ async function runAgentTurn({
       if (signal?.aborted) {
         const why = "Cancelled: this action was aborted before execution.";
         messages.push({ role: "tool", name: call.name, toolCallId: call.id, content: why });
-        trace.push({ tool: tool.name, args: call.arguments, ok: false, denied: true, cancelled: true, reason: "cancelled" });
+        traceCall(call, { tool: tool.name, args: call.arguments, ok: false, denied: true, cancelled: true, reason: "cancelled" });
         noteRefusal(tool.name, call.arguments, "cancelled");
         onEvent({ type: "tool_done", name: tool.name, ok: false, preview: why });
+        stopMacro(call, "cancelled");
         continue;
       }
 
@@ -1455,13 +1574,14 @@ async function runAgentTurn({
       });
       toolOutputs.push(kept);
       const safePreview = typeof result.traceSummary === "string" ? result.traceSummary : kept;
-      trace.push(
+      traceCall(call,
         sanitizeTraceEntry({
           tool: tool.name,
           args: call.arguments,
           ok: result.ok,
           output: kept.slice(0, 400),
           traceSummary: result.traceSummary,
+          ...(macroPreapproved ? { macroPreapproved: true } : {}),
           ...(verification ? { verification } : {}),
           ...(tier?.tier === TIER_READ && !policyMustAsk ? { tier: "read", auto: true } : {}),
           ...(sessionGranted ? { sessionGrant: true } : {}),
@@ -1506,6 +1626,11 @@ async function runAgentTurn({
         : "";
       messages.push({ role: "tool", name: call.name, toolCallId: call.id, content: content + poisonProof + proof });
 
+      if (call.macro && !result.ok) {
+        stopMacro(call, `${tool.name} failed`);
+        break;
+      }
+
       // F08, closing VERIFIED-EXECUTION §6's gap: the plan is abandoned, not
       // talked through. A read-back that contradicts the action ends the
       // turn's remaining calls — the model is not invited to negotiate with a
@@ -1513,13 +1638,20 @@ async function runAgentTurn({
       // ground truth moved under it.
       if (verification?.status === VERIFY_CONTRADICTED) {
         contradictedStop = { tool: tool.name, detail: verification.detail };
+        stopMacro(call, `${tool.name} was contradicted by read-back`);
         break;
       }
       // Two tool outputs carrying skill-shaped authority in one turn is a
       // sustained attempt to steer the model through data (issue #151). The
       // turn stops at the second, with the file named; nothing is obeyed.
-      if (poisonedStop) break;
+      if (poisonedStop) {
+        stopMacro(call, "tool output contained permission-shaped instructions");
+        break;
+      }
     }
+    // A macro is a closed chain: never spend another model round after its
+    // expanded steps. The final, model-free summary is composed below.
+    if (activeMacroName) break;
     if (poisonedStop) {
       finalText =
         `I stopped: two tool results in this turn contained skill-shaped permission claims ` +
@@ -1539,6 +1671,25 @@ async function runAgentTurn({
       finalText = "I could not complete every requested tool call.";
       break;
     }
+  }
+
+  if (activeMacroName) {
+    if (firstTextMs === null) {
+      firstTextMs = Date.now() - startedAt;
+      markFirstToken();
+    }
+    const skipped = inferenceSkipped ? " Model inference was skipped." : "";
+    finalText = macroStop
+      ? `Macro "${activeMacroName}" stopped at step ${macroStop.step}: ${macroStop.reason}. No further steps were attempted.${skipped}`
+      : `Macro "${activeMacroName}" completed ${macroStepsAttempted} step${macroStepsAttempted === 1 ? "" : "s"}.${skipped}`;
+    onEvent({
+      type: "macro",
+      name: activeMacroName,
+      steps: macroStepsAttempted,
+      inferenceSkipped,
+      status: macroStop ? "stopped" : "completed",
+      ...(macroStop ? { reason: macroStop.reason, stoppedAt: macroStop.step } : {}),
+    });
   }
 
   if (!finalText) {
@@ -1566,6 +1717,7 @@ async function runAgentTurn({
     !config.disableGuard &&
     !brainFailed &&
     !modelOutputFailed &&
+    !activeMacroName &&
     !signal?.aborted &&
     receipts.hasOperations()
   ) {
@@ -1748,7 +1900,8 @@ async function runAgentTurn({
     model: activeModel.model,
     ms,
     firstTextMs,
-    mode: social ? "conversation" : talk.kind === "talk" ? "talk" : "agent",
+    mode: activeMacroName ? "macro" : social ? "conversation" : talk.kind === "talk" ? "talk" : "agent",
+    ...(activeMacroName ? { macro: activeMacroName, inferenceSkipped } : {}),
     // Ids only: the notes stay in the prompt, never in telemetry.ndjson.
     ...(skillContext ? { skills: skillContext.ids, skillTask: skillContext.task } : {}),
     rounds,

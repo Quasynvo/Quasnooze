@@ -99,6 +99,7 @@ test("default static inventory describes built-in capabilities, approval policie
     assert.equal(clickScreen.unattendedPolicy, "refused");
 
     assert.equal(report.sources.customManifest.state, "disabled");
+    assert.equal(report.sources.macros.state, "disabled");
     assert.equal(report.sources.localPlugins.state, "disabled");
     assert.equal(report.sources.mcp.state, "disabled");
 

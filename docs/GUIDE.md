@@ -478,7 +478,7 @@ Installs only when you ask. `systemctl stop pinch` and it is gone; `data/` and `
 | `npm run setup` | the guided wizard |
 | `quasnooze doctor` | re-verify every token and connection |
 | `quasnooze health [--json] [--baseline]` | provider matrix + structured readiness with next actions; `--baseline` adds the synthetic, content-free latency artifact (see `docs/DIAGNOSTICS.md`) |
-| `quasnooze tools [--json] [--strict]` | read-only static capability and trust inventory across built-in, manifest, plugin and MCP sources without executing plugins or commands (see `docs/TOOL-INVENTORY.md`) |
+| `quasnooze tools [--json] [--strict]` | read-only static capability and trust inventory across built-in, manifest, macro, plugin and MCP sources without executing plugins, commands or macro phrases (see `docs/TOOL-INVENTORY.md`) |
 | `quasnooze skills …` | owner-approved task notes: `ls`, `show`, `enable`, `disable`, `scan`, `test`, `tasks`, `example` — data, never code (see `docs/SKILLS.md`) |
 | `quasnooze brain-test` | model speed **and** whether it can call tools at all |
 | `quasnooze chat` / `quasnooze ask "…"` | terminal use, same brain, same memory |
@@ -644,6 +644,80 @@ output at 12,000, timeouts at 120 seconds, and a manifest at 32 tools.
 A bad entry is logged with its reason and skipped; the rest still load. An
 assistant that refuses to boot because of a typo in one optional file is worse
 than one that boots with 3 of 4 tools and says so.
+
+## Voice macros — shortcuts you write once
+
+A macro is a named, ordered chain of tool calls with **literal arguments** and
+optional exact trigger phrases. It is a data file, not code. The model may call
+`run_macro(name)` if a phrase is missed or reworded, but it cannot pass a macro's
+steps, edit its arguments, or mix a macro call with other tool calls.
+
+Keep the file outside `QUASNOOZE_WORKSPACE`, for example:
+
+```bash
+QUASNOOZE_MACROS="$HOME/.pinch/macros.json"
+```
+
+```json
+{
+  "macros": [
+    {
+      "name": "focus_work",
+      "phrases": ["focus work", "start focus mode"],
+      "preapproved": true,
+      "calls": [
+        { "tool": "focus_window", "args": { "name": "Work" } },
+        { "tool": "time_now", "args": {} }
+      ]
+    }
+  ]
+}
+```
+
+Say **“focus work”** and an exact normalized phrase match selects this macro
+before any model inference. This routing is independent of `QUASNOOZE_FAST_PATH`,
+which controls only the built-in time/calculator/memory/task/reminder matcher.
+A model-selected macro still performs inference for that selection; only an
+exact-phrase match is model-free. Unknown names are refused without running
+steps. The transcript says `Model inference was skipped`,
+the turn's trace labels each step, and local telemetry records only the macro
+name and `inferenceSkipped: true` — never the phrase or step arguments. Unknown
+or merely similar phrases fall through to normal conversation. An exact phrase
+is treated as an action request; check `/history` after editing one.
+
+### What pre-approval does — and does not — mean
+
+`preapproved: true` waives only the outer prompt for **non-dangerous calls and
+bounded reversible actions**: focus/minimise a window, open a URL, create a
+reminder, or volume/media control. It is deliberately not a trust switch.
+
+- **Destructive steps always ask on every run.** File writes/moves/removal,
+  shell, clipboard, launching/closing apps, screenshots, cancellation, schedules,
+  typing, and screen clicks never inherit approval. `type_text` and
+  `click_on_screen` also keep their fresh per-call consent and grounding checks.
+- **Unknown or third-party tools always ask.** Custom manifest, MCP and local
+  plugin calls are not pre-approved by a macro, even if a plugin declared its
+  own trust policy.
+- **Policy still wins.** Workspace-scoped policy, harness checks, risk tiers,
+  unattended refusal, cancellation, verification and receipt guards all run as
+  usual. A contradicted read-back stops the remaining steps.
+- **A denied step stops the chain.** Later steps are not attempted. A failed or
+  contradicted step stops it too; the reply names the stopping point.
+
+With `preapproved: false` (or omitted), ordinary built-in policy still applies:
+destructive calls always prompt, while ordinary non-dangerous reads and lookups
+may run without one. It does not force a prompt on every read-only call. Existing tool sessions, skills and server trust flags
+are not macro authority. Changing the file and restarting replaces the loaded
+macros; to revoke a shortcut, remove or rename its entry and restart. There is
+no hot reload, and a macro file inside the workspace is rejected because the
+model could otherwise rewrite its own permission.
+
+Macros accept 1–8 phrases (up to 160 characters) and 1–8 calls, with a 64 KiB
+file limit. Placeholders such as `{{text}}` and recursive `run_macro` calls are
+rejected. Start from [`macros.example.json`](../macros.example.json), edit the
+window name or URL, and copy it outside the workspace. `quasnooze tools` inspects
+macro names and tool lists in read-only mode without exposing phrases or
+arguments, and never executes a step.
 
 ## Plan, approve, then act (opt-in)
 

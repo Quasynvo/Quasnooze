@@ -32,6 +32,7 @@ import { FRESH_APPROVAL_TOOLS, SESSION_GRANTABLE_SYSTEM_CONTROL } from "./risk.j
 import { isWithin, looksAbsolute } from "./path-containment.js";
 import { guardClipboardMemory } from "./guard.js";
 import { TrackerError, TRACKER_CODES, assertWriteApproval } from "./tracker/adapter.js";
+import { executeMacro, getMacro } from "./macros.js";
 
 /* Tracker tool names, so gating is one list rather than three string compares. */
 export const TRACKER_TOOL_NAMES = Object.freeze([
@@ -3600,6 +3601,44 @@ export function toolSchemas() {
 export const DANGEROUS = new Set(TOOLS.filter((t) => t.dangerous).map((t) => t.name));
 
 /**
+ * Named voice macros are registered only when an owner-configured macro file
+ * loads. The dispatcher itself is not dangerous: it cannot accept step
+ * arguments, and the agent expands a valid call into the normal per-tool gate.
+ * Direct callers without agent-runtime callbacks get a refusal, never execution.
+ */
+export const macroTool = Object.freeze({
+  name: "run_macro",
+  description:
+    "Run one named macro from the owner's JSON macro file. Supply only the macro name; " +
+    "step arguments always come from that file. Destructive steps still ask for approval.",
+  parameters: {
+    type: "object",
+    properties: { name: { type: "string", description: "Exact macro name from the configured macro file (letters, digits, dash or underscore; max 64)" } },
+    required: ["name"],
+  },
+  dangerous: false,
+  async run(args = {}, ctx = {}) {
+    const macro = getMacro(typeof args?.name === "string" ? args.name : "");
+    if (!macro) return { ok: false, output: `Unknown macro ${JSON.stringify(String(args?.name ?? "")).slice(0, 80)}.` };
+    if (ctx.autonomy === "unattended") {
+      return { ok: false, output: "A scheduled run cannot invoke a macro; macro actions need an interactive owner." };
+    }
+    if (typeof ctx.executeMacroStep === "function" && typeof ctx.approveMacroStep === "function") {
+      const report = await executeMacro(macro, {
+        getTool: (name) => TOOL_MAP.get(name),
+        approve: ctx.approveMacroStep,
+        execute: ctx.executeMacroStep,
+        verify: ctx.verifyMacroStep,
+        ctx,
+        unattended: ctx.autonomy === "unattended",
+      });
+      return { ok: Boolean(report?.ok), output: String(report?.output || "Macro finished.") };
+    }
+    return { ok: false, output: "Macro execution requires the agent runtime so every step can pass its normal policy and approval checks." };
+  },
+});
+
+/**
  * Is per-repository ticket tracking enabled? Default off: an unset value means
  * the feature does not exist for this machine. Mirrors `isTrackerEnabled` in
  * tracker/setup.js, kept here so toolSchemas and the agent gate share one
@@ -3722,7 +3761,18 @@ export function registerTool(tool, { dangerous = Boolean(tool.dangerous) } = {})
   if (existing && existing !== tool) {
     throw new Error(`a tool named "${tool.name}" is already registered`);
   }
-  TOOL_MAP.set(tool.name, { parameters: { type: "object", properties: {} }, ...tool });
+  const registered = { parameters: { type: "object", properties: {} }, ...tool };
+  // Built-ins are the immutable TOOLS table; anything admitted through this
+  // function is an extension. Macros may pre-approve only built-in reversible
+  // actions, never a third-party tool's self-declared trust. A non-enumerable
+  // symbol keeps that provenance out of schemas, JSON and user-visible output.
+  Object.defineProperty(registered, Symbol.for("quasnooze.tool.origin"), {
+    value: "extension",
+    enumerable: false,
+    configurable: false,
+    writable: false,
+  });
+  TOOL_MAP.set(tool.name, registered);
   if (dangerous) DANGEROUS.add(tool.name);
   else DANGEROUS.delete(tool.name);
   return tool;
