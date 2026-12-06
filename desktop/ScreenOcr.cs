@@ -117,8 +117,7 @@ public static partial class QuasnoozeScreen {
     static Windows.Foundation.Rect OcrLineBounds(OcrLine line) {
         double left = 0, top = 0, right = 0, bottom = 0;
         bool first = true;
-        foreach (OcrWord word in line.Words) {
-            Windows.Foundation.Rect rect = word.BoundingRect;
+        foreach (Windows.Foundation.Rect rect in line.Words.Select(word => word.BoundingRect)) {
             if (first) {
                 left = rect.X; top = rect.Y; right = rect.X + rect.Width; bottom = rect.Y + rect.Height;
                 first = false;
