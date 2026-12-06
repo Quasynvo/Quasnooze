@@ -18,38 +18,47 @@ $references = @(
     [System.Windows.Automation.AutomationProperty].Assembly.Location
     [System.WindowsRuntimeSystemExtensions].Assembly.Location
 )
-# Windows 10/11 OCR is projected through Windows.winmd. Prefer the OS copy;
-# the SDK UnionMetadata fallback covers clean Windows CI images.
-$winmd = Join-Path $env:WINDIR 'System32\WinMetadata\Windows.winmd'
-if (-not (Test-Path $winmd)) {
-    $unionRoot = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\UnionMetadata'
-    $winmd = $null
-    if (Test-Path $unionRoot) {
-        # UnionMetadata\Facade is not a complete WinRT metadata set. Use the
-        # newest versioned metadata directory, matching the SDK contracts below.
-        $winmd = Get-ChildItem $unionRoot -Directory | Where-Object { $_.Name -match '^\d+\.\d+\.\d+\.\d+$' } | Sort-Object { [version]$_.Name } -Descending | ForEach-Object { Join-Path $_.FullName 'Windows.winmd' } | Where-Object { Test-Path $_ } | Select-Object -First 1
-    }
-}
-if (-not $winmd) { throw 'Windows OCR metadata (Windows.winmd) is required to compile the local screen-grounding fallback.' }
-$references += $winmd
-# WinRT metadata also needs the matching Foundation contracts. Discover the
-# installed SDK version instead of hard-coding a contract version.
+# WinRT types live in the SDK API contracts. The UnionMetadata facade only
+# forwards the old Windows.winmd identity to those contracts; referencing the
+# full versioned Windows.winmd at the same time creates duplicate WinRT types.
+$contractReferences = @()
 $sdkReferences = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\References'
 if (Test-Path $sdkReferences) {
-    $sdkVersion = Get-ChildItem $sdkReferences -Directory | Where-Object { $_.Name -match '^\d+\.\d+\.\d+\.\d+$' } | Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
+    $sdkVersion = Get-ChildItem $sdkReferences -Directory | Where-Object { $_.Name -match '^\\d+\\.\\d+\\.\\d+\\.\\d+$' } | Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
     if ($sdkVersion) {
         foreach ($contractName in @('Windows.Foundation.FoundationContract', 'Windows.Foundation.UniversalApiContract')) {
             $contractRoot = Join-Path $sdkVersion.FullName $contractName
             if (Test-Path $contractRoot) {
-                $contract = Get-ChildItem $contractRoot -Directory | Where-Object { $_.Name -match '^\d+\.\d+\.\d+\.\d+$' } | Sort-Object { [version]$_.Name } -Descending | ForEach-Object { Join-Path $_.FullName ($contractName + '.winmd') } | Where-Object { Test-Path $_ } | Select-Object -First 1
-                if ($contract) { $references += $contract }
+                $contract = Get-ChildItem $contractRoot -Directory | Where-Object { $_.Name -match '^\\d+\\.\\d+\\.\\d+\\.\\d+$' } | Sort-Object { [version]$_.Name } -Descending | ForEach-Object { Join-Path $_.FullName ($contractName + '.winmd') } | Where-Object { Test-Path $_ } | Select-Object -First 1
+                if ($contract) { $contractReferences += $contract }
             }
         }
     }
 }
+$unionRoot = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\UnionMetadata'
+$winmd = $null
+if ($contractReferences.Count -eq 2 -and (Test-Path $unionRoot)) {
+    $facade = Join-Path $unionRoot 'Facade\Windows.winmd'
+    if (Test-Path $facade) { $winmd = $facade }
+}
+if (-not $winmd) {
+    # Older/minimal Windows installs may expose only the OS metadata. Use that
+    # complete metadata set alone rather than mixing it with SDK contracts.
+    $contractReferences = @()
+    $winmd = Join-Path $env:WINDIR 'System32\WinMetadata\Windows.winmd'
+    if (-not (Test-Path $winmd) -and (Test-Path $unionRoot)) {
+        $winmd = Get-ChildItem $unionRoot -Directory | Where-Object { $_.Name -match '^\\d+\\.\\d+\\.\\d+\\.\\d+$' } | Sort-Object { [version]$_.Name } -Descending | ForEach-Object { Join-Path $_.FullName 'Windows.winmd' } | Where-Object { Test-Path $_ } | Select-Object -First 1
+    }
+}
+if (-not $winmd) { throw 'Windows OCR metadata (Windows.winmd) is required to compile the local screen-grounding fallback.' }
+$references += $winmd
+$references += $contractReferences
 $framework = [System.Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()
 foreach ($facadeName in @('System.Runtime.dll', 'System.Runtime.InteropServices.WindowsRuntime.dll')) {
-    $facadePath = Join-Path (Join-Path $framework 'Facades') $facadeName
+    # Depending on the installed .NET Framework, facades live directly in the
+    # runtime directory or in its Facades subdirectory.
+    $facadePath = Join-Path $framework $facadeName
+    if (-not (Test-Path $facadePath)) { $facadePath = Join-Path (Join-Path $framework 'Facades') $facadeName }
     if (Test-Path $facadePath) { $references += $facadePath }
 }
 # A .winmd is compiler-only metadata. Passing it through Add-Type's

@@ -639,7 +639,8 @@ test("native OCR fallback is local, bounded, revalidated and separate from the U
   assert.match(powershell, /System\.Runtime\.WindowsRuntime/);
   assert.match(powershell, /&\s+\$compiler\s+@compilerArguments/);
   assert.doesNotMatch(powershell, /-CompilerOptions/);
-  assert.doesNotMatch(powershell, /Facade\\Windows\.winmd/);
+  assert.match(powershell, /Join-Path \$unionRoot 'Facade\\Windows\.winmd'/);
+  assert.match(powershell, /Join-Path \$framework \$facadeName/);
   assert.match(powershell, /Windows\.Foundation\.FoundationContract/);
   assert.match(powershell, /Windows\.Foundation\.UniversalApiContract/);
 });
