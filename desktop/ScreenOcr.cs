@@ -69,7 +69,7 @@ public static partial class QuasnoozeScreen {
         try {
             using (var graphics = Graphics.FromImage(bitmap)) {
                 graphics.CompositingMode = CompositingMode.SourceCopy;
-                graphics.CopyFromScreen(left, top, Point.Empty, bitmap.Size);
+                graphics.CopyFromScreen(new Point(left, top), Point.Empty, bitmap.Size);
                 // The tray/widget is always-on-top and must never become an OCR
                 // candidate or be visible in a fallback capture.
                 IntPtr own = QuasnoozeCompanion.OwnWindowHandle();
@@ -114,6 +114,22 @@ public static partial class QuasnoozeScreen {
         }
     }
 
+    static Windows.Foundation.Rect OcrLineBounds(OcrLine line) {
+        double left = 0, top = 0, right = 0, bottom = 0;
+        bool first = true;
+        foreach (OcrWord word in line.Words) {
+            Windows.Foundation.Rect rect = word.BoundingRect;
+            if (first) {
+                left = rect.X; top = rect.Y; right = rect.X + rect.Width; bottom = rect.Y + rect.Height;
+                first = false;
+            } else {
+                left = Math.Min(left, rect.X); top = Math.Min(top, rect.Y);
+                right = Math.Max(right, rect.X + rect.Width); bottom = Math.Max(bottom, rect.Y + rect.Height);
+            }
+        }
+        return first ? new Windows.Foundation.Rect() : new Windows.Foundation.Rect(left, top, right - left, bottom - top);
+    }
+
     static void AddOcrCandidate(List<Dictionary<string, object>> elements, string text, Windows.Foundation.Rect rect, IntPtr handle, Dictionary<string, object> window, int originX, int originY, string controlType) {
         if (elements.Count >= MaxOcrCandidates) return;
         string clean = CleanText(text, MaxNameChars);
@@ -156,7 +172,7 @@ public static partial class QuasnoozeScreen {
             foreach (OcrLine line in result.Lines) {
                 string lineText = CleanText(line.Text, MaxNameChars);
                 bool excluded = lineText.Length == 0 || SensitiveOcrText.IsMatch(lineText) || MaskedOcrText.IsMatch(lineText);
-                if (!excluded) AddOcrCandidate(elements, lineText, line.BoundingRect, handle, window, originX, originY, "OCR line");
+                if (!excluded) AddOcrCandidate(elements, lineText, OcrLineBounds(line), handle, window, originX, originY, "OCR line");
                 if (++examined >= MaxOcrWords || elements.Count >= MaxOcrCandidates) { elements.Add(null); break; }
                 foreach (OcrWord word in line.Words) {
                     // If a line names a credential field, withhold its value

@@ -623,7 +623,8 @@ test("native OCR fallback is local, bounded, revalidated and separate from the U
   const ocr = readFileSync(new URL("../desktop/ScreenOcr.cs", import.meta.url), "utf8");
   const powershell = readFileSync(new URL("../desktop/windows.ps1", import.meta.url), "utf8");
   for (const needle of [
-    "OcrEngine.TryCreateFromUserProfileLanguages", "CopyFromScreen", "InMemoryRandomAccessStream",
+    "OcrEngine.TryCreateFromUserProfileLanguages", "CopyFromScreen(new Point(left, top), Point.Empty, bitmap.Size)", "InMemoryRandomAccessStream",
+    "OcrLineBounds", "word.BoundingRect",
     "MaxOcrCandidates = 240", "MaxOcrWords = 4000", "MaxOcrDimension = 4096", "MaxOcrPixels = 8000000",
     "SensitiveOcrText", "MaskedOcrText", "pixels_uploaded", "memory-only",
     "GetForegroundWindow", "RequireWindow", "SameRect", "matches.Count != 1",
