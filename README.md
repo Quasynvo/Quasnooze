@@ -15,7 +15,7 @@
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-6ee7f9?style=flat-square&labelColor=080d19" /></a>
   <img alt="Node.js 22 or newer" src="https://img.shields.io/badge/Node.js-22%2B-a78bfa?style=flat-square&labelColor=080d19" />
   <img alt="Zero runtime dependencies" src="https://img.shields.io/badge/runtime%20deps-0-34d399?style=flat-square&labelColor=080d19" />
-  <img alt="1269 tests passing" src="https://img.shields.io/badge/tests-1269%20passing-6ee7f9?style=flat-square&labelColor=080d19" />
+  <img alt="1286 tests passing" src="https://img.shields.io/badge/tests-1286%20passing-6ee7f9?style=flat-square&labelColor=080d19" />
   <a href="docs/VOICE.md"><img alt="Microphone access is opt in" src="https://img.shields.io/badge/microphone-opt--in-f0abfc?style=flat-square&labelColor=080d19" /></a>
 </p>
 
@@ -28,7 +28,7 @@
   <a href="docs/RESULTS.md">Reproduce the numbers</a>
 </p>
 
-**Quasnooze** is a personal AI assistant that runs on **your own computer**. Ask a question, plan your day, search your documents, set a reminder, or run tools — through the web, Windows voice, Telegram, Discord, Slack, or WhatsApp. Local reasoning comes from [Ollama](https://ollama.com); nothing needs a cloud account. Every tool is risk-classified: read-only work runs immediately, low-risk personal actions (memory, tasks, reminders) run through the same verified path, and sensitive actions — shell, files, system control — ask first.
+**Quasnooze** is a personal AI assistant that runs on **your own computer**. Ask a question, plan your day, search your documents, set a reminder, or run tools — through the web, Windows voice, Telegram, Discord, Slack, Matrix, or WhatsApp. Local reasoning comes from [Ollama](https://ollama.com); nothing needs a cloud account. Every tool is risk-classified: read-only work runs immediately, low-risk personal actions (memory, tasks, reminders) run through the same verified path, and sensitive actions — shell, files, system control — ask first.
 
 Its deterministic fast path answers everyday intents — *“what time is it”, “remind me to call Priya in 15 minutes”* — in **4.3 ms p50 end-to-end instead of a ≥700 ms model round-trip**, with **31/31 labelled intents matched and 0 of 28 look-alike phrasings wrongly acted on** ([measured results](#measured-results)). And when an action claims success, Quasnooze reads the result back: **20/20 injected faults caught, 0 silent wrong-successes**.
 
@@ -42,7 +42,7 @@ npm run demo        # real panel, canned brain — no keys, no Ollama, ~2 second
 - **Control plane** — owner kill switch, identity/ACL retrieval, model gateway + spend cap, durable HITL queue, and A2A worker envelopes that **cannot** inherit shell ([docs/CONTROL-PLANE.md](docs/CONTROL-PLANE.md))
 - **Verified, not just “done”** — file writes, tasks, reminders, and calculations are read back and marked `verified`, `contradicted`, or honestly `unverified`
 - **Zero runtime dependencies** — plain Node.js 22+, no mandatory packages, no CDN, no browser bundle for basic use
-- **Surfaces** — web panel, Windows tray/voice host, CLI, Telegram, Discord, Slack, WhatsApp
+- **Surfaces** — web panel, Windows tray/voice host, CLI, Telegram, Discord, Slack, Matrix, WhatsApp
 - **License** — [MIT](LICENSE), open source
 
 Repository: [github.com/Quasynvo/Quasnooze](https://github.com/Quasynvo/Quasnooze) · Live preview: [quasynvo.github.io/Quasnooze/demo](https://quasynvo.github.io/Quasnooze/demo/) · Full guide: [docs/GUIDE.md](docs/GUIDE.md)
@@ -120,7 +120,7 @@ Every number below ships with its sample size, its method, and a one-command rep
 | Verified execution — fault-injection verdicts | **20/20 · 0 silent wrong-successes** | 20 injected faults | `node --test test/verify.test.js` |
 | Retrieval — Recall@1 / Recall@5 · MRR@5 | **0.93 / 1.00 · 1.00** | 7 answerable + 3 no-answer queries | `node scripts/evaluate-retrieval.js` |
 | Speech command accuracy — clean / accented / noisy / numbers-&-names | **100% / 75.0% / 66.7% / 70.0%** | 48 synthetic text utterances | `npm run speech` |
-| Full regression suite | **1279/1279 passed** | 101 test files, ~68 s | `node --test --test-concurrency=4` |
+| Full regression suite | **1286/1286 passed** | 102 test files, ~68 s | `node --test --test-concurrency=4` |
 
 ### Where Quasnooze loses — kept in the README on purpose
 
@@ -129,7 +129,7 @@ Every number below ships with its sample size, its method, and a one-command rep
 - **Voice latency:** ~1.5 s+ to first sound, silence-only turn-taking — far behind ~200 ms full-duplex research systems. Scored honestly in [docs/COMPETITIVE-FRONTIER.md](docs/COMPETITIVE-FRONTIER.md).
 - **Not measured at all:** physical-microphone accuracy, real-user phrasing, and any named model's intelligence (the conversation bench's live tier uses an in-process mock brain). The speech figures are hand-authored *text* hypotheses scored by the shipped router — no microphone, no acoustic model, no recordings.
 
-> Numbers are from the versioned corpora in `test-fixtures/` (speech corpus CC0-1.0), first measured 5 November 2026 and re-verified 6 December 2026 (`1269/1269` tests and every evaluator below re-run). The committed baselines are the runners' own output — a test compares them byte-for-byte (`npm run bench:check`), so a stale number fails the build instead of sitting here looking measured.
+> Numbers are from the versioned corpora in `test-fixtures/` (speech corpus CC0-1.0), first measured 5 November 2026 and re-verified 13 December 2026 (`1286/1286` tests and every evaluator below re-run). The committed baselines are the runners' own output — a test compares them byte-for-byte (`npm run bench:check`), so a stale number fails the build instead of sitting here looking measured.
 
 ## How it compares
 
@@ -141,7 +141,7 @@ Every number below ships with its sample size, its method, and a one-command rep
 | Permission gate before state-changing actions | ✅ risk tiers + bounded previews | ◐ confirmations for some actions | ◐ varies by harness | ❌ (no actions) |
 | Actions verified by independent read-back | ✅ `verified / contradicted / unverified` | ❌ | ❌ | ❌ |
 | Voice interface | ◐ Windows native + browser analysis | ✅ | ❌ text-first | ❌ |
-| Chat channels (Telegram/Discord/Slack/WhatsApp) | ✅ | ❌ | ✅ | ❌ |
+| Chat channels (Telegram/Discord/Slack/Matrix/WhatsApp) | ✅ | ❌ | ✅ | ❌ |
 | Everyday tools (files, shell, reminders, tasks, docs) | ✅ 24 built-in + MCP | ◐ closed ecosystem | ✅ | ❌ chat only |
 | Runtime dependencies to audit | **0** | n/a (hosted) | hundreds (typical) | varies |
 | License | MIT | proprietary | varies | varies |
@@ -173,7 +173,7 @@ Read-only commands — `ls`, `cat`, `grep`, `git status` and friends run straigh
 
 ```mermaid
 flowchart LR
-  U[You — web · Windows voice · Telegram · Discord · Slack · WhatsApp · CLI] --> S[Local server · Node.js, 0 runtime deps]
+  U[You — web · Windows voice · Telegram · Discord · Slack · Matrix · WhatsApp · CLI] --> S[Local server · Node.js, 0 runtime deps]
   S --> F{Fast path?<br/>5 deterministic intents}
   F -- match --> T[Tools — same permission<br/>gate & honesty checks]
   F -- no match --> B[Ollama by default<br/>LM Studio / llama.cpp / vLLM local<br/>or an opt-in cloud preset]
@@ -255,7 +255,7 @@ Configuration uses `.env` or the process environment — prefer `QUASNOOZE_*` na
 ## Build and verify
 
 ```bash
-node --test --test-concurrency=4   # 1269 tests across 100 files
+node --test --test-concurrency=4   # 1286 tests across 102 files
 node scripts/audit.js               # local audit
 npm run health                      # environment, baselines, speech-corpus freshness
 npm run bench:check                 # re-measures every published number; fails on drift

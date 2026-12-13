@@ -192,7 +192,7 @@ test("models: /model is shared by every channel without calling the LLM", async 
   const { brain } = await import("../src/brain.js");
   const { routeMessage } = await import("../src/channels/router.js");
   try {
-    for (const channel of ["telegram", "discord", "slack", "whatsapp", "web"]) {
+    for (const channel of ["telegram", "discord", "slack", "matrix", "whatsapp", "web"]) {
       const replies = [];
       const start = modelRequests.length;
       const show = await routeMessage({ channel, text: "/model", send: async (text) => replies.push(text) });

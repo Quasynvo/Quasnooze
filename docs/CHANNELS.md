@@ -18,8 +18,9 @@ and echo their id back so you can add it deliberately.
 `/api/approve` under the hood via the callback handler.
 
 **Privacy note.** Telegram is a cloud service; messages pass through Telegram's servers.
-Quasnooze's *processing* is local, but the transport is not. If that matters, use the web panel
-or WhatsApp/Signal-style transports you trust.
+Quasnooze's *processing* is local, but the transport is not. If you prefer a homeserver you
+control, Matrix is supported below; the Matrix bridge only handles plaintext rooms and does not
+implement end-to-end encryption.
 
 ## Discord (~5 minutes)
 
@@ -54,6 +55,36 @@ gateway needs, including resume.
 
 Quasnooze polls `conversations.history` every ~3.5 s rather than using Socket Mode — no public
 URL, no second token, and it replies in-thread when the conversation is threaded.
+
+## Matrix (plain-text rooms; no extra dependency)
+
+1. Create or choose a dedicated Matrix account for the bot and note its full user ID
+   (for example, `@quasnooze:example.org`).
+2. Obtain an access token for that account using your homeserver/client's supported method.
+   Treat it like a password; store it only in your private `.env`.
+3. Join the bot account to the room where you want to talk to it. The bridge does not
+   auto-join room invitations.
+4. Set the homeserver's base URL (for example, `https://matrix.example.org`), the token,
+   and the full Matrix user ID(s) that may use Quasnooze:
+
+   ```env
+   MATRIX_HOMESERVER=https://matrix.example.org
+   MATRIX_ACCESS_TOKEN=your-private-access-token
+   MATRIX_ALLOWED_SENDERS=@you:example.org
+   ```
+
+`MATRIX_ALLOWED_SENDERS` is required. An empty list means the bridge does not connect;
+messages from anyone not listed are silently ignored without a reply. User IDs must match
+exactly. The account can see joined-room history during initial sync, but Quasnooze deliberately
+ignores that first timeline so old messages are never replayed after a restart. New plaintext
+`m.text` messages in joined rooms go through the same agent, session-scoped approvals, and
+router as the other channels. Reply `yes` to allow an action once, or `no` to deny it.
+
+The adapter uses Matrix's Client-Server REST API and long-polling sync with Node's built-in
+`fetch`; it adds no runtime dependency. It does **not** implement Matrix end-to-end encryption,
+so encrypted events are not readable. Use a dedicated unencrypted room and consider the
+homeserver and every room member trusted to see messages and replies. Remote homeservers must
+use HTTPS; plain HTTP is accepted only for loopback development.
 
 ## WhatsApp (optional, unofficial)
 

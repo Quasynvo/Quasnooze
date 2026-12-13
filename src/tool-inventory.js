@@ -89,6 +89,7 @@ export function collectInventorySecrets({ env = process.env, extraSecrets = [] }
   add(config.discord?.token);
   add(config.slack?.token);
   add(config.slack?.appToken);
+  add(config.matrix?.accessToken);
   for (const item of extraSecrets) add(item);
 
   if (env && typeof env === "object") {

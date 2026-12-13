@@ -33,6 +33,7 @@ function cfgWith(overrides = {}) {
     telegram: { token: "" },
     discord: { token: "" },
     slack: { token: "" },
+    matrix: { accessToken: "" },
     whatsapp: { enabled: false },
     ...rest,
   };

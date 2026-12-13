@@ -148,6 +148,7 @@
         "telegram",
         "discord",
         "slack",
+        "matrix",
         "whatsapp",
         "multi-channel",
         "channels",
@@ -159,6 +160,7 @@
         "src/channels/telegram.js",
         "src/channels/discord.js",
         "src/channels/slack.js",
+        "src/channels/matrix.js",
         "src/channels/whatsapp.js",
         "src/channels/ws.js"
       ]

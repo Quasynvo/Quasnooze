@@ -14,7 +14,7 @@ const { ensureData, updateSchedule, loadSchedules } = await import('../src/store
 const { addSchedule, deleteSchedule } = await import('../src/schedules.js');
 const { tick } = await import('../src/scheduler.js');
 const { registerSender } = await import('../src/outbound.js');
-const { runScout, fetchScoutSource, scoutUrl, isPublicAddress, SCOUT_LIMITS } = await import('../src/agent/scout.js');
+const { runScout, fetchScoutSource, scoutUrl, isPublicAddress, validScoutAddress, SCOUT_LIMITS } = await import('../src/agent/scout.js');
 ensureData();
 after(() => rmSync(data, { recursive: true, force: true }));
 const source = 'https://news.example.com/feed';
@@ -26,6 +26,15 @@ function create() {
   return result.schedule;
 }
 function due(id, at) { updateSchedule(id, { nextRun: new Date(at.getTime() - 1000).toISOString() }); }
+
+test('Matrix room IDs are valid durable delivery addresses for scheduled reports', () => {
+  assert.equal(validScoutAddress('matrix:!quasnooze:example.org'), true);
+  assert.equal(validScoutAddress('matrix:room-without-leading-bang'), false);
+  assert.equal(validScoutAddress('matrix:!room:example.org '), false);
+  const result = addSchedule({ task: 'matrix report', when: 'every 5m', address: 'matrix:!quasnooze:example.org', scout });
+  assert.equal(result.ok, true, result.output);
+  deleteSchedule(result.schedule.id);
+});
 
 test('fake clock yields one sourced digest, deduplicates, and never catches up in a storm', async () => {
   const output = [], fetched = [];

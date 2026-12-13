@@ -3,7 +3,8 @@
  *
  * A reminder created on Telegram must arrive on Telegram, not silently in a
  * web panel you are not looking at. Channels register a sender at boot; the
- * scheduler addresses them with a plain `channel:target` string.
+ * scheduler addresses them with a plain `channel:target` string (Matrix uses
+ * the room ID as its target).
  */
 const senders = new Map();
 

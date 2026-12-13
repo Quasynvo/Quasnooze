@@ -22,7 +22,11 @@ export function scoutUrl(input) {
   return url.href;
 }
 export function validScoutAddress(address) {
-  return typeof address === 'string' && /^(?:web:main|(?:telegram|discord|slack):[A-Za-z0-9_-]{1,100})$/.test(address);
+  if (typeof address !== 'string') return false;
+  if (/^(?:web:main|(?:telegram|discord|slack):[A-Za-z0-9_-]{1,100})$/.test(address)) return true;
+  // Matrix room IDs contain punctuation and a server name; they are URL-encoded
+  // by the adapter before use, and are bounded here for durable schedule data.
+  return /^matrix:![^\s\x00-\x1f\x7f]{1,512}$/.test(address);
 }
 export function validateScout(spec) {
   if (!spec || typeof spec !== 'object' || spec.enabled !== true || spec.remoteFetch !== true || !Array.isArray(spec.sources) || spec.sources.length < 1 || spec.sources.length > SCOUT_LIMITS.sources) throw new Error('Scout is disabled or has no explicitly permitted sources.');

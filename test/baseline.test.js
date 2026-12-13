@@ -240,7 +240,7 @@ test("the environment is picked field-by-field: config tokens cannot leak throug
     numCtx: 8192,
     numPredict: 512,
     llm: { provider: "ollama", ollamaModel: "local:7b", openaiKey: CANARY, openaiModel: "cloud-1" },
-    telegram: { token: CANARY }, discord: { token: CANARY }, slack: { token: CANARY },
+    telegram: { token: CANARY }, discord: { token: CANARY }, slack: { token: CANARY }, matrix: { accessToken: CANARY },
   };
   const env = collectEnvironment({
     cfg,
@@ -257,8 +257,8 @@ test("the environment is picked field-by-field: config tokens cannot leak throug
   assert.ok(env.cpu.cores >= 1);
   assert.ok(env.memory_gb > 0);
 
-  // auth key, cloud key, and the three channel tokens are all scan inputs.
-  assert.deepEqual(configuredSecrets(cfg), [CANARY, CANARY, CANARY, CANARY, CANARY]);
+  // Auth, cloud and channel credentials are all scan inputs.
+  assert.deepEqual(configuredSecrets(cfg), [CANARY, CANARY, CANARY, CANARY, CANARY, CANARY]);
   assert.deepEqual(configuredSecrets({ authKey: "abc" }), [], "short non-secret values are not treated as canaries");
 });
 

@@ -45,6 +45,7 @@
     "telegram",
     "discord",
     "slack",
+    "matrix",
     "whatsapp",
     "mcp"
   ],

@@ -3,7 +3,7 @@
  *
  * Every channel hands a plain {channel, text, send} to this module and gets
  * back the same behaviour: approvals, agent turn, chunked reply. That is why
- * Quasnooze behaves identically in Telegram, Discord, Slack, WhatsApp and web.
+ * Quasnooze behaves identically in Telegram, Discord, Slack, Matrix, WhatsApp and web.
  */
 import { formatActionPreview } from "../action-preview.js";
 import { runAgent, answerApproval, answerApprovalFor, pendingApprovalsFor } from "../agent.js";
@@ -43,7 +43,7 @@ function approvalPrompt(description) {
 
 /**
  * @param {object} opts
- * @param {string} opts.channel       "telegram" | "discord" | "slack" | "whatsapp"
+ * @param {string} opts.channel       "telegram" | "discord" | "slack" | "matrix" | "whatsapp"
  * @param {string} opts.text          the incoming message
  * @param {(text: string) => Promise<void>} opts.send
  * @param {string} [opts.sessionId]   keeps per-chat history separate

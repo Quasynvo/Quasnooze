@@ -119,7 +119,15 @@ function recordSessionGrant(sessionId, grantKey) {
  * caller and the channel that draws the buttons share the same id.
  */
 export function createApproval({ channel, sessionId = "", description, preview }) {
-  const secrets = [...previewSecrets(), config.authKey, config.llm.openaiKey, config.telegram.token, config.discord.token, config.slack.token];
+  const secrets = [
+    ...previewSecrets(),
+    config.authKey,
+    config.llm.openaiKey,
+    config.telegram.token,
+    config.discord.token,
+    config.slack.token,
+    config.matrix.accessToken,
+  ];
   description = approvalDescription(description, secrets);
   preview = preview ? sanitizeActionPreview(preview, secrets) : undefined;
   const id = `ap_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
@@ -475,6 +483,7 @@ async function runAgentTurn({
     config.telegram.token,
     config.discord.token,
     config.slack.token,
+    config.matrix.accessToken,
   ];
   if (autonomy === "unattended" && /^\/persona(?:\s|$)/i.test(String(text).trim())) {
     return {text:"Persona commands require an interactive user; no persona settings were changed.",sessionId,trace:[],guard:[],sources:[],ms:0,firstTextMs:null,error:null};

@@ -39,8 +39,11 @@ test("identity subjects are stable and ACL is fail-closed", () => {
   const a = subject({ channel: "web", sessionId: "s1" });
   const b = subject({ channel: "web", sessionId: "s1" });
   const c = subject({ channel: "telegram", sessionId: "s1" });
+  const matrix = subject({ channel: "matrix", sessionId: "s1" });
   assert.equal(a.id, b.id);
   assert.notEqual(a.id, c.id);
+  assert.equal(matrix.channel, "matrix");
+  assert.notEqual(a.id, matrix.id);
   assert.equal(tenantId().length > 0, true);
 
   const doc = { text: "secret", acl: stampAcl(a) };

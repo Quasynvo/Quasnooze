@@ -214,6 +214,7 @@ function ledgerSecrets() {
     config.telegram?.token,
     config.discord?.token,
     config.slack?.token,
+    config.matrix?.accessToken,
   ].filter((v) => typeof v === "string" && v.length >= 4);
 }
 
