@@ -9,6 +9,7 @@ import { config } from "../config.js";
 import { startTelegram } from "./telegram.js";
 import { startDiscord } from "./discord.js";
 import { startSlack } from "./slack.js";
+import { startMatrix } from "./matrix.js";
 import { startWhatsApp } from "./whatsapp.js";
 
 export async function startChannels(log = console) {
@@ -18,6 +19,7 @@ export async function startChannels(log = console) {
     telegram: config.telegram.token ? "starting" : "off",
     discord: config.discord.token ? "starting" : "off",
     slack: config.slack.token ? "starting" : "off",
+    matrix: config.matrix.accessToken ? "starting" : "off",
     whatsapp: config.whatsapp.enabled ? "starting" : "off",
   };
 
@@ -39,6 +41,7 @@ export async function startChannels(log = console) {
   await boot("telegram", () => startTelegram(log));
   await boot("discord", () => startDiscord(log));
   await boot("slack", () => startSlack(log));
+  await boot("matrix", () => startMatrix(log));
   await boot("whatsapp", () => startWhatsApp(log));
 
   return {

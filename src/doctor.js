@@ -283,6 +283,7 @@ export async function runDoctor({
     ["telegram", Boolean(cfg.telegram?.token)],
     ["discord", Boolean(cfg.discord?.token)],
     ["slack", Boolean(cfg.slack?.token)],
+    ["matrix", Boolean(cfg.matrix?.accessToken)],
     ["whatsapp", Boolean(cfg.whatsapp?.enabled)],
   ].filter(([, on]) => on).map(([name]) => name);
   checks.push(

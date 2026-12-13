@@ -198,6 +198,11 @@ export const config = Object.freeze({
     token: env.SLACK_BOT_TOKEN || "",
     channelIds: list(env.SLACK_CHANNEL_IDS),
   }),
+  matrix: Object.freeze({
+    homeserver: String(env.MATRIX_HOMESERVER || "").trim(),
+    accessToken: String(env.MATRIX_ACCESS_TOKEN || "").trim(),
+    allowedSenders: list(env.MATRIX_ALLOWED_SENDERS),
+  }),
   whatsapp: Object.freeze({
     enabled: bool(env.WHATSAPP_ENABLED, false),
     allowedNumbers: list(env.WHATSAPP_ALLOWED_NUMBERS),

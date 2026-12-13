@@ -140,6 +140,7 @@ export function configuredSecrets(cfg = {}) {
     cfg?.telegram?.token,
     cfg?.discord?.token,
     cfg?.slack?.token,
+    cfg?.matrix?.accessToken,
   ].filter((v) => typeof v === "string" && v.length >= 4);
 }
 

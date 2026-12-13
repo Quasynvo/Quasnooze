@@ -12,7 +12,7 @@
 import { createHash } from "node:crypto";
 import { config } from "../config.js";
 
-const CHANNELS = new Set(["web", "cli", "telegram", "discord", "slack", "whatsapp", "desktop", "system"]);
+const CHANNELS = new Set(["web", "cli", "telegram", "discord", "slack", "matrix", "whatsapp", "desktop", "system"]);
 
 export function normalizeChannel(channel) {
   const c = String(channel || "web").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 32);
