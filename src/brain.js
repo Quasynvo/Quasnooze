@@ -645,6 +645,50 @@ function modelError(message, status = 400) {
   return error;
 }
 
+const MODEL_NAME = /^[a-zA-Z0-9][a-zA-Z0-9._:/@+-]*$/;
+
+function isLoopbackUrl(value) {
+  try {
+    const host = new URL(value).hostname.toLowerCase();
+    return host === "localhost" || host.endsWith(".localhost") || host === "::1" || host === "[::1]" || /^127(?:\.\d{1,3}){3}$/.test(host);
+  } catch {
+    return false;
+  }
+}
+
+async function installedOllamaModel(model, label = "Model") {
+  if (typeof model !== "string" || model.length > 200 || !MODEL_NAME.test(model)) {
+    throw modelError(`${label} must use letters, digits, dots, underscores, colons, slashes, @, + or - (max 200 characters).`);
+  }
+  let available;
+  try { available = (await ollama.probe()).models; }
+  catch { throw modelError("Ollama is unreachable; start it with ollama serve and retry.", 502); }
+  let selected = model;
+  if (!available.includes(selected) && available.includes(`${selected}:latest`)) selected += ":latest";
+  if (!available.includes(selected)) throw modelError(`${label} is not installed in Ollama; pull it first or choose a listed model.`);
+  return selected;
+}
+
+async function ollamaModelDetails(model) {
+  try {
+    const res = await fetch(`${config.llm.ollamaUrl}/api/show`, {
+      method: "POST",
+      redirect: "error",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ model }),
+      signal: AbortSignal.timeout(2500),
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+function reportsVision(details) {
+  return Array.isArray(details?.capabilities) && details.capabilities.some((capability) => String(capability).toLowerCase() === "vision");
+}
+
 /** One command implementation for messaging channels and the web SSE endpoint.
  * Bare names select local Ollama. Sending history to a cloud provider requires
  * an explicit `openai/` prefix and a server-side configured credential/endpoint.
@@ -673,24 +717,49 @@ export async function modelCommand(text) {
 export const brain = {
   get active() { return Object.freeze({ ...(runtimeModel || configuredModel()) }); },
 
+  // A runtime `/model openai/...` is an explicit choice to use the configured
+  // compatible endpoint. At boot, only a cloud preset counts as that choice;
+  // local OpenAI-compatible presets remain local.
+  get cloudSelected() {
+    if (runtimeModel) return runtimeModel.provider === "openai";
+    return config.llm.provider === "openai" && !config.llm.presetLocal;
+  },
+
   get provider() { return PROVIDERS[this.active.provider]; },
 
   resetModel() { runtimeModel = null; },
+
+  /** Resolve the owner-configured local vision model without mutating /model. */
+  async resolveVisionModel() {
+    if (!config.llm.visionModel) throw modelError("VISION_MODEL is not configured.");
+    if (!isLoopbackUrl(config.llm.ollamaUrl)) {
+      throw modelError("VISION_MODEL routing requires a loopback OLLAMA_URL so image data stays on this machine.");
+    }
+    const model = await installedOllamaModel(config.llm.visionModel, "VISION_MODEL");
+    const details = await ollamaModelDetails(model);
+    if (Array.isArray(details?.capabilities) && !reportsVision(details)) {
+      throw modelError(`VISION_MODEL ${model} does not report vision capability. Choose an installed Ollama model that supports images.`);
+    }
+    return Object.freeze({ provider: "ollama", model });
+  },
+
+  /** Unknown/unsupported Ollama metadata is not proof that a model can see. */
+  async ollamaModelSupportsVision(model) {
+    if (!isLoopbackUrl(config.llm.ollamaUrl)) return false;
+    let installed;
+    try { installed = await installedOllamaModel(model, "Active model"); }
+    catch { return false; }
+    const details = await ollamaModelDetails(installed);
+    return reportsVision(details);
+  },
 
   async setModel(selection) {
     if (!selection || typeof selection !== "object" || Array.isArray(selection)) throw modelError("Expected { provider, model }.");
     if (Object.keys(selection).some((key) => !["provider", "model"].includes(key))) throw modelError("Only provider and model can be changed at runtime.");
     const { provider, model } = selection;
     if (typeof provider !== "string" || !Object.hasOwn(PROVIDERS, provider)) throw modelError("Provider must be ollama, openai or mock.");
-    if (typeof model !== "string" || model.length > 200 || !/^[a-zA-Z0-9][a-zA-Z0-9._:/@+-]*$/.test(model)) throw modelError("Model must use letters, digits, dots, underscores, colons, slashes, @, + or - (max 200 characters).");
-    let selected = model;
-    if (provider === "ollama") {
-      let available;
-      try { available = (await ollama.probe()).models; }
-      catch { throw modelError("Ollama is unreachable; start it with ollama serve and retry.", 502); }
-      if (!available.includes(selected) && available.includes(`${selected}:latest`)) selected += ":latest";
-      if (!available.includes(selected)) throw modelError("Model is not installed in Ollama; pull it first or choose a listed model.");
-    }
+    if (typeof model !== "string" || model.length > 200 || !MODEL_NAME.test(model)) throw modelError("Model must use letters, digits, dots, underscores, colons, slashes, @, + or - (max 200 characters).");
+    const selected = provider === "ollama" ? await installedOllamaModel(model) : model;
     if (provider === "openai" && !config.llm.openaiKey) throw modelError("OPENAI_API_KEY is not configured; configure the endpoint and key before selecting openai.");
     if (provider === "mock" && model !== "mock") throw modelError("The mock provider only supports model 'mock'.");
     // No URL, credential or .env mutation is accepted through this interface.
@@ -710,10 +779,11 @@ export const brain = {
   },
 
   async chat(messages, options = {}) {
-    const { selection = this.active, onDelta, ...rest } = options;
+    const { selection = this.active, onDelta, allowFallback = true, ...rest } = options;
     if (rest.maxTokens !== undefined) rest.maxTokens = Math.max(1, Math.min(ctx.numPredict, Number.isFinite(rest.maxTokens) ? Math.floor(rest.maxTokens) : ctx.numPredict));
     const stream = onDelta ? new AssistantTextStream(onDelta) : null;
-    const chain = this.plan({ provider: selection.provider, model: rest.model || selection.model });
+    const selected = { provider: selection.provider, model: rest.model || selection.model };
+    const chain = allowFallback ? this.plan(selected) : [{ ...selected, role: "primary" }];
     const names = chain.map((candidate) => candidate.provider);
 
     const router = new ResilientRouter(

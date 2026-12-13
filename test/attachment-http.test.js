@@ -39,7 +39,8 @@ let modelPort;
 let pinch;          // the real server
 let pinchPort;
 let dataDir;
-let received = [];  // request bodies the model saw
+let received = [];  // local Ollama chat request bodies the model saw
+let cloudReceived = []; // explicitly selected OpenAI-compatible chat requests
 
 function listen(server) {
   return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server.address().port)));
@@ -59,20 +60,39 @@ async function waitFor(url, tries = 100) {
 }
 
 before(async () => {
-  model = createServer((req, res) => {
-    let body = "";
-    req.on("data", (c) => (body += c));
-    req.on("end", () => {
-      try {
-        received.push(JSON.parse(body));
-      } catch {
-        received.push({ raw: body });
-      }
-      res.writeHead(200, { "content-type": "application/x-ndjson" });
-      // The shape Ollama streams back.
-      res.write(JSON.stringify({ message: { role: "assistant", content: "The file says so." }, done: false }) + "\n");
-      res.end(JSON.stringify({ message: { role: "assistant", content: "" }, done: true }) + "\n");
-    });
+  model = createServer(async (req, res) => {
+    if (req.method === "GET" && req.url === "/api/tags") {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ models: [{ name: "fake-text-model" }, { name: "fake-vision-model" }] }));
+      return;
+    }
+    let raw = "";
+    for await (const chunk of req) raw += chunk;
+    let body = {};
+    try { body = raw ? JSON.parse(raw) : {}; }
+    catch { body = { raw }; }
+
+    if (req.method === "POST" && req.url === "/api/show") {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ capabilities: body.model === "fake-vision-model" ? ["completion", "vision"] : ["completion", "tools"] }));
+      return;
+    }
+    if (req.method === "POST" && req.url === "/v1/chat/completions") {
+      cloudReceived.push(body);
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.end(`data: ${JSON.stringify({ choices: [{ delta: { content: "The selected endpoint received the image." }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`);
+      return;
+    }
+    if (req.method !== "POST" || req.url !== "/api/chat") {
+      res.writeHead(404);
+      res.end();
+      return;
+    }
+    received.push(body);
+    res.writeHead(200, { "content-type": "application/x-ndjson" });
+    // The shape Ollama streams back.
+    res.write(JSON.stringify({ message: { role: "assistant", content: "The file says so." }, done: false }) + "\n");
+    res.end(JSON.stringify({ message: { role: "assistant", content: "" }, done: true }) + "\n");
   });
   modelPort = await listen(model);
 
@@ -88,7 +108,11 @@ before(async () => {
       PINCH_WORKSPACE: dataDir,
       LLM_PROVIDER: "ollama",
       OLLAMA_URL: `http://127.0.0.1:${modelPort}`,
-      OLLAMA_MODEL: "fake-vision-model",
+      OLLAMA_MODEL: "fake-text-model",
+      VISION_MODEL: "fake-vision-model",
+      LLM_FALLBACK: "openai",
+      OPENAI_BASE_URL: `http://127.0.0.1:${modelPort}/v1`,
+      OPENAI_API_KEY: "attachment-test-key",
     },
     stdio: "ignore",
   });
@@ -134,6 +158,46 @@ test("a PDF uploaded through the API is text the model actually receives", async
   assert.match(sent, /Quarterly revenue rose 12 percent/, "the document text must reach the model");
   assert.match(sent, /untrusted-document/, "it must arrive labelled as data");
   assert.match(sent, /what number is in the report\?/, "and the question must still be there");
+});
+
+test("an uploaded image reaches the configured local vision model for one turn only", async () => {
+  received = [];
+  cloudReceived = [];
+  const imageBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const upload = await fetch(`http://127.0.0.1:${pinchPort}/api/attach`, {
+    method: "POST",
+    headers: { "x-filename": "screenshot.png", "x-quasnooze-session": "image-e2e" },
+    body: imageBytes,
+  });
+  assert.equal(upload.status, 200);
+  const info = await upload.json();
+  assert.equal(info.kind, "image");
+  assert.equal(info.images, 1);
+
+  const chat = await fetch(`http://127.0.0.1:${pinchPort}/api/chat`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ text: "describe this picture", sessionId: "image-e2e", attachments: [info.id] }),
+  });
+  const events = await chat.text();
+  assert.equal(chat.status, 200);
+  assert.match(events, /fake-vision-model/);
+  assert.match(events, /this image turn only/);
+  assert.equal(received.length, 1);
+  assert.equal(received[0].model, "fake-vision-model");
+  const userMessage = received[0].messages.findLast((message) => message.role === "user");
+  assert.deepEqual(userMessage.images, [imageBytes.toString("base64")]);
+  assert.equal(cloudReceived.length, 0, "a local image turn never uses the configured cloud fallback");
+
+  received = [];
+  await (await fetch(`http://127.0.0.1:${pinchPort}/api/chat`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ text: "ordinary follow-up", sessionId: "image-e2e" }),
+  })).text();
+  assert.equal(received[0].model, "fake-text-model", "automatic vision routing does not change the active model");
+  assert.equal(received[0].messages.some((message) => message.images?.length), false, "the one-turn image is not retained in session history");
+  assert.equal(cloudReceived.length, 0);
 });
 
 test("an attachment id is single-use: the next message does not carry it", async () => {

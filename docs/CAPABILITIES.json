@@ -1,7 +1,7 @@
 {
   "$comment": "Quasnooze's capability inventory. Every entry claims evidence — a file or symbol a reader can open. scripts/market.js refuses to credit a capability it cannot prove, and refuses to propose one marked out-of-scope however unanimous the market is. Update this file when a capability lands or dies; a stale inventory makes every comparison wrong in the flattering direction.",
   "$policy": "in-scope may be proposed. settled has been decided and is only shown so the decision stays visible. out-of-scope contradicts the product identity in .github/prompts/self-improvement.md; the researcher reports it and the proposer is forbidden from acting on it.",
-  "updated": "2026-12-06",
+  "updated": "2026-12-13",
   "capabilities": [
     {
       "id": "local-model",
@@ -330,11 +330,17 @@
         "photo",
         "image recognition"
       ],
-      "status": "missing",
+      "status": "have",
       "policy": "in-scope",
       "evidence": [
-        "src/brain.js: text-only message shape"
-      ]
+        "src/config.js: VISION_MODEL is a local-only per-image-turn setting",
+        "src/brain.js: resolveVisionModel, Ollama vision capability check, Ollama images[] and OpenAI-compatible image_url payloads",
+        "src/agent.js: image-turn model snapshot, local-only routing and fallback suppression",
+        "src/attachments.js: bounded image passthrough in memory",
+        "test/attachment-http.test.js: HTTP upload reaches the configured local vision model for one turn without changing /model",
+        "test/image-routing.test.js: configured and active Ollama vision routing, fallback suppression, per-turn selection snapshot, unverified-model refusal, and explicit cloud-preset versus local OpenAI-compatible routing"
+      ],
+      "note": "Local image turns use an installed VISION_MODEL or an Ollama model that reports vision support; the route is turn-scoped, loopback-only, and never falls back to a cloud provider. Without a verified local vision model, Quasnooze explains that it did not send the image. A cloud provider receives an image only when the owner already selected it."
     },
     {
       "id": "rag-documents",

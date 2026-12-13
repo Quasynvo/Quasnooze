@@ -84,7 +84,7 @@ the contents along with your next message.
 | Text, code, CSV, JSON, logs | Read directly. Anything that decodes as UTF-8 and is mostly printable. |
 | PDF | Text is extracted from the page streams. Scanned PDFs — a photo of a page — have no text to extract and Quasnooze says so rather than sending nothing. |
 | DOCX | `word/document.xml` is read out of the zip. |
-| Images (PNG, JPEG, WebP, GIF) | Passed to the model itself, so this needs a **vision-capable model** — `llava`, `qwen2-vl` or similar in Ollama. Without one, Quasnooze will say it cannot see the image instead of guessing. |
+| Images (PNG, JPEG, WebP, GIF) | Local turns use `VISION_MODEL` (an installed, vision-capable Ollama model) or the active Ollama model only when `/api/show` reports vision support. Otherwise Quasnooze explains that it did not send the image. A local image turn never falls back to cloud. If you explicitly select a cloud preset, the image is sent to that configured provider. |
 | Audio | Points you at `WHISPER_URL`; transcription is a separate path. |
 | Anything else | Told plainly what was not read, rather than silently ignored. |
 
@@ -456,6 +456,8 @@ The honest table. No "we respect your privacy" paragraph — a list.
 | Action | What goes out | Where |
 |---|---|---|
 | Chat with `LLM_PROVIDER=ollama` | **Nothing.** | your CPU/GPU |
+| Image turn with a local selection | **Nothing leaves the machine.** Uses a loopback Ollama vision model or refuses with setup guidance; cloud fallback is disabled for that turn. | your CPU/GPU |
+| Image turn with an explicitly selected cloud preset | the prompt and attached image | that selected provider's API |
 | Chat with `LLM_PROVIDER=openai` | your prompts and tool results | that provider's API |
 | `search_web` | the search query | DuckDuckGo |
 | `search_web` page fetch | the URL | that website |
@@ -768,6 +770,7 @@ flags and inherited OS variables are exceptions, documented below. The ones that
 |---|---|---|
 | `LLM_PROVIDER` | `ollama` | `ollama` \| `openai` \| `mock` |
 | `OLLAMA_MODEL` | `qwen2.5-coder:7b` | any model you have pulled |
+| `VISION_MODEL` | unset | optional installed vision-capable Ollama model, used for local image turns only; must use a loopback Ollama endpoint |
 | `QUASNOOZE_KEY` | — | shared secret for panel + API; the wizard generates one |
 | `QUASNOOZE_WORKSPACE` | `~` | the **only** roots the agent may touch — narrow this |
 | `QUASNOOZE_AUTO_APPROVE` | `false` | skip the approval gate for everything (don't) |
