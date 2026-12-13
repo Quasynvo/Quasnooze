@@ -40,6 +40,24 @@ LLM_PROVIDER=groq
 GROQ_API_KEY=gsk_…
 ```
 
+## Images and vision models
+
+For local image turns, set `VISION_MODEL` to an installed, vision-capable Ollama
+model. Quasnooze resolves it for the image turn only; it does not change the
+active `/model` selection or rewrite `.env`.
+
+```env
+VISION_MODEL=llava:7b
+```
+
+The configured vision route requires `OLLAMA_URL` to use a loopback address, and
+a local image turn disables all provider fallback, including `LLM_FALLBACK=openai`.
+If no local vision model is configured, Quasnooze checks whether the active Ollama
+model reports the `vision` capability; if it cannot verify that, it explains how to
+configure `VISION_MODEL` and does not send the image. An explicitly selected cloud
+preset can receive images through its configured endpoint; the UI reports that
+choice before the request.
+
 ## Rules that do not bend
 
 - **Overrides win.** `OPENAI_BASE_URL`, `OPENAI_API_KEY`, `OPENAI_MODEL`

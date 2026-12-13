@@ -98,6 +98,9 @@ export const config = Object.freeze({
     presetLocal: resolved.local,
     ollamaUrl: resolved.transport === "ollama" ? resolved.baseUrl : (env.OLLAMA_URL || "http://127.0.0.1:11434").replace(/\/$/, ""),
     ollamaModel: env.OLLAMA_MODEL || "qwen2.5-coder:7b",
+    // Optional local-only route for image turns. Never used as a provider
+    // fallback; an image turn must not silently cross the local/cloud boundary.
+    visionModel: String(env.VISION_MODEL || "").trim(),
     ollamaThink: bool(env.OLLAMA_THINK, false),
     openaiBaseUrl: resolved.transport === "openai" ? resolved.baseUrl : (env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/$/, ""),
     openaiKey: resolved.transport === "openai" ? resolved.key : (env.OPENAI_API_KEY || ""),

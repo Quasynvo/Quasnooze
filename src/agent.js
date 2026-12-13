@@ -481,7 +481,9 @@ async function runAgentTurn({
   }
   const command = attachments.length ? null : personaCommand(text, sessionId);
   if (command !== null) return {text:command,sessionId,trace:[],guard:[],sources:[],ms:0,firstTextMs:null,error:null};
-  const activeModel = brain.active; // Pin provider/model for the entire tool loop.
+  const selectedModel = brain.active; // One immutable owner selection for the whole turn.
+  const selectedCloud = brain.cloudSelected; // Capture consent at turn start; later /model changes cannot widen it.
+  let activeModel = selectedModel; // May become a turn-only local vision selection.
   const startedAt = Date.now();
   // The server passes the instant the request arrived; a channel, the CLI or a
   // test has no such instant and anchors on this turn's start instead. Either
@@ -502,6 +504,54 @@ async function runAgentTurn({
     sources: [],
     ms: Date.now() - startedAt,
   });
+
+  const imageTurn = attachments.some((attachment) => Array.isArray(attachment?.images) && attachment.images.length > 0);
+  let localImageTurn = false;
+  let imageRouteNotice = "";
+  const refuseImageTurn = (detail) => {
+    const reply = `I couldn't analyze the attached image locally: ${detail} ` +
+      "Set VISION_MODEL to an installed, vision-capable Ollama model, reattach the image, and retry. " +
+      "The image was not sent to any model or cloud service.";
+    const attached = attachments.map((attachment) => ({
+      name: attachment.name,
+      kind: attachment.kind,
+      bytes: attachment.bytes,
+      chars: (attachment.text || "").length,
+      images: (attachment.images || []).length,
+    }));
+    appendMessage(sessionId, {
+      role: "user",
+      content: text,
+      ...(attached.length ? { attachments: attached, excerpt: attachments.map((attachment) => attachment.text || "").join("\n").slice(0, 2000) } : {}),
+    });
+    appendMessage(sessionId, { role: "assistant", content: reply, trace: [], guard: [] });
+    return simpleTurn(reply);
+  };
+
+  if (imageTurn && !selectedCloud) {
+    if (config.llm.visionModel) {
+      try {
+        activeModel = await brain.resolveVisionModel();
+      } catch (error) {
+        return refuseImageTurn(error?.message || "the configured local vision model could not be verified");
+      }
+      localImageTurn = true;
+      imageRouteNotice = `Using local Ollama vision model ${activeModel.model} for this image turn only; your selected model remains ${selectedModel.model} and cloud fallback is disabled`;
+    } else if (selectedModel.provider === "ollama" && await brain.ollamaModelSupportsVision(selectedModel.model)) {
+      localImageTurn = true;
+      imageRouteNotice = `Using active local vision model ${activeModel.model} for this image turn; cloud fallback is disabled`;
+    } else {
+      const detail = selectedModel.provider === "ollama"
+        ? `The active Ollama model ${selectedModel.model} is not verified as vision-capable.`
+        : `The active local model ${selectedModel.provider}/${selectedModel.model} is not verified as vision-capable.`;
+      return refuseImageTurn(detail);
+    }
+  } else if (imageTurn && selectedCloud) {
+    onEvent({
+      type: "status",
+      message: `Using your selected ${activeModel.provider}/${activeModel.model} endpoint for this image turn; the image will be sent to that endpoint.`,
+    });
+  }
 
   // Explicit human slash command only; model/tool output cannot select a repo
   // or approve a worktree. A worktree is not a sandbox and has shared Git data.
@@ -1020,7 +1070,11 @@ async function runAgentTurn({
       break;
     }
     rounds = round + 1;
-    onEvent({ type: "status", message: round === 0 ? (macroFast ? "running macro" : "thinking") : "thinking again" });
+    const thinkingStatus = round === 0 ? (macroFast ? "running macro" : "thinking") : "thinking again";
+    onEvent({
+      type: "status",
+      message: round === 0 && imageRouteNotice ? `${imageRouteNotice}; ${thinkingStatus}` : thinkingStatus,
+    });
 
     let out;
     if (round === 0 && macroFast) {
@@ -1031,6 +1085,7 @@ async function runAgentTurn({
         // usually produce no text, so this costs nothing when it does not apply.
         out = await brain.chat(messages, {
           selection: activeModel,
+          allowFallback: !localImageTurn,
           tools: talkOnly ? [] : toolSchemas(),
           ...(pinnedSkillMessage ? { mustKeep: [pinnedSkillMessage] } : {}),
           ...(talkOnly ? { maxTokens: social ? 128 : 256, think: false } : {}),
@@ -1175,7 +1230,7 @@ async function runAgentTurn({
           const repair = await brain.chat([
             { role: "system", content: "Repair the tool arguments once. Do not guess missing values. Call only the same tool with corrected arguments; if you cannot, explain instead." },
             { role: "user", content: `Original request: ${JSON.stringify(String(text).slice(0, 4000))}\nTool: ${String(call.name).slice(0, 100)}\nArguments: ${call.parseError && typeof call.rawArguments === "string" ? JSON.stringify(call.rawArguments).slice(0, 8000) : JSON.stringify(call.arguments).slice(0, 8000)}\nValidation error: ${invalid.slice(0, 1500)}` },
-          ], { selection: activeModel, tools: available, maxTokens: 700, think: false });
+          ], { selection: activeModel, allowFallback: !localImageTurn, tools: available, maxTokens: 700, think: false });
           tokens += repair.tokens || 0;
           const candidate = repair.toolCalls?.length === 1 ? repair.toolCalls[0] : null;
           if (tool && candidate?.name === call.name && !candidate.parseError && !validateArgs(tool, candidate.arguments)) {
@@ -1775,6 +1830,7 @@ async function runAgentTurn({
         try {
           redraft = await brain.chat(corrective, {
             selection: activeModel,
+            allowFallback: !localImageTurn,
             tools: [],
             maxTokens: 700,
             think: false,

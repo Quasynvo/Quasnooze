@@ -381,7 +381,7 @@ export function extract(buffer, name = "") {
       ...base,
       text: "",
       images: [buffer.toString("base64")],
-      note: "images are passed to the model, not parsed. Without a vision-capable model Quasnooze will say it cannot see it.",
+      note: "images are passed to a vision-capable model, not parsed. Local turns use VISION_MODEL or an Ollama model that reports vision support; otherwise Quasnooze explains that the image was not sent.",
     };
   }
 
