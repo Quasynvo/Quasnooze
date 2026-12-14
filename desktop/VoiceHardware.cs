@@ -69,8 +69,10 @@ public static class QuasnoozeVoiceHardware {
 
     static List<Dictionary<string, object>> ExistingTrials(Dictionary<string, object> existing) {
         var trials = new List<Dictionary<string, object>>();
-        if (existing == null || !existing.ContainsKey("trials")) return trials;
-        var rows = existing["trials"] as object[];
+        if (existing == null) return trials;
+        object trialsValue;
+        if (!existing.TryGetValue("trials", out trialsValue)) return trials;
+        var rows = trialsValue as object[];
         if (rows == null) return trials;
         foreach (var row in rows) {
             var trial = row as Dictionary<string, object>;
