@@ -63,6 +63,54 @@ claim that browser audio never leaves the device was wrong and has been correcte
 
 ---
 
+## Cancellation: what it does and what it does not
+
+Barge-in here means one thing: you interrupt, the turn stops (issue #169). Both
+doors — your voice and your keyboard — go through one path (`bargeIn()` in the
+panel, `interruptTurn()` on the deck), so typed input during playback does
+exactly what speech does.
+
+**What it does:**
+
+- **It stops the audio now.** `speechSynthesis.cancel()` runs in the same tick as
+  the interrupt, not on a timer: playback stops well inside the 150 ms budget.
+  The turn is marked `interrupted` — its own state, never an error state — with
+  one visible mark in the thread.
+- **It aborts the turn.** The client aborts its fetch; the server reads the
+  closed response as the same interrupt and cancels the in-flight provider
+  request itself, not just our reading of it. An already-approved tool call is
+  never started after the interrupt: the signal is checked after the approval
+  resolves and again before execution, and a pending approval is answered *no* on
+  the way out. Cancellation is not approval — it can only ever deny, and it never
+  widens a permission or marks work done.
+- **It records its own outcome.** Interrupted turns land in `telemetry.ndjson`
+  with `outcome: "interrupted"` and `error: null`, and `stats()` counts them on
+  their own line (`interrupted`, `interruptedRate`) — separate from failures, and
+  never wearing `STREAM_CUT`, which means a stream that broke, not one somebody
+  stopped.
+
+**What it does not do:**
+
+- **It does not make the model forget the request.** Cancelling stops *our* side.
+  The request may already have reached the provider, and tokens it produced
+  before the abort exist there. The conversation history on this machine keeps
+  whatever ran — completed steps keep their receipts — and the next turn can read
+  them. "Interrupted" means stopped, not erased.
+- **It is not full-duplex.** Speech starts from a completed answer. Interrupting
+  a reply that is already playing stops it; it does not stream the model's tokens
+  as audio as they arrive.
+- **The voice door needs an open microphone.** The mic starts muted, so voice
+  interruption applies when dictation or the wake gate is running; typed input
+  interrupts with no microphone at all.
+- **It does not undo completed work.** A file written before the interrupt stays
+  written, and the receipts say so. Nothing about an interruption marks work done
+  that did not run.
+
+The Windows voice host's native TTS path is unchanged: the browser panel does
+not interrupt native playback — see *What is not claimed* below.
+
+---
+
 ## Reproduce
 
 ```bash
@@ -203,8 +251,11 @@ the visualiser draws. There is no model and no dependency:
 - **Timing is frame-quantised.** The endpoint lands within one animation frame of
   the window (the test allows one 60 ms frame), and the analyser's own smoothing
   adds a little. It is not a sample-accurate VAD.
-- **Not barge-in.** It does not detect speech while the assistant is talking, and
-  it does not interrupt playback.
+- **Not barge-in by itself.** The endpointer only segments your utterance; it does
+  not watch the assistant's playback. The panel around it does interrupt — see
+  [Cancellation](#cancellation-what-it-does-and-what-it-does-not) — so speech
+  during a reply stops the audio, but that is the panel's interrupt path, not
+  this detector.
 - **Not a wake word in the security sense.** There is a wake *gate* (above), but
   it is a convenience trigger: recordings replay it, nearby people trigger it, and
   it authenticates nobody. Background listening still needs the Windows voice host,
@@ -325,10 +376,12 @@ probe on page load is a metadata request with no microphone access. No audio fil
 is written and no transcript is sent anywhere as telemetry — the chunk is POSTed
 and dropped.
 
-**Barge-in is not claimed.** If a reply is speaking when you start dictating, the
-old speech is cancelled where the browser supports it; where it does not, the page
-says the capability is unavailable rather than pretending the overlap worked.
-This remains one utterance at a time, not full-duplex conversation.
+**Partial barge-in, honestly scoped.** If a reply is speaking when you start
+dictating, the old speech is cancelled where the browser supports it; where it
+does not, the page says the capability is unavailable rather than pretending the
+overlap worked. The first sound of your dictation also interrupts an in-flight
+turn — see [Cancellation](#cancellation-what-it-does-and-what-it-does-not). This
+remains one utterance at a time, not full-duplex conversation.
 
 ## How accurate is it
 
@@ -445,8 +498,10 @@ flattering direction, and a reader who can open the code, run the test and hear 
 
 ## What is not claimed
 
-- Not full-duplex conversation or barge-in. Speech starts from a completed answer, not streamed
-  tokens; see [CONVERSATION.md](CONVERSATION.md#spoken-back-and-forth).
+- Not full-duplex conversation. Speech starts from a completed answer, not streamed
+  tokens; see [CONVERSATION.md](CONVERSATION.md#spoken-back-and-forth). Interrupting a
+  reply that is already playing stops it — see [Cancellation](#cancellation-what-it-does-and-what-it-does-not) —
+  but stopping a reply is not talking over one.
 - Not local browser recognition. A browser recogniser may send audio to its vendor; local
   dictation (above) is the path that keeps audio on your machine, and the Windows voice host
   remains the only always-on local recogniser.
@@ -463,9 +518,10 @@ flattering direction, and a reader who can open the code, run the test and hear 
   optional Whisper adapter remains request/response, and nothing here turns it into a stream.
 - Not a wake word as a security boundary. The opt-in gate (`voice-04`) is off by default, disarms on page
   hide, and only decides when to listen; it is defeated by a recording, so nothing may gate approval on it.
-- Not barge-in. There is no always-on listener: the mic starts muted. Overlapping
-  a reply is best-effort — old speech is cancelled where the browser supports it, and the page says so
-  when it does not.
+- Not barge-in without an open microphone. There is no always-on listener: the mic starts muted,
+  so the voice door only applies while dictation or the wake gate is running; typed input
+  interrupts with no microphone at all. Overlapping a reply is best-effort — old speech is
+  cancelled where the browser supports it, and the page says so when it does not.
 - Not a claim that browser recognition is private. That path may send audio to the browser vendor
   and is labelled as such; local dictation is the path that keeps audio on your machine.
 - Not a speech-recognition accuracy claim. The word error rate in

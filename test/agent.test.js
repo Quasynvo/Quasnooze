@@ -19,6 +19,9 @@ const modelRequests = [];
 let tagsFail = false;
 let replyOverride = null, streamWithoutNewline = false;
 let modelFailure = false, modelRedirect = false, redirectedRequests = 0;
+// Issue #169: hold the next provider response open so a turn can be aborted
+// mid-request, and watch whether the request itself is torn down.
+let hangNext = false, hangHits = 0, providerRequestAborted = false;
 const modelServer = createServer(async (req, res) => {
   if (req.url === "/redirect-target") { redirectedRequests++; return res.end("{}"); }
   if (req.url === "/api/tags") {
@@ -29,6 +32,14 @@ const modelServer = createServer(async (req, res) => {
   for await (const chunk of req) raw += chunk;
   const body = JSON.parse(raw);
   modelRequests.push({ path: req.url, body });
+  if (hangNext) {
+    hangNext = false;
+    hangHits += 1;
+    res.on("close", () => {
+      if (!res.writableEnded) providerRequestAborted = true;
+    });
+    return; // never respond — the client's abort is what ends this
+  }
   const local = req.url === "/api/chat";
   if (local && modelFailure) { res.writeHead(404); return res.end(JSON.stringify({ error: "model not found" })); }
   if (local && modelRedirect) { res.writeHead(302, { location: "/redirect-target" }); return res.end(); }
@@ -711,4 +722,181 @@ test("referents never appear in telemetry or a support bundle", async () => {
   } finally {
     rmSync(outDir, { recursive: true, force: true });
   }
+});
+
+/* ─── issue #169: barge-in — interrupt, cancel, never widen permission ─────── */
+
+test("an interrupted turn is its own telemetry outcome, not a failure", async () => {
+  const { stats } = await import("../src/telemetry.js");
+  const { sanitizeTelemetryEvent } = await import("../src/guard.js");
+  const file = join(process.env.PINCH_DATA, "telemetry.ndjson");
+  const readRows = () =>
+    existsSync(file) ? readFileSync(file, "utf8").trim().split("\n").map((line) => JSON.parse(line)) : [];
+  const errorsBefore = readRows().filter((row) => row.kind === "turn" && row.error).length;
+  const before = stats();
+  const ac = new AbortController();
+  ac.abort(); // the interrupt lands before the first model call
+  const result = await runAgent({
+    sessionId: "test-interrupt-outcome",
+    text: "do literally anything",
+    signal: ac.signal,
+    onEvent() {},
+  });
+  assert.equal(result.outcome, "interrupted", "the turn must carry its own outcome");
+  assert.equal(result.error, null, "an interrupt is not an error");
+  assert.match(result.text, /interrupted/i, "the stored reply must say what happened");
+
+  const after = stats();
+  assert.equal(after.turns, (before.turns || 0) + 1);
+  assert.equal(after.interrupted, (before.interrupted || 0) + 1, "stats() must count the interrupt");
+
+  // The recorded event keeps `outcome` through the telemetry scrubber, sits in
+  // no error row, and never wears STREAM_CUT or any other failure code.
+  const rows = readRows();
+  const entry = [...rows].reverse().find((row) => row.sessionId === "test-interrupt-outcome" && row.kind === "turn");
+  assert.ok(entry, "the interrupted turn must be recorded");
+  assert.equal(entry.outcome, "interrupted");
+  assert.equal(entry.error, null);
+  assert.equal(
+    rows.filter((row) => row.kind === "turn" && row.error).length,
+    errorsBefore,
+    "an interrupt must not enter the error rows",
+  );
+  assert.deepEqual(
+    sanitizeTelemetryEvent({ kind: "turn", outcome: "interrupted", prompt: "secret" }),
+    { kind: "turn", outcome: "interrupted" },
+    "outcome survives the scrubber; prompt text never does",
+  );
+});
+
+test("an already-approved tool call is never started after an interruption", async () => {
+  // Order A: the interrupt lands while the approval waits; a late Allow
+  // arrives afterwards and must not resurrect the turn.
+  const markerA = join(sandbox, "interrupt-allow-after.txt");
+  const acA = new AbortController();
+  const eventsA = [];
+  const resultA = await runAgent({
+    sessionId: "test-interrupt-allow-after",
+    text: `run touch ${markerA}`,
+    signal: acA.signal,
+    onEvent: (event) => {
+      eventsA.push(event);
+      if (event.type === "approval") {
+        acA.abort();
+        answerApproval(event.id, true);
+      }
+    },
+  });
+  assert.ok(eventsA.some((event) => event.type === "approval"), "the prompt should have been raised");
+  assert.equal(existsSync(markerA), false, "abort-then-Allow must never execute the tool");
+  assert.equal(resultA.outcome, "interrupted");
+  assert.equal(resultA.error, null);
+
+  // Order B: Allow resolves first, the interrupt lands before execution —
+  // an approved call that never starts is the acceptance criterion itself.
+  const markerB = join(sandbox, "interrupt-allow-before.txt");
+  const acB = new AbortController();
+  const resultB = await runAgent({
+    sessionId: "test-interrupt-allow-before",
+    text: `run touch ${markerB}`,
+    signal: acB.signal,
+    onEvent: (event) => {
+      if (event.type === "approval") {
+        answerApproval(event.id, true);
+        acB.abort();
+      }
+    },
+  });
+  assert.equal(existsSync(markerB), false, "Allow-then-abort must never execute the tool");
+  assert.equal(resultB.outcome, "interrupted");
+  assert.equal(resultB.error, null);
+});
+
+test("aborting the turn cancels the in-flight provider request itself", async () => {
+  const { brain } = await import("../src/brain.js");
+  brain.resetModel();
+  await brain.setModel({ provider: "ollama", model: "fast:latest" });
+  hangNext = true;
+  providerRequestAborted = false;
+  const hitsBefore = hangHits;
+  const ac = new AbortController();
+  try {
+    const turn = runAgent({
+      sessionId: "test-abort-provider",
+      text: "say hello",
+      signal: ac.signal,
+      onEvent() {},
+    });
+    const deadline = Date.now() + 5000;
+    while (hangHits === hitsBefore && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    assert.ok(hangHits > hitsBefore, "the provider request should have been sent");
+    ac.abort();
+    const result = await Promise.race([
+      turn,
+      new Promise((_, reject) =>
+        setTimeout(() => reject(new Error("the turn did not stop — the abort never reached the loop")), 5000),
+      ),
+    ]);
+    assert.equal(result.outcome, "interrupted");
+    assert.equal(result.error, null);
+    const abortDeadline = Date.now() + 3000;
+    while (!providerRequestAborted && Date.now() < abortDeadline) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    assert.equal(providerRequestAborted, true, "the provider request itself must be torn down, not left running");
+  } finally {
+    hangNext = false;
+    brain.resetModel();
+  }
+});
+
+test("a cancelled turn stops the backend chain: no failover, no STREAM_CUT, no failure record", async () => {
+  const { ResilientRouter } = await import("../src/router.js");
+  const attempts = [];
+  const ac = new AbortController();
+  let secondTried = false;
+  const router = new ResilientRouter(
+    [
+      {
+        name: "first",
+        chat: async () => {
+          ac.abort();
+          throw Object.assign(new Error("The operation was aborted."), { name: "AbortError" });
+        },
+      },
+      {
+        name: "second",
+        chat: async () => {
+          secondTried = true;
+          return { content: "should never happen" };
+        },
+      },
+    ],
+    { onAttempt: (record) => attempts.push(record) },
+  );
+  await assert.rejects(
+    () => router.run([], { signal: ac.signal }),
+    (error) => error?.name === "AbortError",
+    "the cancellation must propagate as itself",
+  );
+  assert.equal(secondTried, false, "an interrupt must not fail over to the next backend");
+  assert.equal(attempts.length, 0, "a cancelled attempt is not recorded as a backend failure");
+  assert.equal(JSON.stringify(attempts).includes("STREAM_CUT"), false, "an interrupt never wears STREAM_CUT");
+
+  const pre = new AbortController();
+  pre.abort();
+  let called = false;
+  const untouched = new ResilientRouter([
+    {
+      name: "only",
+      chat: async () => {
+        called = true;
+        return { content: "x" };
+      },
+    },
+  ]);
+  await assert.rejects(() => untouched.run([], { signal: pre.signal }));
+  assert.equal(called, false, "a pre-cancelled turn must not reach any backend");
 });

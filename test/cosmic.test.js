@@ -38,3 +38,21 @@ test("cosmic is an opt-in concept with safe text rendering and no browser audio 
   assert.match(js, /crypto.randomUUID/);
   assert.match(js, /textContent/);
 });
+
+test("deck typed input interrupts the in-flight turn and emits interrupted, not an error state", () => {
+  const js = readFileSync("public/cosmic.js", "utf8");
+  // One path: the composer (and the ■ button) abort the turn's own fetch.
+  assert.match(js, /function interruptTurn/);
+  assert.match(js, /activeTurn\.abort\(\)/);
+  assert.match(js, /signal: controller\.signal/);
+  assert.match(js, /if \(busy\) interruptTurn\("typed"\);/);
+  // The stopped branch marks `interrupted` — its own state, with its own copy —
+  // and keeps the error/attention rendering for real failures only.
+  assert.match(js, /const stopped\s*=\s*controller\.signal\.aborted \|\| err\?\.name === "AbortError"/);
+  assert.match(js, /if \(stopped\) \{[\s\S]{0,400}markInterrupted\("typed"\)/);
+  assert.match(js, /interrupted: \[/);
+  assert.match(js, /state\("interrupted"\)/);
+  // Cancellation never approves: the pending web approval is denied on the
+  // way out, token or no token.
+  assert.match(js, /allowed:\s*false/);
+});

@@ -57,6 +57,13 @@ function init() {
     session = newSession(),
     nativeText = "",
     polling = false;
+  // One in-flight turn (issue #169): its AbortController is what "interrupt"
+  // aborts, and the token keeps a superseded send() from clobbering the turn
+  // that replaced it. Keyboard is the deck's only door here — there is no
+  // browser microphone on this surface by design.
+  let activeTurn = null,
+    sendToken = 0,
+    turnInterrupted = false;
   const demoSignal = createDemoSignal();
   const motion = createVisualizer(document.getElementById("voiceCanvas"), {
     signalProvider: () => (demo || previewing) ? demoSignal(document.body.dataset.state) : document.body.dataset.state === "listening" ? nativeSignal(native) : null,
@@ -87,6 +94,12 @@ function init() {
       "Let’s check that.",
       "See the conversation for the actual connection or request status.",
     ],
+    // Its own state, not an error state: you asked for this stop, nothing
+    // failed, and nothing was approved or marked done by the interruption.
+    interrupted: [
+      "Stopped by you.",
+      "The turn is marked interrupted, not failed — nothing was approved or marked done.",
+    ],
   };
   function newSession() {
     return "cosmic-" + crypto.randomUUID();
@@ -108,8 +121,9 @@ function init() {
     timers.add(id);
   }
   function controls() {
-    $("send").disabled =
-      busy || nativeBusy || previewing || (!demo && !connected);
+    // Not disabled while `busy`: the ■ button is the stop affordance. Its
+    // click runs the same send() path, which interrupts before it sends.
+    $("send").disabled = nativeBusy || previewing || (!demo && !connected);
     $("newChat").disabled = busy || nativeBusy || previewing;
     $("talk").disabled =
       busy ||
@@ -273,15 +287,49 @@ function init() {
   }
   $("allow").onclick = () => decide(true);
   $("deny").onclick = () => decide(false);
+  /**
+   * The interrupt path: stop the in-flight turn now (issue #169).
+   *
+   * Aborting the fetch is what ends the turn — the server reads the closed
+   * response as the same interrupt and stops the provider request and any
+   * queued tool. The state emitted is `interrupted`, never an error state, and
+   * cancellation is not approval: a pending web approval is denied by the
+   * send() that owned it, on its way out.
+   */
+  function interruptTurn(source = "typed") {
+    if (!busy || !activeTurn) return false;
+    activeTurn.abort();
+    activeTurn = null;
+    markInterrupted(source);
+    return true;
+  }
+  function markInterrupted(source = "typed") {
+    if (turnInterrupted) return;
+    turnInterrupted = true;
+    state("interrupted");
+    message(
+      "assistant",
+      "⏹ Interrupted — " +
+        (source === "voice"
+          ? "you spoke, so the reply stopped."
+          : "you stopped this reply.") +
+        " Nothing further ran.",
+    );
+  }
   async function send(text) {
-    if (
-      !text.trim() ||
-      busy ||
-      nativeBusy ||
-      previewing ||
-      (!demo && !connected)
-    )
+    if (previewing || (!demo && !connected)) return;
+    if (!text.trim()) {
+      // ■ / Enter with an empty composer stops the running turn.
+      if (busy) interruptTurn("typed");
       return;
+    }
+    if (nativeBusy) return; // a native host turn is not ours to abort here
+    // Typed input while a turn is running does the same thing voice does
+    // elsewhere: stop the audio, abort the request, mark it interrupted —
+    // then this message goes out as a fresh turn.
+    if (busy && !interruptTurn("typed")) return;
+    const token = ++sendToken;
+    turnInterrupted = false;
     busy = true;
     controls();
     message("user", text);
@@ -305,6 +353,10 @@ function init() {
       return;
     }
     let complete = false;
+    // One controller per turn: aborting it is the interrupt — the server sees
+    // the response close and stops the provider request and queued tools.
+    const controller = new AbortController();
+    activeTurn = controller;
     try {
       const response = await fetch("/api/chat", {
         method: "POST",
@@ -313,6 +365,7 @@ function init() {
           ...(key ? { "x-quasnooze-key": key } : {}),
         },
         body: JSON.stringify({ sessionId: session, text }),
+        signal: controller.signal,
       });
       if (!response.ok || !response.body)
         throw Error(`Chat unavailable (HTTP ${response.status}).`);
@@ -362,9 +415,20 @@ function init() {
           "Connection ended before completion. The backend task may still be running; check the current Quasnooze deck.",
         );
     } catch (err) {
-      answer.textContent += "\n" + err.message;
-      state("attention");
+      const stopped =
+        controller.signal.aborted || err?.name === "AbortError";
+      if (stopped) {
+        // Your own interrupt, not a failure: no error text, no attention
+        // state. interruptTurn() already wrote the mark; this is the belt
+        // for an abort that arrived from anywhere else.
+        if (token === sendToken) markInterrupted("typed");
+      } else {
+        answer.textContent += "\n" + err.message;
+        state("attention");
+      }
     } finally {
+      // The old turn's pending approval dies with it, token or no token:
+      // cancellation only ever denies.
       if (pending?.kind === "web") {
         const target = pending;
         pending = null;
@@ -378,14 +442,24 @@ function init() {
           );
         }
       }
-      busy = false;
-      controls();
+      // A superseded turn leaves the flags to the send() that replaced it.
+      if (token === sendToken) {
+        busy = false;
+        activeTurn = null;
+        controls();
+      }
     }
   }
   $("composer").onsubmit = (e) => {
     e.preventDefault();
     const text = $("prompt").value;
-    if (!text.trim() || $("send").disabled) return;
+    // Enter while a turn runs is the interrupt — keyboard shares send()'s
+    // path, whether the composer holds new text or is empty (■ = stop).
+    if ($("send").disabled && !busy) return;
+    if (!text.trim()) {
+      if (busy) interruptTurn("typed");
+      return;
+    }
     $("prompt").value = "";
     send(text);
   };

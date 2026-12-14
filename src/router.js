@@ -40,8 +40,17 @@ export class ResilientRouter {
   async run(messages, options = {}) {
     const attempts = [];
     let primaryFailure = null;
+    // The turn's cancellation signal. A user interrupt stops the chain here:
+    // no next candidate is tried (the user asked for less model, not another
+    // model), the cancelled attempt never wears a failure's code, and it is
+    // never reported as STREAM_CUT — that code means a stream that broke, not
+    // one somebody stopped.
+    const signal = options.signal;
 
     for (const backend of this.backends) {
+      if (signal?.aborted) {
+        throw signal.reason ?? new DOMException("The operation was aborted.", "AbortError");
+      }
       const label = backend.provider || backend.name;
       const started = this.now();
       let emitted = false;
@@ -66,6 +75,10 @@ export class ResilientRouter {
           degraded: attempts.length > 1,
         };
       } catch (err) {
+        // Cancelled mid-attempt: rethrow the cancellation itself, before any
+        // classification or attempt bookkeeping — an interrupt is the caller's
+        // own action, not something that happened to the backend.
+        if (signal?.aborted) throw err;
         const failure = classify(err, { provider: label });
         const record = {
           backend: label,

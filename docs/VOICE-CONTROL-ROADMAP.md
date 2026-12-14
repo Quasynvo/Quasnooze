@@ -64,7 +64,7 @@ Thirty capabilities, grouped. "Today" is honest: **have**, **partial**, or
 | 1 | Speech is captured in the browser and on Windows | have | — |
 | 2 | The assistant knows when you stopped talking | **missing** | `voice-02` |
 | 3 | Partial words appear while you speak | partial (browser only, may leave device) | `voice-02` |
-| 4 | You can talk over it and it stops | **missing** | `voice-03` |
+| 4 | You can talk over it and it stops | partial (browser: voice or keyboard; native Windows TTS not yet) | `voice-03` |
 | 5 | Wake phrase gating that is opt-in and not a lock | partial (Windows only) | `voice-04` |
 | 6 | It asks instead of guessing on ambiguous speech | **missing** | `voice-06` |
 | 7 | Speech accuracy is measured, not asserted | **missing** | `voice-05` |

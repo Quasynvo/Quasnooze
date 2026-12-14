@@ -93,11 +93,12 @@ function bootPanel({
   const elements = new Map();
   const created = [];
   const spoken = [];
+  let canceled = 0;
   class Utterance { constructor(text) { this.text = text; } }
   const synth = synthesis ? {
     getVoices: () => voices,
     speak: (utter) => { spoken.push(utter); },
-    cancel() {}, addEventListener() {},
+    cancel() { canceled += 1; }, addEventListener() {},
   } : undefined;
   class SpeechRecognition { start() {} stop() {} }
   class EventSource { addEventListener() {} close() {} }
@@ -121,16 +122,18 @@ function bootPanel({
     location: { search: "", origin: "http://127.0.0.1:7777", pathname: "/" },
     navigator: { language: "en-IN" }, performance: { now: () => 0 },
     requestAnimationFrame: (f) => f(), setInterval() {}, setTimeout() {}, clearTimeout() {},
-    URL, URLSearchParams, AbortSignal, FormData, Blob, TextDecoder, TextEncoder, Uint8Array, EventSource,
+    URL, URLSearchParams, AbortController, AbortSignal, FormData, Blob, TextDecoder, TextEncoder, Uint8Array, EventSource,
     fetch: fetcher,
     alert() {}, confirm: () => false,
   });
   context.globalThis = context;
   context.window = window;
   window.navigator = context.navigator;
-  source += "\nglobalThis.__speechOut = speechOut; globalThis.__send = send; globalThis.__hint = document.getElementById(\"voiceHint\").textContent;";
+  source += "\nglobalThis.__speechOut = speechOut; globalThis.__send = send;"
+    + " globalThis.__hint = document.getElementById(\"voiceHint\").textContent;"
+    + " globalThis.__recognition = recognition;";
   runInContext(source, context, { filename: "public/index.html" });
-  return { context, spoken, elements, created, synth };
+  return { context, spoken, elements, created, synth, canceled: () => canceled };
 }
 
 test("the real panel module boots, reports a local voice and speaks a completed reply", () => {
@@ -412,5 +415,111 @@ test("panel send() renders checkmarks only for verified tools, deduplicates guar
   assert.ok(stepHtml.some((h) => h.includes("<span>•</span>") && h.includes("unverified · ls")));
   assert.ok(stepHtml.some((h) => h.includes("<span>✕</span>") && h.includes("contradicted — missing")));
   assert.equal(spoken.length, 1, "clean reply is spoken aloud");
+});
+
+/* ─── issue #169: barge-in — one interrupt path for voice and keyboard ─────── */
+
+test("speech during playback stops the audio at once and marks the turn interrupted, not an error", () => {
+  const { context, elements, created, canceled } = bootPanel({ speak: "1" });
+
+  // Nothing to interrupt: hearing you must not mark a turn that isn't running.
+  context.__recognition.onresult({
+    resultIndex: 0,
+    results: [[{ transcript: "hello?", isFinal: false }]],
+  });
+  assert.equal(
+    created.filter((el) => el.className === "step" && String(el.innerHTML).includes("interrupted")).length,
+    0,
+    "no interrupt mark when nothing was playing or running",
+  );
+
+  context.__speechOut.speak("A reply that is still playing out loud.");
+  assert.equal(context.__speechOut.status().speaking, true, "sanity: the reply is playing");
+  const before = canceled();
+  context.__recognition.onresult({
+    resultIndex: 0,
+    results: [[{ transcript: "stop talking", isFinal: false }]],
+  });
+  // Synchronous cancel: the harness's setTimeout never fires at all, so any
+  // timer-based stop could not have run — the ≤150 ms promise is structural.
+  assert.equal(canceled(), before + 1, "synthesis.cancel must run in the same tick as the voice");
+  assert.equal(context.__speechOut.status().speaking, false, "playback must be stopped");
+  assert.equal(context.document.body.dataset.state, "interrupted", "the turn is marked interrupted");
+  const marks = created.filter((el) => el.className === "step" && String(el.innerHTML).includes("interrupted"));
+  assert.equal(marks.length, 1, "exactly one interrupted mark per turn");
+  assert.equal(
+    created.some((el) => String(el.innerHTML).includes("Could not reach")),
+    false,
+    "an interrupt must never render as a server error",
+  );
+});
+
+test("typed input during a running turn aborts the request and shares the voice interrupt path", async () => {
+  const encoder = new TextEncoder();
+  const signals = [];
+  let chatCalls = 0;
+  const fetcher = async (url, init = {}) => {
+    if (url !== "/api/chat") return { ok: true, json: async () => [] };
+    chatCalls += 1;
+    signals.push(init.signal);
+    if (chatCalls === 1) {
+      // A turn that streams one status frame and then hangs, aborted exactly
+      // like a real connection when its signal fires.
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(
+            encoder.encode('event: step\ndata: {"type":"status","message":"thinking"}\n\n'),
+          );
+          init.signal?.addEventListener(
+            "abort",
+            () => {
+              try {
+                controller.error(Object.assign(new Error("The operation was aborted."), { name: "AbortError" }));
+              } catch { /* already closed */ }
+            },
+            { once: true },
+          );
+        },
+      });
+      return new Response(stream, { status: 200, headers: { "content-type": "text/event-stream" } });
+    }
+    return new Response(
+      'event: step\ndata: {"type":"delta","text":"Second"}\n\n' +
+        'event: final\ndata: {"text":"Second turn done.","guard":[],"trace":[]}\n\n',
+      { status: 200, headers: { "content-type": "text/event-stream" } },
+    );
+  };
+  const { context, elements, created, spoken } = bootPanel({ speak: "1", fetcher });
+
+  elements.get("input").value = "first question";
+  const first = context.__send(); // fetch for turn 1 starts synchronously
+  assert.equal(signals.length, 1, "the first turn's fetch must carry a signal");
+  elements.get("input").value = "second question";
+  const second = context.__send(); // typed input interrupts turn 1, then sends turn 2
+  await Promise.all([first, second]);
+
+  assert.equal(signals[0].aborted, true, "the in-flight provider request must be aborted");
+  assert.equal(signals[1].aborted, false, "the new turn runs untouched");
+  assert.ok(signals[0] !== signals[1], "each turn gets its own controller");
+  const marks = created.filter((el) => el.className === "step" && String(el.innerHTML).includes("interrupted"));
+  assert.equal(marks.length, 1, "exactly one interrupted mark — the superseded turn must not double-mark");
+  assert.equal(
+    created.some((el) => String(el.innerHTML).includes("Could not reach")),
+    false,
+    "your own interrupt must not render as a server error",
+  );
+  // The second turn completed normally and is spoken.
+  assert.equal(spoken.length, 1, "the new turn's reply is spoken");
+  assert.ok(spoken[0].text.includes("Second turn done"));
+});
+
+test("Enter on an empty composer stops the playback instead of doing nothing", async () => {
+  const { context, elements, canceled } = bootPanel({ speak: "1" });
+  context.__speechOut.speak("still reading to you");
+  const before = canceled();
+  elements.get("input").value = "";
+  await context.__send();
+  assert.equal(canceled(), before + 1, "empty Enter must stop the audio");
+  assert.equal(context.document.body.dataset.state, "interrupted");
 });
 

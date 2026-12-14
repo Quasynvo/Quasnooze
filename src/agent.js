@@ -506,6 +506,7 @@ async function runAgentTurn({
   const simpleTurn = (reply) => (markFirstToken(), {
     text: reply,
     firstTextMs: Date.now() - startedAt,
+    outcome: "completed",
     error: null,
     trace: [],
     sessionId,
@@ -963,10 +964,11 @@ async function runAgentTurn({
             tools: 1,
             auto: 0,
             guardFlags: fastGuard.flags.length,
+            outcome: "completed",
             error: null,
           }));
           onEvent({ type: "tool_done", name: fast.name, ok: true, preview: String(fastResult.output).slice(0, 300) });
-          return { text: reply, firstTextMs: fastMs, error: null, trace: fastTrace, sessionId, guard: fastGuard.flags, sources: [], ms: fastMs };
+          return { text: reply, firstTextMs: fastMs, outcome: "completed", error: null, trace: fastTrace, sessionId, guard: fastGuard.flags, sources: [], ms: fastMs };
         }
       }
     }
@@ -1008,6 +1010,10 @@ async function runAgentTurn({
   let turnPlan = null;
   let finalText = "";
   let brainFailed = false, modelOutputFailed = false, firstTextMs = null;
+  // The user stopped this turn (barge-in, stop button, closed tab). It is its
+  // own outcome — not a brain failure, not STREAM_CUT — and it never carries
+  // an error code, so the telemetry rate of interrupts is readable on its own.
+  let interrupted = false;
   let rounds = 0;
   let tokens = 0;
   let toolBudget = TOOL_OUTPUT_BUDGET;
@@ -1074,7 +1080,10 @@ async function runAgentTurn({
 
   for (let round = 0; round < MAX_ROUNDS; round++) {
     if (signal?.aborted) {
-      finalText = "Turn cancelled before action execution.";
+      // The user's interrupt wins over everything: no further model call and
+      // no queued tool starts after this point (issue #169).
+      interrupted = true;
+      finalText = "Turn interrupted — you stopped it before it finished.";
       if (activeMacroName) macroStop = { name: activeMacroName, step: macroStepsAttempted + 1, reason: "cancelled" };
       break;
     }
@@ -1095,6 +1104,9 @@ async function runAgentTurn({
         out = await brain.chat(messages, {
           selection: activeModel,
           allowFallback: !localImageTurn,
+          // The interrupt rides with the request: aborting the turn stops the
+          // provider stream itself, not just our reading of it (issue #169).
+          ...(signal ? { signal } : {}),
           tools: talkOnly ? [] : toolSchemas(),
           ...(pinnedSkillMessage ? { mustKeep: [pinnedSkillMessage] } : {}),
           ...(talkOnly ? { maxTokens: social ? 128 : 256, think: false } : {}),
@@ -1113,6 +1125,14 @@ async function runAgentTurn({
           },
         });
       } catch (err) {
+        if (signal?.aborted) {
+          // The request stopped because the user said so. That is an
+          // interruption, not a brain failure: no error code, no retry trail,
+          // and the loop exits without touching a tool.
+          interrupted = true;
+          finalText = "Turn interrupted — you stopped it before it finished.";
+          break;
+        }
         brainFailed = true;
         finalText = explainBrainFailure(err, activeModel);
         break;
@@ -1239,7 +1259,7 @@ async function runAgentTurn({
           const repair = await brain.chat([
             { role: "system", content: "Repair the tool arguments once. Do not guess missing values. Call only the same tool with corrected arguments; if you cannot, explain instead." },
             { role: "user", content: `Original request: ${JSON.stringify(String(text).slice(0, 4000))}\nTool: ${String(call.name).slice(0, 100)}\nArguments: ${call.parseError && typeof call.rawArguments === "string" ? JSON.stringify(call.rawArguments).slice(0, 8000) : JSON.stringify(call.arguments).slice(0, 8000)}\nValidation error: ${invalid.slice(0, 1500)}` },
-          ], { selection: activeModel, allowFallback: !localImageTurn, tools: available, maxTokens: 700, think: false });
+          ], { selection: activeModel, allowFallback: !localImageTurn, tools: available, maxTokens: 700, think: false, ...(signal ? { signal } : {}) });
           tokens += repair.tokens || 0;
           const candidate = repair.toolCalls?.length === 1 ? repair.toolCalls[0] : null;
           if (tool && candidate?.name === call.name && !candidate.parseError && !validateArgs(tool, candidate.arguments)) {
@@ -1843,11 +1863,15 @@ async function runAgentTurn({
             tools: [],
             maxTokens: 700,
             think: false,
+            ...(signal ? { signal } : {}),
           });
         } catch (err) {
           // A model that vanished mid-correction leaves the first draft in
           // place; the guard and the receipt footer still tell the truth about
           // it. Failing the turn here would hide a real answer over a rewrite.
+          // An abort is neither: the user stopped the turn, and it is recorded
+          // as interrupted with the draft it already had.
+          if (signal?.aborted) interrupted = true;
           brainFailed = false;
           break;
         }
@@ -1867,6 +1891,11 @@ async function runAgentTurn({
       }
     }
   }
+
+  // Every abort path inside the loop sets its own text; this is the belt for
+  // any that broke out without one, so an interrupted turn is never recorded
+  // with an empty reply and no outcome.
+  if (interrupted && !finalText) finalText = "Turn interrupted — you stopped it before it finished.";
 
   // Post-hoc honesty check: does the reply match what actually happened?
   // Citation validation runs on the model's own words, before the source block
@@ -1997,6 +2026,12 @@ async function runAgentTurn({
 
   const ms = Date.now() - startedAt;
   markFirstToken();
+  // An interrupted turn is its own outcome: `outcome: "interrupted"` with a
+  // null `error`, so the interrupt rate is visible in stats() and can never be
+  // mistaken for (or counted among) failures. It also never wears STREAM_CUT —
+  // that code means a stream that broke on its own, not one the user stopped.
+  const turnError = brainFailed ? "brain-unreachable" : modelOutputFailed ? "model-output-invalid" : null;
+  const outcome = interrupted ? "interrupted" : turnError ? "failed" : "completed";
   record(withStages({
     kind: "turn",
     sessionId,
@@ -2018,13 +2053,15 @@ async function runAgentTurn({
     tools: storedTrace.length,
     auto: autoRan,
     guardFlags: guard.flags.length,
-    error: brainFailed ? "brain-unreachable" : modelOutputFailed ? "model-output-invalid" : null,
+    outcome,
+    error: interrupted ? null : turnError,
   }));
 
   return {
     text: finalTextWithOffer,
     firstTextMs,
-    error: brainFailed ? "brain-unreachable" : modelOutputFailed ? "model-output-invalid" : null,
+    outcome,
+    error: interrupted ? null : turnError,
     trace: storedTrace,
     sessionId,
     guard: guard.flags,
@@ -2063,6 +2100,6 @@ export async function runAgent(options = {}) {
     return await withWorkspaceRoots([binding.path], () => runAgentTurn(options));
   } catch (error) {
     if (!(error instanceof SafePathError)) throw error;
-    return { text: `Coding worktree unavailable: ${error.message} Release it with /coding off after manual inspection.`, sessionId: options.sessionId, trace: [], guard: [], sources: [], ms: 0, firstTextMs: null, error: null };
+    return { text: `Coding worktree unavailable: ${error.message} Release it with /coding off after manual inspection.`, sessionId: options.sessionId, trace: [], guard: [], sources: [], ms: 0, firstTextMs: null, outcome: "completed", error: null };
   }
 }
