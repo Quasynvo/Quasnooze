@@ -87,7 +87,7 @@ public static class QuasnoozeVoiceHardware {
     /// room's trials, the wake monitor and the checklists survive untouched.
     /// </summary>
     static Dictionary<string, object> BuildResults(Dictionary<string, object> existing, Dictionary<string, object> device,
-        List<Dictionary<string, object> trials, Dictionary<string, object> wake, List<Dictionary<string, object>> muteRelease,
+        List<Dictionary<string, object>> trials, Dictionary<string, object> wake, List<Dictionary<string, object>> muteRelease,
         Dictionary<string, object> accessibility) {
         bool performed = trials.Count > 0;
         var results = new Dictionary<string, object>();
