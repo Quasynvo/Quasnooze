@@ -243,6 +243,16 @@ export class DesktopRuntime {
   async request(text) {
     if (typeof text !== "string" || !text.trim() || text.length > 2000) throw Object.assign(new Error("Use a command of 1–2000 characters."), { status: 400 });
     if (this.busy) throw Object.assign(new Error("Finish or deny the current request first."), { status: 409 });
+    // Issue #171: when this request is the companion's own last-heard speech,
+    // the recogniser's confidence travels with it — a number, or null when the
+    // host reported no score (unknown, never confident). A request that is not
+    // that speech (typed over HTTP, a stale `heard`) carries nothing, so the
+    // clarification question stays out of typed input.
+    const heard = this.state.speech;
+    const confidence = heard && typeof heard.text === "string" && heard.text.trim() &&
+      heard.text.trim() === String(text).trim()
+      ? (Number.isFinite(heard.confidence) ? heard.confidence : null)
+      : undefined;
     this.busy = true;
     const epoch = this.epoch;
     const started = Date.now();
@@ -274,7 +284,7 @@ export class DesktopRuntime {
           if (this.selection().provider === "openai" || !["localhost", "127.0.0.1", "[::1]"].includes(local.hostname) || !["http:", "https:"].includes(local.protocol)) {
             throw new Error("Desktop requests require loopback Ollama (or explicit mock demo mode). No remote model or cloud fallback is permitted.");
           }
-          const result = await this.agent({ sessionId: SESSION, channel: "desktop", target: "resident", text, onEvent: (event) => {
+          const result = await this.agent({ sessionId: SESSION, channel: "desktop", target: "resident", text, confidence, onEvent: (event) => {
             if (epoch !== this.epoch) {
               if (event.type === "approval") answerApproval(event.id, false);
               throw new Error("Desktop connection changed; stale work cancelled. Side-effect outcome unknown.");

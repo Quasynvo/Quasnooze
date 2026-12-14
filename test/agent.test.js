@@ -900,3 +900,186 @@ test("a cancelled turn stops the backend chain: no failover, no STREAM_CUT, no f
   await assert.rejects(() => untouched.run([], { signal: pre.signal }));
   assert.equal(called, false, "a pre-cancelled turn must not reach any backend");
 });
+
+/* ─── issue #171: clarification — one bounded question instead of a guess ─── */
+
+test("a dangerous action from low-confidence speech asks exactly one bounded question and never runs", async () => {
+  const { brain } = await import("../src/brain.js");
+  const { stats } = await import("../src/telemetry.js");
+  brain.resetModel();
+  await brain.setModel({ provider: "ollama", model: "fast:latest" });
+  const marker = join(sandbox, "clarify-low.txt");
+  const events = [];
+  const clarificationsBefore = stats().clarifications || 0;
+  try {
+    replyOverride = { content: "", tool_calls: [{ function: { name: "shell", arguments: { command: `touch ${marker}` } } }] };
+    const result = await runAgent({
+      sessionId: "test-clarify-low",
+      // Eight words: only the confidence can make this ambiguous, so a pass
+      // here is the low-confidence trigger and nothing else.
+      text: "clean up that file on the desktop for me right now",
+      confidence: 0.4,
+      onEvent: (event) => events.push(event),
+    });
+    const asked = events.filter((event) => event.type === "clarification" && event.phase === "asked");
+    assert.equal(asked.length, 1, "exactly one clarifying question");
+    assert.equal(asked[0].options.length, 2, "the two most likely readings");
+    assert.ok(asked[0].options[0].includes("clean up that file"), "reading one is the transcript as heard");
+    assert.ok(asked[0].options[1].includes("run: touch"), "reading two is the proposed action");
+    assert.match(result.text, /which did you mean/i, "the turn's text is the question itself");
+    assert.equal(existsSync(marker), false, "the action must not run on a guess");
+    assert.equal(events.some((event) => event.type === "approval"), false, "no approval prompt before a reading is chosen");
+    assert.equal(events.some((event) => event.type === "tool_done"), false, "nothing ran, so nothing reports done");
+    const entry = (result.trace || []).find((row) => row.tool === "shell");
+    assert.equal(entry?.ok, false, "the trace records the non-run");
+    assert.equal(entry?.reason, "clarification");
+    assert.equal(stats().clarifications || 0, clarificationsBefore + 1, "the clarification is counted for the rate");
+    // The event is logged — the spoken text is not.
+    const file = join(process.env.PINCH_DATA, "telemetry.ndjson");
+    const rows = existsSync(file) ? readFileSync(file, "utf8").trim().split("\n").map((line) => JSON.parse(line)) : [];
+    const logged = [...rows].reverse().find((row) => row.kind === "clarification" && row.sessionId === "test-clarify-low");
+    assert.ok(logged, "the clarification event reaches the telemetry log");
+    assert.equal(logged.tool, "shell");
+    assert.equal(logged.trigger, "low-confidence");
+    assert.equal(JSON.stringify(logged).includes("clean up that file"), false, "the logged event never carries the spoken text");
+  } finally {
+    replyOverride = null;
+    brain.resetModel();
+  }
+});
+
+test("unknown confidence is unknown, not high: a speech turn without a score still asks", async () => {
+  const { brain } = await import("../src/brain.js");
+  brain.resetModel();
+  await brain.setModel({ provider: "ollama", model: "fast:latest" });
+  const marker = join(sandbox, "clarify-unknown.txt");
+  const events = [];
+  try {
+    replyOverride = { content: "", tool_calls: [{ function: { name: "shell", arguments: { command: `touch ${marker}` } } }] };
+    const result = await runAgent({
+      sessionId: "test-clarify-unknown",
+      text: "get rid of that leftover installer from the desktop",
+      confidence: null, // speech arrived without a score — unknown, never confident
+      onEvent: (event) => events.push(event),
+    });
+    const asked = events.filter((event) => event.type === "clarification" && event.phase === "asked");
+    assert.equal(asked.length, 1, "a missing score must not be read as a high one");
+    assert.match(result.text, /which did you mean/i);
+    assert.equal(existsSync(marker), false, "the action must not run");
+    const file = join(process.env.PINCH_DATA, "telemetry.ndjson");
+    const rows = existsSync(file) ? readFileSync(file, "utf8").trim().split("\n").map((line) => JSON.parse(line)) : [];
+    const logged = [...rows].reverse().find((row) => row.kind === "clarification" && row.sessionId === "test-clarify-unknown");
+    assert.equal(logged?.trigger, "unknown-confidence");
+  } finally {
+    replyOverride = null;
+    brain.resetModel();
+  }
+});
+
+test("read-only actions never trigger a clarification, whatever the confidence", async () => {
+  const { brain } = await import("../src/brain.js");
+  brain.resetModel();
+  await brain.setModel({ provider: "ollama", model: "fast:latest" });
+  try {
+    // A shell command is dangerous-flagged, but `ls` classifies read: the tier
+    // excludes it from the question and it runs — from a 0.2-confidence turn.
+    replyOverride = { content: "", tool_calls: [{ function: { name: "shell", arguments: { command: "ls -la" } } }] };
+    const readEvents = [];
+    await runAgent({
+      sessionId: "test-clarify-readonly",
+      text: "show me everything that is sitting in this folder right now",
+      confidence: 0.2,
+      onEvent: (event) => readEvents.push(event),
+    });
+    assert.equal(readEvents.some((event) => event.type === "clarification"), false, "a read tier never asks");
+    assert.ok(readEvents.some((event) => event.type === "auto"), "the read tier still surfaces its auto-run");
+    assert.ok(readEvents.some((event) => event.type === "tool_done" && event.name === "shell" && event.ok), "the read command ran");
+
+    // A non-dangerous tool from speech without a score also never asks.
+    const notes = join(sandbox, "clarify-notes.txt");
+    writeFileSync(notes, "leave this alone");
+    replyOverride = { content: "", tool_calls: [{ function: { name: "read_file", arguments: { path: notes } } }] };
+    const readFileEvents = [];
+    await runAgent({
+      sessionId: "test-clarify-readonly",
+      text: "have a look at the notes you wrote down earlier",
+      confidence: null,
+      onEvent: (event) => readFileEvents.push(event),
+    });
+    assert.equal(readFileEvents.some((event) => event.type === "clarification"), false, "a non-dangerous tool never asks");
+    assert.ok(readFileEvents.some((event) => event.type === "tool_done" && event.name === "read_file" && event.ok), "the read ran");
+  } finally {
+    replyOverride = null;
+    brain.resetModel();
+  }
+});
+
+test("high-confidence speech over three words keeps the approval gate exactly as it was", async () => {
+  const { brain } = await import("../src/brain.js");
+  brain.resetModel();
+  await brain.setModel({ provider: "ollama", model: "fast:latest" });
+  const marker = join(sandbox, "clarify-highconf.txt");
+  const events = [];
+  try {
+    replyOverride = { content: "", tool_calls: [{ function: { name: "shell", arguments: { command: `touch ${marker}` } } }] };
+    await runAgent({
+      sessionId: "test-clarify-highconf",
+      text: "please clean up the desktop file for me now",
+      confidence: 0.93,
+      onEvent: (event) => {
+        events.push(event);
+        if (event.type === "approval") answerApproval(event.id, true);
+      },
+    });
+    assert.equal(events.some((event) => event.type === "clarification"), false, "clear speech does not ask");
+    assert.ok(events.some((event) => event.type === "approval"), "the approval gate is unchanged");
+    assert.equal(existsSync(marker), true, "the approved action ran");
+  } finally {
+    replyOverride = null;
+    brain.resetModel();
+  }
+});
+
+test("the answer resolves the clarification: the chosen reading is echoed before the action runs, and approval still applies", async () => {
+  const { brain } = await import("../src/brain.js");
+  brain.resetModel();
+  await brain.setModel({ provider: "ollama", model: "fast:latest" });
+  const marker = join(sandbox, "clarify-resolved.txt");
+  const firstTurn = [], secondTurn = [];
+  try {
+    replyOverride = { content: "", tool_calls: [{ function: { name: "shell", arguments: { command: `touch ${marker}` } } }] };
+    const first = await runAgent({
+      sessionId: "test-clarify-dialogue",
+      text: "delete the old build output sitting on the desktop",
+      confidence: 0.35,
+      onEvent: (event) => firstTurn.push(event),
+    });
+    assert.equal(firstTurn.filter((event) => event.type === "clarification" && event.phase === "asked").length, 1, "the first turn asks");
+    assert.match(first.text, /which did you mean/i);
+    assert.equal(existsSync(marker), false, "nothing runs before the answer");
+
+    let approval = null;
+    await runAgent({
+      sessionId: "test-clarify-dialogue",
+      text: "2",
+      onEvent: (event) => {
+        secondTurn.push(event);
+        if (event.type === "approval") { approval = event; answerApproval(event.id, true); }
+      },
+    });
+    const resolved = secondTurn.find((event) => event.type === "clarification" && event.phase === "resolved");
+    assert.ok(resolved, "the answer turn resolves the pending question");
+    assert.equal(resolved.index, 1, "the reply chose the second reading");
+    assert.ok(String(resolved.chosen).includes("run: touch"), "the chosen reading is the proposed action");
+    const echoAt = secondTurn.findIndex((event) => event.type === "clarification" && event.phase === "resolved");
+    const runAt = secondTurn.findIndex((event) => event.type === "tool_done" && event.name === "shell");
+    assert.ok(echoAt !== -1 && runAt !== -1 && echoAt < runAt, "the chosen reading is echoed before the action runs");
+    assert.equal(secondTurn.filter((event) => event.type === "clarification" && event.phase === "asked").length, 0, "the answer turn never re-asks");
+    assert.equal([...firstTurn, ...secondTurn].filter((event) => event.type === "clarification" && event.phase === "asked").length, 1, "one question for the whole dialogue");
+    assert.ok(approval, "clarifying must not soften the approval gate — the chosen reading is still prompted");
+    assert.equal(existsSync(marker), true, "the approved action runs on the chosen reading");
+  } finally {
+    replyOverride = null;
+    brain.resetModel();
+  }
+});

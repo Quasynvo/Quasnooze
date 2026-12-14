@@ -111,6 +111,33 @@ not interrupt native playback — see *What is not claimed* below.
 
 ---
 
+## Clarification: one question instead of a guess
+
+Speech is lossy, and a dangerous action run on a mis-heard word is not
+reversed by an apology. When the utterance came from speech and its
+recogniser confidence is missing or below 0.75 — or the whole utterance is
+three words or fewer — and the next step is a dangerous tool (`type_text`,
+`close_window`, `trash_path`, a shell command at the act tier), the turn ends
+with **one bounded question** offering the two most likely readings: the
+transcript as heard, and the action it would run. Nothing runs on the way to
+that question, and the turn produces no second one.
+
+- **Typed input never asks.** Confidence absent means not-speech; only a
+  speech-origin turn can trigger the question, and a missing score is unknown,
+  never high.
+- **Read-only work never asks.** The read tier and non-dangerous tools run as
+  they always did — the question exists for dangerous actions only.
+- **One question per turn.** The answer turn resolves it before any tool can
+  run, echoes the chosen reading to the panel, and never re-asks.
+- **Clarifying changes no permission.** The chosen reading still goes through
+  the normal approval prompt: the question replaces a guess, not the gate.
+- **The rate is measurable, the words are not.** Each clarification is logged
+  as `kind: "clarification"` with the tool and trigger (`low-confidence`,
+  `unknown-confidence`, `short-utterance`) — never the spoken text — and
+  `stats()` reports `clarifications` / `clarificationRate`.
+
+---
+
 ## Reproduce
 
 ```bash

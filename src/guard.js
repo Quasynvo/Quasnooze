@@ -61,6 +61,11 @@ const TELEMETRY_ALLOWED_KEYS = new Set([
   // phrase, step arguments or tool output.
   "macro",
   "inferenceSkipped",
+  // Clarification events (issue #171): which tool was paused for its one
+  // bounded question and why the gate fired — fixed enum values, never the
+  // spoken text and never the question.
+  "tool",
+  "trigger",
 ]);
 
 /**

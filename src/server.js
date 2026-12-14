@@ -523,6 +523,15 @@ async function handleApi(req, res, url) {
     if (!text) return json(res, 400, { error: "text required" });
     const sessionId = String(body.sessionId || "web-main").replace(/[^a-zA-Z0-9._-]/g, "_");
 
+    // Speech-recognition confidence as the client carried it (issue #171): a
+    // number 0..1 when the recogniser reported one, `null` when speech arrived
+    // without a score (unknown — never confident), and absent for typed input,
+    // where the clarification question must never fire. Anything unparseable
+    // degrades to unknown, not to high.
+    const confidence = Object.hasOwn(body, "confidence")
+      ? (Number.isFinite(body.confidence) && body.confidence >= 0 && body.confidence <= 1 ? body.confidence : null)
+      : undefined;
+
     // The browser's marks, whitelisted to five numbers. Whatever else a client
     // sends — a transcript, a prompt, an object — is dropped here rather than in
     // the log, and a missing mark stays null instead of becoming a perfect zero.
@@ -569,6 +578,7 @@ async function handleApi(req, res, url) {
         attachments,
         channel: "web",
         target: sessionId,
+        confidence,
         stages,
         stageAnchor: arrivedAt,
         signal: abort.signal,

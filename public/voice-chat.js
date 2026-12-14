@@ -55,6 +55,10 @@ let recognition = null;
 let recognitionConsented = storage?.getItem("quasnooze.voice.speech-consent") === "yes";
 let listening = false;
 let sentThisUtterance = false;
+// Issue #171 — confidence of the speech behind the next send: undefined =
+// typed, null = speech without a score (unknown, never confident), 0..1 =
+// what the recogniser reported. sendMessage reads it once and clears it.
+let speechOriginConfidence;
 let lastAssistantText = "";
 
 function apiHeaders(json = false) {
@@ -116,15 +120,21 @@ function startListening() {
     recognition.interimResults = true;
     recognition.continuous = false;
     recognition.onresult = (event) => {
-      let interim = "", finalText = "";
+      let interim = "", finalText = "", finalScore = null;
       for (let i = event.resultIndex; i < event.results.length; i++) {
         const result = event.results[i];
-        if (result.isFinal) finalText += result[0].transcript;
-        else interim += result[0].transcript;
+        if (result.isFinal) {
+          finalText += result[0].transcript;
+          // Issue #171: the recogniser's score travels with the transcript —
+          // or null when the browser reports none (unknown, never confident).
+          const score = Number(result[0].confidence);
+          finalScore = Number.isFinite(score) && score >= 0 && score <= 1 ? score : null;
+        } else interim += result[0].transcript;
       }
       if (interim) { $("message").value = interim; setStatus("Listening · recognizing speech…", "ready"); }
       if (finalText.trim() && !sentThisUtterance) {
         sentThisUtterance = true;
+        speechOriginConfidence = finalScore;
         $("message").value = finalText.trim();
         $("composer").requestSubmit();
       }
@@ -168,6 +178,10 @@ async function sendMessage(text) {
   if (activeRequest) return;
   const userText = text.trim();
   if (!userText) return;
+  // Issue #171: one send consumes the speech origin, so the confidence
+  // travels with this transcript and never with a later typed message.
+  const speechConfidence = speechOriginConfidence;
+  speechOriginConfidence = undefined;
   addMessage("user", userText);
   $("message").value = "";
   const pending = addMessage("assistant", "Thinking with your configured model…", "pending");
@@ -177,7 +191,13 @@ async function sendMessage(text) {
   try {
     const response = await fetch("/api/chat", {
       method: "POST", headers: apiHeaders(true), signal: controller.signal,
-      body: JSON.stringify({ text: userText, sessionId }),
+      body: JSON.stringify({
+        text: userText,
+        sessionId,
+        // Issue #171: absent for typed input, null for speech without a
+        // score, the recogniser's number when it reported one.
+        ...(speechConfidence !== undefined ? { confidence: speechConfidence } : {}),
+      }),
     });
     for await (const item of readSse(response)) {
       const data = item.data;
@@ -220,6 +240,8 @@ if (hasDom) {
   $("mic").addEventListener("click", () => { if (listening) { try { recognition?.stop(); } catch {} setListening(false); } else startListening(); });
   $("stop").addEventListener("click", stopVoice);
   $("message").addEventListener("keydown", (event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); $("composer").requestSubmit(); } });
+  // Issue #171: a human typing means the next send is not speech.
+  $("message").addEventListener("input", () => { speechOriginConfidence = undefined; });
   window.addEventListener("pagehide", () => { try { recognition?.abort(); } catch {} window.speechSynthesis?.cancel(); activeRequest?.abort(); });
 
   async function checkReady() {
