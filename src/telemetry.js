@@ -225,12 +225,18 @@ export function stats() {
   const durations = turns.map((t) => t.ms).filter((n) => Number.isFinite(n)).sort((a, b) => a - b);
   const guards = turns.filter((t) => (t.guardFlags || 0) > 0).length;
   const errors = turns.filter((t) => t.error).length;
+  // Interrupted turns (`outcome: "interrupted"`, null error) are counted on
+  // their own line — never inside errors. The two rates answer different
+  // questions: "how often did it break?" and "how often did someone stop it?"
+  const interrupts = turns.filter((t) => t.outcome === "interrupted").length;
 
   return {
     turns: turns.length,
     p50Ms: pct(durations, 50),
     p95Ms: pct(durations, 95),
     errorRate: Number((errors / turns.length).toFixed(3)),
+    interrupted: interrupts,
+    interruptedRate: Number((interrupts / turns.length).toFixed(3)),
     guardFlagRate: Number((guards / turns.length).toFixed(3)),
     avgRounds: Number((turns.reduce((n, t) => n + (t.rounds || 0), 0) / turns.length).toFixed(2)),
     // How many shell commands ran without a prompt because the risk tier proved

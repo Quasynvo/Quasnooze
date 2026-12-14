@@ -21,9 +21,17 @@ import { ResilientRouter } from "./router.js";
 
 const TIMEOUT_MS = 180_000;
 
-async function postJson(url, body, headers = {}, timeoutMs = TIMEOUT_MS) {
+async function postJson(url, body, headers = {}, timeoutMs = TIMEOUT_MS, signal = null) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  // The turn's own signal rides along with the timeout: when the user
+  // interrupts, the in-flight provider request stops instead of running on
+  // into tokens nobody will read.
+  const onAbort = () => controller.abort();
+  if (signal) {
+    if (signal.aborted) controller.abort();
+    else signal.addEventListener("abort", onAbort, { once: true });
+  }
   try {
     const res = await fetch(url, {
       method: "POST",
@@ -52,6 +60,9 @@ async function postJson(url, body, headers = {}, timeoutMs = TIMEOUT_MS) {
     throw classify(err);
   } finally {
     clearTimeout(timer);
+    if (signal) {
+      try { signal.removeEventListener("abort", onAbort); } catch { /* gone is gone */ }
+    }
   }
 }
 
@@ -88,9 +99,22 @@ async function streamLines(res, onObject, isSse) {
   } finally { if (ended) await reader.cancel().catch(() => {}); reader.releaseLock(); }
 }
 
-async function postStream(url, body, headers = {}) {
+async function postStream(url, body, headers = {}, signal = null) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  // Same contract as postJson: the turn's signal cancels the stream, and
+  // `done()` — called when the caller finishes with the body — releases it.
+  const onAbort = () => controller.abort();
+  if (signal) {
+    if (signal.aborted) controller.abort();
+    else signal.addEventListener("abort", onAbort, { once: true });
+  }
+  const release = () => {
+    clearTimeout(timer);
+    if (signal) {
+      try { signal.removeEventListener("abort", onAbort); } catch { /* gone is gone */ }
+    }
+  };
   let res;
   try {
     res = await fetch(url, {
@@ -102,8 +126,8 @@ async function postStream(url, body, headers = {}) {
       const text = await res.text().catch(() => "");
       throw fromStatus(res.status, text.slice(0, 300), { retryAfterSeconds: Number(res.headers.get("retry-after")) || null });
     }
-  } catch (err) { clearTimeout(timer); throw classify(err); }
-  return { res, done: () => clearTimeout(timer) };
+  } catch (err) { release(); throw classify(err); }
+  return { res, done: release };
 }
 
 /* ──────────────────────────────── ollama ───────────────────────────────── */
@@ -166,6 +190,7 @@ const ollama = {
       think = config.llm.ollamaThink,
       onBeforeContextTrim,
       mustKeep,
+      signal,
     } = {},
   ) {
     // Trim to the window *before* the provider does it for us. Ollama drops
@@ -196,7 +221,7 @@ const ollama = {
 
     // Non-streaming path: one request, one answer.
     if (!onDelta) {
-      const out = await postJson(url, body);
+      const out = await postJson(url, body, undefined, undefined, signal);
       const message = out.message || {};
       return {
         content: message.content || "",
@@ -208,7 +233,7 @@ const ollama = {
     }
 
     // Streaming path: emit text as it arrives, collect tool calls at the end.
-    const { res, done } = await postStream(url, body);
+    const { res, done } = await postStream(url, body, undefined, signal);
     let content = "";
     let finished = false;
     const calls = [];
@@ -288,7 +313,7 @@ const openai = {
 
   async chat(
     messages,
-    { tools = [], model, onDelta, maxTokens = ctx.numPredict, onBeforeContextTrim, mustKeep = [] } = {},
+    { tools = [], model, onDelta, maxTokens = ctx.numPredict, onBeforeContextTrim, mustKeep = [], signal } = {},
   ) {
     if (!config.llm.openaiKey) throw new QuasError(CODES.NEED_AUTH, "OPENAI_API_KEY is not set", { provider: "openai" });
     // The spend cap trips before money leaks: today's spend comes from the
@@ -323,7 +348,7 @@ const openai = {
     const headers = { authorization: `Bearer ${config.llm.openaiKey}` };
 
     if (!onDelta) {
-      const out = await postJson(url, body, headers);
+      const out = await postJson(url, body, headers, undefined, signal);
       const message = out.choices?.[0]?.message || {};
       return {
         dropped,
@@ -338,7 +363,7 @@ const openai = {
     // Streaming: content deltas arrive as strings; tool calls arrive as
     // fragments that must be stitched by index (the arguments string is cut
     // mid-JSON across chunks, so it can only be parsed at the end).
-    const { res, done } = await postStream(url, { ...body, stream: true }, headers);
+    const { res, done } = await postStream(url, { ...body, stream: true }, headers, signal);
     let content = "";
     let finishReason = null;
     const partial = new Map();

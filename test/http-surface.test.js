@@ -17,7 +17,7 @@ import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import http from "node:http";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -28,6 +28,8 @@ const PORT = 7900 + Math.floor(Math.random() * 90);
 const BASE = `http://127.0.0.1:${PORT}`;
 
 let child;
+// Hoisted so a test can read the telemetry the spawned server writes.
+const DATA = mkdtempSync(join(tmpdir(), "pinch-http-data-"));
 
 before(async () => {
   child = spawn(process.execPath, [join(root, "src", "index.js")], {
@@ -39,7 +41,7 @@ before(async () => {
       PINCH_KEY: "",
       PINCH_PORT: String(PORT),
       PINCH_HOST: "0.0.0.0",
-      PINCH_DATA: mkdtempSync(join(tmpdir(), "pinch-http-data-")),
+      PINCH_DATA: DATA,
       PINCH_WORKSPACE: mkdtempSync(join(tmpdir(), "pinch-http-ws-")),
       TELEGRAM_TOKEN: "",
     },
@@ -359,4 +361,47 @@ test("voice: chunked dictation passes the previous transcript as bounded prompt 
     upstream.closeAllConnections();
     await new Promise((r) => upstream.close(r));
   }
+});
+
+// ── barge-in: the client hanging up ends the turn (issue #169) ──────────────
+
+test("a client that hangs up cancels the turn: provider stopped, outcome interrupted", async () => {
+  const ac = new AbortController();
+  const res = await fetch(`${BASE}/api/chat`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ text: "run echo barge-in-probe", sessionId: "abort-probe" }),
+    signal: ac.signal,
+  });
+  assert.equal(res.status, 200, "the stream starts before it can be cancelled");
+  // Read until the dangerous command parks on its approval prompt — that is
+  // the moment the turn is provably still in flight.
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let sawApproval = false;
+  while (!sawApproval) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    sawApproval = buffer.includes('"type":"approval"');
+  }
+  assert.ok(sawApproval, "the dangerous command should park on an approval prompt");
+  ac.abort(); // the user talks over the reply, hits stop, or closes the tab
+
+  const file = join(DATA, "telemetry.ndjson");
+  let entry = null;
+  const deadline = Date.now() + 8000;
+  while (!entry && Date.now() < deadline) {
+    try {
+      const rows = readFileSync(file, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+      entry = [...rows].reverse().find((row) => row.sessionId === "abort-probe" && row.kind === "turn") || null;
+    } catch {
+      /* not written yet */
+    }
+    if (!entry) await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  assert.ok(entry, "the interrupted turn must be recorded in telemetry");
+  assert.equal(entry.outcome, "interrupted", "its own outcome, so the rate is visible");
+  assert.equal(entry.error, null, "an interrupt is not a failure");
 });

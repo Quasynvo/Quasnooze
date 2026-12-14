@@ -47,6 +47,9 @@ const TELEMETRY_ALLOWED_KEYS = new Set([
   "auto",
   "guardFlags",
   "argumentRepairs",
+  // How the turn ended: "completed" | "failed" | "interrupted". Operational
+  // metadata like `error` — never text, never a claim (issue #169).
+  "outcome",
   "error",
   "stages",
   // Which owner-approved instruction skills a turn used (issue #151) — ids and

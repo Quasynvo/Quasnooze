@@ -234,10 +234,14 @@ function sse(res) {
     connection: "keep-alive",
     "x-accel-buffering": "no",
   });
+  // A client that hung up (barge-in, stop, closed tab) must not turn later
+  // writes into stream errors: writing to a dead response is a no-op here.
+  const alive = () => !res.writableEnded && !res.destroyed;
   const send = (event, data) => {
+    if (!alive()) return;
     res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   };
-  return { send, close: () => res.end() };
+  return { send, close: () => { if (alive()) res.end(); } };
 }
 
 async function serveStatic(req, res, pathname) {
@@ -551,6 +555,14 @@ async function handleApi(req, res, url) {
         return stream.close();
       }
       const attachments = takeAttachments(body.attachments, sessionId);
+      // Barge-in / stop / closed tab: the client's fetch ends the response,
+      // and the end of the response ends the turn — the in-flight provider
+      // request and any queued tool stop with it (issue #169). Cancellation is
+      // not approval: this signal can only ever reach `answerApproval(id,
+      // false)` inside the agent, never widen a permission.
+      const abort = new AbortController();
+      res.on("close", () => { if (!res.writableEnded) abort.abort(); });
+
       const result = await runAgent({
         sessionId,
         text,
@@ -559,6 +571,7 @@ async function handleApi(req, res, url) {
         target: sessionId,
         stages,
         stageAnchor: arrivedAt,
+        signal: abort.signal,
         onEvent: (event) => {
           // First assistant text on the wire. The agent marks this too, for
           // turns that produce their answer in one piece; first real mark wins.

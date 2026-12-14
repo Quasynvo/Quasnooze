@@ -492,6 +492,9 @@ if (!SR) {
 
   recognition.onspeechend = () => { captureEndAt = performance.now(); };
   recognition.onresult = (event) => {
+    // The first sound of your voice while a reply is playing (or a turn is
+    // running) interrupts it — same path typed input uses (issue #169).
+    bargeIn("voice");
     let text = "";
     for (const res of event.results) text += res[0].transcript;
     $("input").value = text;
@@ -653,6 +656,8 @@ async function toggleLocalSpeechStream() {
       key: store.key,
       onRecording: ({ recording }) => $("mic").classList.toggle("listening", recording),
       onPartial: ({ text }) => {
+        // First sound of your voice stops a reply that is talking over you.
+        bargeIn("voice");
         input.value = text;
         input.setAttribute("aria-busy", "true");
         $("voiceHint").textContent = "partial transcript — nothing is sent until you stop speaking";
@@ -712,6 +717,8 @@ async function toggleLocalDictation() {
       chunkMs: 1200,
       signal: abort.signal,
       onPartial: ({ text }) => {
+        // First sound of your voice stops a reply that is talking over you.
+        bargeIn("voice");
         input.value = text;
         input.setAttribute("aria-busy", "true");
         $("voiceHint").textContent = "partial transcript — nothing is sent until you stop speaking";
@@ -798,6 +805,9 @@ async function startGateSession() {
   // the command tail ("hey quasnooze, set a timer") is used directly, so the
   // phrase and the request can arrive in one breath.
   rec.onresult = (event) => {
+    // Any speech while the assistant is talking interrupts it — the gate still
+    // handles the transcript below, phrase match or not (issue #169).
+    bargeIn("voice");
     for (let i = event.resultIndex; i < event.results.length; i++) {
       const transcript = event.results[i][0].transcript;
       const final = event.results[i].isFinal;
@@ -1135,6 +1145,50 @@ function connectEvents() {
 
 /* ─────────────────────────────── sending ───────────────────────────────── */
 let busy = false;
+// The one in-flight turn: its AbortController is what "interrupt" aborts, and
+// the token keeps a superseded send() from clobbering the turn that replaced
+// it. Voice and keyboard both enter through bargeIn() — one path, two doors
+// (issue #169).
+let activeTurn = null;
+let sendToken = 0;
+let turnInterrupted = false;
+
+/**
+ * Stop whatever the assistant is doing, right now — the single interrupt path.
+ *
+ * Audio first: `speechOut.stop()` cancels synthesis synchronously, so playback
+ * stops well inside the 150 ms budget without waiting on a timer. Then the
+ * in-flight request is aborted; the server reads that hang-up as the same
+ * interrupt and stops the provider stream and any queued tool. The turn is
+ * marked `interrupted`, never an error: you asked for this, nothing failed —
+ * and cancellation is not approval, it only ever denies.
+ */
+function bargeIn(source = "voice") {
+  const playing = speechOut.status().speaking;
+  const generating = Boolean(busy && activeTurn);
+  if (!playing && !generating) return false;
+  speechOut.stop();
+  if (generating) activeTurn.abort();
+  markInterrupted(source);
+  return true;
+}
+
+/** One visible mark per interrupted turn: in the thread, and on the document. */
+function markInterrupted(source = "voice") {
+  if (turnInterrupted) return;
+  turnInterrupted = true;
+  document.body.dataset.state = "interrupted";
+  // The server denies a pending approval when the turn is cancelled, so the
+  // card must not outlive the turn it belongs to.
+  for (const card of $("thread").querySelectorAll(".approval")) card.remove();
+  const note = document.createElement("div");
+  note.className = "step";
+  note.innerHTML = `<span>⏹</span><b>interrupted</b><span>${source === "voice"
+    ? "you spoke — the reply stopped"
+    : "you typed — the reply stopped"} · nothing further ran</span>`;
+  $("thread").appendChild(note);
+  scrollDown();
+}
 
 /* ────────────────────────────── attachments ────────────────────────────── */
 
@@ -1186,7 +1240,16 @@ async function send() {
   const input = $("input");
   const text = input.value.trim();
   // A file on its own is a valid message: "what does this say?" is implied.
-  if ((!text && attached.size === 0) || busy) return;
+  // Empty input with a live reply still does something: ■ / Enter stops it.
+  if (!text && attached.size === 0) {
+    bargeIn("typed");
+    return;
+  }
+  // Typed input during playback or generation does exactly what speech does:
+  // stop the audio, abort the in-flight turn, mark it interrupted — then this
+  // message goes out as a fresh turn. Keyboard and voice share this one path.
+  bargeIn("typed");
+  const token = ++sendToken;
   const attachmentIds = [...attached.keys()];
   attached.clear();
   renderAttachBar();
@@ -1194,8 +1257,13 @@ async function send() {
   autoGrow();
   addMsg("user", text);
   busy = true;
+  turnInterrupted = false;
+  delete document.body.dataset.state;
   $("send").textContent = "■";
   speechOut.stop();
+  // One controller per turn: the fetch's lifetime is the turn's lifetime.
+  const controller = new AbortController();
+  activeTurn = controller;
 
   const steps = addSteps();
   const thinking = document.createElement("div");
@@ -1245,18 +1313,22 @@ async function send() {
 
   // Marks ride with the message they describe. One request, no new endpoint.
   const timing = takeTiming(performance.now());
+  let answer = ""; // declared here so the interrupt path can finish a partial reply
   try {
     const res = await fetch("/api/chat", {
       method: "POST",
       headers: headers(),
       body: JSON.stringify({ sessionId: store.sessionId, text, attachments: attachmentIds, ...(timing ? { timing } : {}) }),
+      // Aborting this fetch is the interrupt: the server sees the response
+      // close and stops the provider request and any queued tool with it.
+      signal: controller.signal,
     });
     if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
 
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
     let buffer = "";
-    let answer = "";
+    answer = "";
     const guardFlags = [];
     const turnSources = [];
     let turnReceipts = null;
@@ -1458,11 +1530,26 @@ async function send() {
     if (answer && !guardFlags.length) speechOut.speak(answer, { replace: true });
   } catch (err) {
     thinking.remove();
-    addMsg("assistant", `⚠️ Could not reach Quasnooze's server: ${err.message}`);
+    const stopped = controller.signal.aborted || err?.name === "AbortError";
+    if (stopped) {
+      // Your own interrupt, not a failure: keep whatever already streamed,
+      // never render the "could not reach the server" error for it, and let
+      // the thread's interrupted mark be the record (idempotent — bargeIn()
+      // usually wrote it before the abort rejected).
+      if (token === sendToken) markInterrupted("typed");
+      if (live) finishLive(liveText);
+      else if (answer) finishLive(answer);
+    } else {
+      addMsg("assistant", `⚠️ Could not reach Quasnooze's server: ${err.message}`);
+    }
   } finally {
-    busy = false;
-    $("send").textContent = "➤";
-    loadSessions();
+    // A superseded turn leaves the flags to the send() that replaced it.
+    if (token === sendToken) {
+      busy = false;
+      activeTurn = null;
+      $("send").textContent = "➤";
+      loadSessions();
+    }
   }
 }
 
