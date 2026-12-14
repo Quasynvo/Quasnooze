@@ -353,9 +353,20 @@ public static class QuasnoozeVoiceHardware {
             Console.WriteLine();
             Console.WriteLine("Wrote " + trials.Count + " trial(s) total to " + outPath + " (" + recorded + " this session, room " + room + ").");
             Console.WriteLine("Next: score it with `node scripts/evaluate-voice-hardware.js` — conditions under the sample minimum report withheld, never a percentage.");
-        } catch (Exception e) {
+        } catch (IOException e) {
             envelope["status"] = "failed";
             envelope["error"] = e.Message;
+        } catch (UnauthorizedAccessException e) {
+            envelope["status"] = "failed";
+            envelope["error"] = e.Message;
+        } catch (InvalidOperationException e) {
+            envelope["status"] = "failed";
+            envelope["error"] = e.Message;
+        } catch (ArgumentException e) {
+            envelope["status"] = "failed";
+            envelope["error"] = e.Message;
+        } catch {
+            throw;
         }
         return Json.Serialize(envelope);
     }
