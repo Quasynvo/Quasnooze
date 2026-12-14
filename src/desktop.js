@@ -11,6 +11,7 @@ import { config } from "./config.js";
 import { resolveInWorkspace } from "./tools.js";
 import { parseWhen, formatClock } from "./timeparse.js";
 import { addReminder } from "./store.js";
+import { normalizeStages } from "./telemetry.js";
 
 const SESSION = "desktop-resident";
 const APPS = new Map([["calculator", "calculator"], ["calc", "calculator"], ["notepad", "notepad"], ["file explorer", "explorer"], ["explorer", "explorer"]]);
@@ -284,7 +285,10 @@ export class DesktopRuntime {
           if (this.selection().provider === "openai" || !["localhost", "127.0.0.1", "[::1]"].includes(local.hostname) || !["http:", "https:"].includes(local.protocol)) {
             throw new Error("Desktop requests require loopback Ollama (or explicit mock demo mode). No remote model or cloud fallback is permitted.");
           }
-          const result = await this.agent({ sessionId: SESSION, channel: "desktop", target: "resident", text, confidence, onEvent: (event) => {
+          // Issue #173: hand the turn the five-stage clock — an all-null
+          // stages object plus the request's anchor, so the agent fills the
+          // mark it owns and the record carries every key.
+          const result = await this.agent({ sessionId: SESSION, channel: "desktop", target: "resident", text, confidence, stages: normalizeStages({}), stageAnchor: started, onEvent: (event) => {
             if (epoch !== this.epoch) {
               if (event.type === "approval") answerApproval(event.id, false);
               throw new Error("Desktop connection changed; stale work cancelled. Side-effect outcome unknown.");

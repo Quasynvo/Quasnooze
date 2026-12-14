@@ -231,3 +231,74 @@ test("the /api/events stream is untouched and the health endpoint exposes the st
   assert.ok(health.turns.stages, "the panel reads /api/health; it needs the stages too");
   assert.equal(typeof health.turns.stages.firstTokenMs.samples, "number");
 });
+
+/* ─────────── issue #173: rolling window, off switch, recorder cost ──────── */
+
+test("the waterfall rolls over the last 50 turns, not the whole ring", () => {
+  // Ten loud outliers, then fifty clean turns: only the clean fifty may be
+  // inside the window — a waterfall that averages in the outliers cannot say
+  // whether yesterday's change helped.
+  for (let i = 0; i < 10; i++) {
+    telemetry.record({ kind: "turn", sessionId: `window-outlier-${i}`, ms: 9000, stages: telemetry.normalizeStages({ endpointMs: 9999 }) });
+  }
+  for (let i = 0; i < 50; i++) {
+    telemetry.record({ kind: "turn", sessionId: `window-clean-${i}`, ms: 100, stages: telemetry.normalizeStages({ endpointMs: 100 }) });
+  }
+  const report = telemetry.latencyReport();
+  assert.equal(report.window, telemetry.STAGE_WINDOW, "the report states its window");
+  assert.equal(report.turns, 50, "exactly the last 50 turns are in the window");
+  assert.equal(report.marked, 50, "every windowed turn carried a mark");
+  assert.equal(report.stages.endpointMs.samples, 50);
+  assert.equal(report.stages.endpointMs.p50, 100, "the 9999 ms outliers are outside the window");
+  assert.deepEqual(report.slowest, { stage: "endpointMs", p50: 100, samples: 50 }, "the slowest stage is named with its count");
+  // The other four stages were never marked on these turns: missing, not fast.
+  assert.equal(report.stages.firstTokenMs.samples, 0);
+  assert.equal(report.stages.firstTokenMs.p50, null);
+});
+
+test("PINCH_TELEMETRY_STAGES=off restores telemetry exactly — no key, not a null", () => {
+  const base = {
+    kind: "turn",
+    sessionId: "flag-shape",
+    channel: "web",
+    ms: 42,
+    rounds: 1,
+    tokens: 10,
+    stages: telemetry.normalizeStages({ endpointMs: 180, firstTokenMs: 700 }),
+  };
+  const withWaterfall = telemetry.record({ ...base });
+  assert.ok(withWaterfall.stages, "the default must record stages");
+  process.env.PINCH_TELEMETRY_STAGES = "off";
+  try {
+    const withoutWaterfall = telemetry.record({ ...base });
+    assert.equal(Object.hasOwn(withoutWaterfall, "stages"), false, "a disabled waterfall leaves no shadow behind");
+    const expectedShape = { ...withWaterfall };
+    delete expectedShape.at;
+    delete expectedShape.stages;
+    const actualShape = { ...withoutWaterfall };
+    delete actualShape.at;
+    assert.deepEqual(actualShape, expectedShape, "the record is otherwise byte-for-byte the same");
+    const rows = readFileSync(telemetry.TELEMETRY_FILE, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+    assert.equal(Object.hasOwn(rows.at(-1), "stages"), false, "the file row carries no stages key either");
+  } finally {
+    delete process.env.PINCH_TELEMETRY_STAGES;
+  }
+});
+
+test("the stage recorder costs 5 ms or less per turn", () => {
+  const base = {
+    kind: "turn",
+    sessionId: "stage-overhead",
+    channel: "web",
+    ms: 100,
+    rounds: 1,
+    tokens: 50,
+    stages: telemetry.normalizeStages({ captureEndMs: 1400, endpointMs: 180, transcriptMs: 240, firstTokenMs: 700, firstAudioMs: 1100 }),
+  };
+  for (let i = 0; i < 25; i++) telemetry.record({ ...base, sessionId: `warmup-${i}` });
+  const samples = 200;
+  const startedAt = performance.now();
+  for (let i = 0; i < samples; i++) telemetry.record({ ...base, sessionId: `perf-${i}` });
+  const averageMs = (performance.now() - startedAt) / samples;
+  assert.ok(averageMs <= 5, `record() averaged ${averageMs.toFixed(2)} ms per turn — the contract is ≤ 5 ms`);
+});
