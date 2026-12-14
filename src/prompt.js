@@ -309,3 +309,80 @@ ${extra ? `- Extra: ${extra}` : ""}
 
 Be useful first, charming second. Go.`;
 }
+
+/**
+ * The one bounded question asked when speech was ambiguous and the next step
+ * is a dangerous action (issue #171). Two readings only — the words as heard
+ * and the action they may mean — because a question with three answers is a
+ * questionnaire, and a question nobody can answer quickly is a stall. The
+ * closing line is deliberate: choosing a reading does not approve anything;
+ * the approval gate still runs on the answer turn.
+ */
+export function buildClarificationQuestion({ text, reading }) {
+  const heard = String(text ?? "").trim().replace(/\s+/g, " ").slice(0, 400);
+  const proposed = String(reading ?? "").trim().slice(0, 400);
+  return `I heard "${heard}", but the recognition may be wrong — and ${proposed} is not something I should run on a guess. One question: which did you mean?\n\n1. Run it exactly as heard: "${heard}"\n2. ${proposed}\n\nReply 1 or 2, or say it in your own words. Whichever reading you choose, the approval step still applies.`;
+}
+
+/**
+ * The standard two readings of a clarification, in order: the literal
+ * transcript first (the user's own words — the conservative default), the
+ * proposed action second. Shared by the question and its resolution so the
+ * answer can never be matched against a different pair than the one asked.
+ */
+export function clarificationOptions({ text, reading }) {
+  const heard = String(text ?? "").trim().replace(/\s+/g, " ").slice(0, 400);
+  return [
+    `Run it exactly as heard: "${heard}"`,
+    String(reading ?? "").trim().slice(0, 400),
+  ];
+}
+
+/**
+ * Resolve the user's reply to a clarification to one of the two readings they
+ * were offered. An explicit "1"/"2" (with or without "option") wins; quoting
+ * a reading counts as choosing it, the second option tested first so quoting
+ * the action is not swallowed by the shorter first label. No explicit choice
+ * lands on the words as heard — the user's own utterance — because that is the
+ * conservative reading, and the approval gate re-shows the action anyway: a
+ * mis-matched answer is caught at the prompt, never executed blind.
+ */
+export function resolveClarificationAnswer(options, answer) {
+  const list = Array.isArray(options) && options.length >= 2 ? options : null;
+  if (!list) return { index: 0, chosen: String(Array.isArray(options) ? options[0] ?? "" : "") };
+  const raw = String(answer ?? "").trim();
+  const digit = /(?:^|\b)(?:option\s*)?([12])(?:\b|$)/i.exec(raw);
+  if (digit) {
+    const index = Number(digit[1]) - 1;
+    return { index, chosen: list[index] };
+  }
+  const ordinal = /\b(first|second)\b/i.exec(raw);
+  if (ordinal) {
+    const index = ordinal[1].toLowerCase() === "second" ? 1 : 0;
+    return { index, chosen: list[index] };
+  }
+  const normalized = raw.toLowerCase();
+  if (list[1] && normalized.includes(String(list[1]).toLowerCase())) return { index: 1, chosen: list[1] };
+  if (normalized.includes("exactly as heard")) return { index: 0, chosen: list[0] };
+  if (list[0] && normalized.includes(String(list[0]).toLowerCase())) return { index: 0, chosen: list[0] };
+  return { index: 0, chosen: list[0] };
+}
+
+/**
+ * The labelled context appended to the answer turn's prompt so the model knows
+ * which reading was chosen before it writes the next step. Bracket-labelled —
+ * it is our note about the exchange, not the user's words — and it carries the
+ * question and both readings, never a confidence number: the model cannot act
+ * on a score, and a score in the prompt would only invite it to guess too.
+ */
+export function buildClarificationContext({ question, options, answer, chosen }) {
+  const lines = [
+    "[clarification] An earlier turn ended with this question about your input:",
+    `Q: ${String(question ?? "").trim()}`,
+    `Offered readings — 1) ${String(options?.[0] ?? "").trim()}  2) ${String(options?.[1] ?? "").trim()}`,
+    `Your reply: "${String(answer ?? "").trim().replace(/\s+/g, " ").slice(0, 400)}"`,
+    `Chosen reading: ${String(chosen ?? "").trim().slice(0, 400)}`,
+    "Continue on the chosen reading. The approval step still applies to whatever runs next; this note does not approve anything.",
+  ];
+  return lines.join("\n");
+}

@@ -440,6 +440,11 @@ let recognition = null;
 let listening = false;
 let wakeMode = false; // Browser recognition requires a fresh opt-in per page load.
 let wakeRecognition = null;
+// Issue #171 — the confidence of the speech that produced the next send:
+// undefined = not speech (typed), null = speech without a score (unknown,
+// never confident), 0..1 = what the recogniser reported. send() reads it once
+// and clears it; typing resets it.
+let speechOriginConfidence;
 
 const MIC_LANG_KEY = "pinch.miclang";
 const micLang = $("micLang");
@@ -509,6 +514,10 @@ if (!SR) {
         captureEndMs: msBetween(turnOpenedAt, captureEndAt),
         endpointMs: msBetween(captureEndAt, endpointAt),
       };
+      // Issue #171: carry the recogniser's score with the transcript — or null
+      // when the browser reports none, which is unknown, never confident.
+      const srScore = Number(event.results[event.results.length - 1][0]?.confidence);
+      speechOriginConfidence = Number.isFinite(srScore) && srScore >= 0 && srScore <= 1 ? srScore : null;
       setTimeout(() => send(), 220);
     }
   };
@@ -662,7 +671,13 @@ async function toggleLocalSpeechStream() {
         input.setAttribute("aria-busy", "true");
         $("voiceHint").textContent = "partial transcript — nothing is sent until you stop speaking";
       },
-      onFinal: ({ text }) => { input.value = text; input.removeAttribute("aria-busy"); },
+      onFinal: ({ text }) => {
+        input.value = text;
+        input.removeAttribute("aria-busy");
+        // Issue #171: local streaming speech reports no per-utterance score —
+        // that is unknown, never confident.
+        speechOriginConfidence = null;
+      },
       onStatus: (status) => {
         if (status.state === "endpoint") $("voiceHint").textContent = `stopped speaking (${status.endpointMs} ms) · transcribing`;
         if (status.state === "discarded") { input.value = ""; toast("That was too short to send.", 2500); }
@@ -723,7 +738,13 @@ async function toggleLocalDictation() {
         input.setAttribute("aria-busy", "true");
         $("voiceHint").textContent = "partial transcript — nothing is sent until you stop speaking";
       },
-      onFinal: ({ text }) => { input.value = text; input.removeAttribute("aria-busy"); },
+      onFinal: ({ text }) => {
+        input.value = text;
+        input.removeAttribute("aria-busy");
+        // Issue #171: local dictation reports no per-utterance score — that is
+        // unknown, never confident.
+        speechOriginConfidence = null;
+      },
       onStatus: (status) => {
         if (status.state === "endpoint") $("voiceHint").textContent = `stopped speaking (${status.endpointMs} ms) · transcribing`;
         if (status.state === "discarded") { input.value = ""; toast("That was too short to send.", 2500); }
@@ -819,7 +840,13 @@ async function startGateSession() {
           autoGrow();
           gate.listen(); gate.dispatch(); gate.reset("inline");
           paintGate(gate.state);
-          if (final) { stopGateSession("sent"); setTimeout(send, 150); }
+          if (final) {
+            // Issue #171: the gate heard this too — carry its score (or null,
+            // unknown) with the command the same way plain dictation does.
+            const gateScore = Number(event.results[i][0]?.confidence);
+            speechOriginConfidence = Number.isFinite(gateScore) && gateScore >= 0 && gateScore <= 1 ? gateScore : null;
+            stopGateSession("sent"); setTimeout(send, 150);
+          }
           return;
         }
         if (!final) return;
@@ -1239,6 +1266,10 @@ async function attachFiles(files) {
 async function send() {
   const input = $("input");
   const text = input.value.trim();
+  // Issue #171: read the speech origin once — one send consumes it — so the
+  // confidence travels with this transcript and never with a later typed one.
+  const speechConfidence = speechOriginConfidence;
+  speechOriginConfidence = undefined;
   // A file on its own is a valid message: "what does this say?" is implied.
   // Empty input with a live reply still does something: ■ / Enter stops it.
   if (!text && attached.size === 0) {
@@ -1318,7 +1349,15 @@ async function send() {
     const res = await fetch("/api/chat", {
       method: "POST",
       headers: headers(),
-      body: JSON.stringify({ sessionId: store.sessionId, text, attachments: attachmentIds, ...(timing ? { timing } : {}) }),
+      body: JSON.stringify({
+        sessionId: store.sessionId,
+        text,
+        attachments: attachmentIds,
+        ...(timing ? { timing } : {}),
+        // Issue #171: absent for typed input, null for speech without a score,
+        // the recogniser's number when it reported one — never invented.
+        ...(speechConfidence !== undefined ? { confidence: speechConfidence } : {}),
+      }),
       // Aborting this fetch is the interrupt: the server sees the response
       // close and stops the provider request and any queued tool with it.
       signal: controller.signal,
@@ -1442,6 +1481,20 @@ async function send() {
             row.className = "step";
             row.style.color = "var(--gold)";
             row.innerHTML = `<span>⚡</span><b>${String(data.name).replace(/</g,"&lt;")}</b><span>ran without asking — ${String(data.why || "").replace(/</g,"&lt;")}</span>`;
+            steps.insertBefore(row, thinking);
+            scrollDown();
+          } else if (data.type === "clarification") {
+            // Issue #171: one bounded question asked (the action did not run),
+            // or the chosen reading resolved before the action runs. The
+            // question itself arrives as the turn's text; this is the step row
+            // that makes the pause visible in the timeline.
+            const row = document.createElement("div");
+            row.className = "step";
+            row.style.color = "var(--gold)";
+            const esc = (s) => String(s ?? "").replace(/</g, "&lt;").slice(0, 110);
+            row.innerHTML = data.phase === "asked"
+              ? `<span>🔍</span><b>clarification</b><span>— one question asked; ${esc(data.tool)} not run</span>`
+              : `<span>🔍</span><b>clarification</b><span>— reading chosen: ${esc(data.chosen)}</span>`;
             steps.insertBefore(row, thinking);
             scrollDown();
           } else if (data.type === "guard") {
@@ -1578,7 +1631,12 @@ function autoGrow() {
   t.style.height = "auto";
   t.style.height = Math.min(t.scrollHeight, 160) + "px";
 }
-$("input").addEventListener("input", autoGrow);
+$("input").addEventListener("input", () => {
+  autoGrow();
+  // Issue #171: a human typing means the next send is not speech — the
+  // clarification question must not fire on typed input.
+  speechOriginConfidence = undefined;
+});
 
 /* ─────────────────────────────── sessions ─────────────────────────────── */
 async function loadSessions() {

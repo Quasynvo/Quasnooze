@@ -541,6 +541,7 @@ summarises the last 200 turns:
 ```json
 "turns": { "turns": 42, "p50Ms": 3900, "p95Ms": 11800, "errorRate": 0.02,
            "interrupted": 3, "interruptedRate": 0.07,
+           "clarifications": 1, "clarificationRate": 0.02,
            "guardFlagRate": 0.07, "avgRounds": 1.4, "avgTokens": 4200 },
 "contextWindow": { "tokens": 8192, "reserveForReply": 2048 }
 ```
@@ -550,8 +551,10 @@ check is asleep; if it climbs, it is flagging correct answers and you will stop
 reading it. `interruptedRate` counts the turns you stopped (barge-in, stop,
 closed tab): they carry `outcome: "interrupted"` with a null error, so they
 never inflate `errorRate` — "how often did it break?" and "how often did
-someone stop it?" are different questions. The file rotates at 5 MB and keeps
-three copies.
+someone stop it?" are different questions. `clarificationRate` counts the
+dangerous actions that ended in one bounded question instead of a guess —
+logged as their own event kind with the tool and trigger, never the words. The
+file rotates at 5 MB and keeps three copies.
 
 ## Third-party tools (MCP)
 
@@ -1035,7 +1038,7 @@ Listed because the absence of this section is usually a lie:
 Issues and PRs welcome. The bar is simple:
 
 ```bash
-node --test     # full suite (1312 tests, 103 files), must stay green
+node --test     # full suite (1317 tests, 103 files), must stay green
 ```
 
 - New tool? Add a test, and mark it `dangerous: true` if it changes anything.

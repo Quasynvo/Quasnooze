@@ -66,7 +66,7 @@ Thirty capabilities, grouped. "Today" is honest: **have**, **partial**, or
 | 3 | Partial words appear while you speak | partial (browser only, may leave device) | `voice-02` |
 | 4 | You can talk over it and it stops | partial (browser: voice or keyboard; native Windows TTS not yet) | `voice-03` |
 | 5 | Wake phrase gating that is opt-in and not a lock | partial (Windows only) | `voice-04` |
-| 6 | It asks instead of guessing on ambiguous speech | **missing** | `voice-06` |
+| 6 | It asks instead of guessing on ambiguous speech | have (dangerous actions from speech only: one bounded question with the two readings, chosen reading echoed before anything runs, approval still applies) | `voice-06` |
 | 7 | Speech accuracy is measured, not asserted | **missing** | `voice-05` |
 | 8 | "Do it again", "the second one" work | **missing** | `voice-07` |
 | 9 | Response latency is measured stage by stage | partial (total only) | `voice-01-latency-budget`, `voice-08-latency-waterfall` |

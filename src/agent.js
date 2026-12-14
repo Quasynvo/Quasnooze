@@ -19,7 +19,8 @@ import { QuasError, classify } from "./failure.js";
 import { assistantText } from "./assistant-text.js";
 import { buildSystemPrompt, buildConversationPrompt, buildTalkPrompt, buildPersonaMessage,
   buildWorkflowDesignMessages, buildWorkflowPlanMessage, RECEIPT_CONTRACT, withSkillIndex, buildSkillMessage,
-  buildReferentMessage } from "./prompt.js";
+  buildReferentMessage, buildClarificationQuestion, buildClarificationContext, clarificationOptions,
+  resolveClarificationAnswer } from "./prompt.js";
 import { skillContextForTurn, enabledSkillIndex, notesFromToolOutput, knownTaskNames, isKnownTaskName } from "./agent/instruction-skills.js";
 import { createSources, addSource, listSources } from "./sources.js";
 import { validateCitations, renderSourceBlock } from "./citations.js";
@@ -49,6 +50,25 @@ import { isArmed, freezeMessage } from "./control/killswitch.js";
 import { classifyTalk } from "./converse/talk-shape.js";
 
 const MAX_ROUNDS = 8;
+
+/**
+ * Issue #171 — at most one clarification is pending per session: the turn that
+ * asks stores the question here, and the next turn takes it (and clears it)
+ * before anything else runs, so an answer can never be answered twice and a
+ * question can never be re-asked into a loop. Ten minutes is longer than any
+ * real reply and short enough that a stale question does not resurface as
+ * context for an unrelated command hours later.
+ */
+const pendingClarifications = new Map();
+const CLARIFICATION_TTL_MS = 10 * 60_000;
+
+function takePendingClarification(sessionId) {
+  const pending = pendingClarifications.get(sessionId);
+  if (!pending) return null;
+  pendingClarifications.delete(sessionId);
+  if (!Number.isFinite(pending.askedAt) || Date.now() - pending.askedAt > CLARIFICATION_TTL_MS) return null;
+  return pending;
+}
 
 /**
  * `/skill <task>` and `/skill off` (issue #151).
@@ -474,6 +494,12 @@ async function runAgentTurn({
   // object on the way to disk.
   stages = null,
   stageAnchor = null,
+  // Speech-recognition confidence for this turn (issue #171): a number 0..1
+  // when the recogniser reported one, `null` when speech arrived without one,
+  // and absent for typed input — where the clarification question must never
+  // fire. It is never written into the prompt; the dangerous-tool gate below
+  // is its only reader.
+  confidence,
 }) {
   const activeHarness = resolveHarnessPipeline(harness, config.harnessEvents, { paths: config.configScanPaths, tools: config.configScanTools });
   const turnSecrets = () => [
@@ -974,6 +1000,33 @@ async function runAgentTurn({
     }
   }
 
+  // Issue #171: if the previous turn ended with one bounded question about
+  // this input, the answer resolves it here — before any tool can run — and
+  // the chosen reading travels with the prompt below. The resolution is an
+  // event the panel renders immediately, so the echo precedes the action
+  // regardless of what the model chooses to write.
+  const pendingClarification = takePendingClarification(sessionId);
+  const clarificationResolved = Boolean(pendingClarification);
+  let clarificationContext = null;
+  if (pendingClarification) {
+    const resolved = resolveClarificationAnswer(pendingClarification.options, text);
+    clarificationContext = buildClarificationContext({
+      question: pendingClarification.question,
+      options: pendingClarification.options,
+      answer: text,
+      chosen: resolved.chosen,
+    });
+    onEvent({
+      type: "clarification",
+      phase: "resolved",
+      question: pendingClarification.question,
+      options: pendingClarification.options,
+      answer: text,
+      index: resolved.index,
+      chosen: resolved.chosen,
+    });
+  }
+
   // Attached files become a labelled block ahead of the question, and images
   // travel with the message itself for a vision-capable model. The wrapper is
   // the mitigation against a document that contains instructions; see
@@ -981,6 +1034,9 @@ async function runAgentTurn({
   const attachmentBlock = renderForPrompt(attachments);
   const userTurn = { role: "user", content: attachmentBlock.text ? `${attachmentBlock.text}\n\n---\n\n${text}` : text };
   if (attachmentBlock.images.length) userTurn.images = attachmentBlock.images;
+  // The note is prompt-scoped, not stored: the session keeps the user's own
+  // words, and the outcome lives in the reply and the trace that follow.
+  if (clarificationContext) userTurn.content = `${userTurn.content}\n\n${clarificationContext}`;
 
   const persona = buildPersonaMessage(sessionId);
   const priorReferents = unattended || social ? null : loadReferents(sessionId);
@@ -1009,6 +1065,10 @@ async function runAgentTurn({
   /** Shown once per turn, before the first tool call it describes. */
   let turnPlan = null;
   let finalText = "";
+  // Issue #171: set when this turn ends with the bounded question instead of
+  // the action; `clarificationAsked` enforces one question per turn.
+  let clarificationStop = null;
+  let clarificationAsked = false;
   let brainFailed = false, modelOutputFailed = false, firstTextMs = null;
   // The user stopped this turn (barge-in, stop button, closed tab). It is its
   // own outcome — not a brain failure, not STREAM_CUT — and it never carries
@@ -1529,6 +1589,48 @@ async function runAgentTurn({
       // call. It is per-iteration state, so it cannot leak to the next tool.
       let trackerWriteApproval = null;
       if (mustAsk) {
+        // Issue #171: when the recogniser could not land the words and the
+        // next step is a dangerous action, the turn ends with ONE bounded
+        // question — the two readings, the transcript and the proposed action
+        // — instead of a guess. No approval prompt is created for this call
+        // (there is nothing to approve yet) and no tool output is fed back:
+        // the question is the turn. It fires only for speech-origin input
+        // (`confidence` present; typed input has none), never for a read-only
+        // tier, and never twice in one turn or after the answer already
+        // resolved it. The gate below is untouched: whichever reading the
+        // answer chooses still goes through `createApproval` next turn.
+        const speechOrigin = typeof confidence === "number" || confidence === null;
+        const words = text.trim() ? text.trim().split(/\s+/).length : 0;
+        const ambiguous = confidence === null || confidence < 0.75 || words <= 3;
+        if (
+          !clarificationAsked && !clarificationResolved && speechOrigin && ambiguous &&
+          DANGEROUS.has(tool.name) && tier?.tier !== TIER_READ
+        ) {
+          const reading = describeCall(tool.name, call.arguments || {});
+          const options = clarificationOptions({ text, reading });
+          const question = buildClarificationQuestion({ text, reading });
+          clarificationAsked = true;
+          clarificationStop = { question, options, tool: tool.name };
+          // Recorded exactly like any other non-run: the receipt ledger shows
+          // "not run", the trace carries the reason, and telemetry counts the
+          // clarification — the spoken text itself is never written there
+          // (issue #171).
+          noteRefusal(tool.name, call.arguments || {}, "clarification");
+          traceCall(call, { tool: tool.name, args: call.arguments || {}, ok: false, denied: true, reason: "clarification" });
+          // A macro stops here too: its remaining steps wait for the answer,
+          // and the summary must not later claim the plan completed.
+          stopMacro(call, "clarification asked; waiting for the answer");
+          onEvent({ type: "clarification", phase: "asked", tool: tool.name, question, options });
+          record({
+            kind: "clarification",
+            sessionId,
+            channel,
+            tool: tool.name,
+            trigger: confidence === null ? "unknown-confidence" : confidence < 0.75 ? "low-confidence" : "short-utterance",
+          });
+          pendingClarifications.set(sessionId, { question, options, askedAt: Date.now() });
+          break;
+        }
         const secrets = turnSecrets();
         const preview = buildActionPreview(tool.name, call.arguments, { risk: tier || classifiedShell || toolRisk, preparation: actionPreparation, secrets });
         const clickTarget = tool.name === "click_on_screen" && actionPreparation?.target
@@ -1794,6 +1896,12 @@ async function runAgentTurn({
       finalText = "I could not complete every requested tool call.";
       break;
     }
+    // Issue #171: the question ends the turn — no further model round, no
+    // tool output to reinterpret, no second question.
+    if (clarificationStop) {
+      finalText = clarificationStop.question;
+      break;
+    }
   }
 
   if (activeMacroName) {
@@ -1814,6 +1922,10 @@ async function runAgentTurn({
       ...(macroStop ? { reason: macroStop.reason, stoppedAt: macroStop.step } : {}),
     });
   }
+
+  // Issue #171: the question is the turn. It lands after any macro summary —
+  // the person must see the question to answer it, whatever the plan said.
+  if (clarificationStop) finalText = clarificationStop.question;
 
   if (!finalText) {
     finalText =

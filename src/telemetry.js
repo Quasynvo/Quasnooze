@@ -229,6 +229,10 @@ export function stats() {
   // their own line — never inside errors. The two rates answer different
   // questions: "how often did it break?" and "how often did someone stop it?"
   const interrupts = turns.filter((t) => t.outcome === "interrupted").length;
+  // Clarifications (issue #171): dangerous actions paused for one bounded
+  // question instead of run on a guess. Their own event kind — the count is
+  // the measurement, and the spoken text is never part of it.
+  const clarifications = ring.filter((r) => r.kind === "clarification").length;
 
   return {
     turns: turns.length,
@@ -237,6 +241,8 @@ export function stats() {
     errorRate: Number((errors / turns.length).toFixed(3)),
     interrupted: interrupts,
     interruptedRate: Number((interrupts / turns.length).toFixed(3)),
+    clarifications,
+    clarificationRate: Number((clarifications / turns.length).toFixed(3)),
     guardFlagRate: Number((guards / turns.length).toFixed(3)),
     avgRounds: Number((turns.reduce((n, t) => n + (t.rounds || 0), 0) / turns.length).toFixed(2)),
     // How many shell commands ran without a prompt because the risk tier proved
