@@ -359,3 +359,21 @@ test("Companion.cs implements the media allowlist natively, matching the JS wire
   const companion = readFileSync(new URL("../src/windows-companion.js", import.meta.url), "utf8");
   assert.match(companion, /media: intent\.media, level: intent\.level/, "the bridge must forward the media fields");
 });
+
+test("a native request carries the five-stage clock, so its turn records every key", async () => {
+  // Issue #173: the browser surface already records the waterfall; the native
+  // one must too — an all-null stages object plus the request's anchor, so the
+  // mark the agent owns (firstTokenMs) has something to count from and the
+  // other four are explicit missing rather than an absent block.
+  let received = null;
+  const runtime = new DesktopRuntime({ agent: async (options) => { received = options; return { text: "ok" }; } });
+  runtime.attach(bridge());
+  await runtime.request("a complex request");
+  assert.ok(received, "the agent was not called with the request");
+  const { STAGES } = await import("../src/telemetry.js");
+  assert.deepEqual(Object.keys(received.stages), [...STAGES], "all five stage keys travel with the turn");
+  for (const stage of STAGES) {
+    assert.equal(received.stages[stage], null, `${stage} must be null until something measures it, never 0`);
+  }
+  assert.ok(Number.isFinite(received.stageAnchor), "the anchor is what firstTokenMs is measured from");
+});

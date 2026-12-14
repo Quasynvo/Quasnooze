@@ -1,0 +1,33 @@
+{
+  "kind": "quasnooze-stage-baseline",
+  "schema_version": 1,
+  "recorded_at": "2026-12-14T00:00:00.000Z",
+  "window": 50,
+  "stages": {
+    "captureEndMs": {
+      "p50": 1390,
+      "p95": 1480,
+      "samples": 50
+    },
+    "endpointMs": {
+      "p50": 200,
+      "p95": 250,
+      "samples": 50
+    },
+    "transcriptMs": {
+      "p50": 260,
+      "p95": 300,
+      "samples": 50
+    },
+    "firstTokenMs": {
+      "p50": 760,
+      "p95": 920,
+      "samples": 50
+    },
+    "firstAudioMs": {
+      "p50": 1000,
+      "p95": 1100,
+      "samples": 37
+    }
+  }
+}

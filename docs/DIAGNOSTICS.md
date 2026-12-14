@@ -1,20 +1,24 @@
-# Diagnostics: readiness states and the latency baseline
+# Diagnostics: readiness states, the latency waterfall, and the baseline
 
-Two questions a first-run user actually has — *"can this machine do a local turn right
-now?"* and *"how slow is it, measured how?"* — now have structured answers. Both are
-built on the diagnostics that already existed (`src/doctor.js` probes, `src/telemetry.js`
-timing conventions); nothing here is a second, competing diagnostics system.
+Three questions a first-run user actually has — *"can this machine do a local turn right
+now?"*, *"how slow is it, measured how?"* and *"where in the pipeline is the time going?"* —
+now have structured answers. All are built on the diagnostics that already existed
+(`src/doctor.js` probes, `src/telemetry.js` timing conventions); nothing here is a second,
+competing diagnostics system.
 
 ```bash
-npm run health                                    # checks + readiness, human-readable
-npm run health -- --json                          # one object: checks, readiness, model_info
+npm run health                                    # checks + readiness + stage waterfall, human-readable
+npm run health -- --json                          # one object: checks, readiness, model_info, latency
 npm run health -- --no-network                    # configuration only → not-verified
 npm run health -- --baseline                      # + synthetic content-free latency baseline
 npm run health -- --baseline --samples 5 --warmup 1 --out baseline.json
+npm run health -- --stages-out FILE               # write the rolling stage baseline (durations only)
+npm run health -- --stages-check [FILE]           # exit 1 when any stage is >20% slower than it
 ```
 
-Exit code stays the doctor's: **1 when any check fails** (and when a baseline phase
-records errors), so both forms can gate CI.
+Exit code stays the doctor's: **1 when any check fails** (when a baseline phase
+records errors, and when `--stages-check` finds a regression or has no baseline
+to compare against), so both forms can gate CI.
 
 ## Readiness
 
@@ -49,6 +53,63 @@ snapshot explicitly: `runDoctor({ companion: desktop.snapshot() })`. Readiness r
 only `available`, `mic` and a whitelisted `phase` from that snapshot — speech text and
 recent commands in the snapshot are never copied into diagnostics output (there is a
 canary test for exactly this).
+
+## The latency waterfall
+
+Every `npm run health` run prints the per-stage waterfall of the **last 50 turns**
+(`STAGE_WINDOW` in `src/telemetry.js`), read from `data/telemetry.ndjson`. Durations and
+stage names only — the recorder never carries a transcript, audio or a file path, and a
+write failure degrades to a missing stage, never a failed turn:
+
+```
+  latency waterfall  last 50 turns (48 with marks)
+      captureEndMs   n=48  p50 1400  p95 1650  no target
+      endpointMs     n=48  p50 180   p95 240   target 300 ms — 3/48 over
+      transcriptMs   n=48  p50 240   p95 310   target 300 ms
+      firstTokenMs   n=48  p50 712   p95 980   target 700 ms — 12/48 over
+      firstAudioMs   n=37  p50 980   p95 1210  target 1200 ms
+      slowest: firstTokenMs — p50 712 ms over 48 turns
+```
+
+How to read it:
+
+- **Rows run in pipeline order** — speech ends, the endpoint decides, the transcript
+  settles, the first token arrives, audio starts. The slowest row by p50 is named at the
+  bottom, with its sample count, so the waterfall says where to look.
+- **The sample count travels with every number.** A p95 over four turns is four turns;
+  a stage with `n=` far below the window's turn count is measured on fewer turns than
+  the others, and its row says so.
+- **A missing stage is different from a fast stage.** `null` (the row absent or `n=0`)
+  means the mark never happened — the surface did not report it, so nothing was
+  measured. `0` means it was measured and was instant. A missing mark is never
+  converted to a zero, and never averaged in as one; only turns that carry the mark
+  enter its percentiles.
+- **The window rolls.** Only the last 50 turns count, so a fix yesterday is visible
+  today instead of being averaged with last week.
+
+### Gating on the waterfall
+
+```bash
+npm run health -- --stages-out data/stages-baseline.json   # write this machine's baseline
+npm run health -- --stages-check                            # compare against it; exit 1 on regression
+npm run health -- --stages-check path/to/stages-baseline.json
+```
+
+The check is deliberately boring: a stage fails when its **p50 is more than 20% above
+the baseline's** — exactly 20% passes, because the issue is regressions, not
+boundary-ness. Both sides need **50 samples** for that stage; fewer is printed as
+`skipped` and never guessed, because a p50 over four turns is four turns. No baseline
+file exits 1 with the command that writes one; a thin sample exits 0. The artifact
+(`kind: "quasnooze-stage-baseline"`) holds p50, p95 and the sample count per stage and
+nothing else — no targets (those live in code), no raw turn values, no text.
+
+### Turning the waterfall off
+
+`QUASNOOZE_TELEMETRY_STAGES=off` (also `0`/`false`; the legacy `PINCH_` spelling
+still works) stops recording stages. Records then
+match the pre-stage format **exactly** — no `stages` key at all, not a null object —
+because a disabled feature that leaves its shadow in the log is a feature nobody can
+turn off. Everything else about telemetry is unchanged.
 
 ## The latency baseline
 
