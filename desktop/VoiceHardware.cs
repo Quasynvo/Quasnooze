@@ -81,8 +81,9 @@ public static class QuasnoozeVoiceHardware {
     }
 
     static Dictionary<string, object> ExistingSection(Dictionary<string, object> existing, string key) {
-        if (existing != null && existing.ContainsKey(key)) {
-            var section = existing[key] as Dictionary<string, object>;
+        object value;
+        if (existing != null && existing.TryGetValue(key, out value)) {
+            var section = value as Dictionary<string, object>;
             if (section != null) return section;
         }
         return new Dictionary<string, object>();
