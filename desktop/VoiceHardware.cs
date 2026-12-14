@@ -293,9 +293,8 @@ public static class QuasnoozeVoiceHardware {
             var muteRelease = new List<Dictionary<string, object>>();
             if (existing != null && existing.ContainsKey("muteRelease")) {
                 var rows2 = existing["muteRelease"] as object[];
-                if (rows2 != null) foreach (var row in rows2) {
-                    var entry = row as Dictionary<string, object>;
-                    if (entry != null) muteRelease.Add(entry);
+                if (rows2 != null) foreach (var entry in rows2.OfType<Dictionary<string, object>>()) {
+                    muteRelease.Add(entry);
                 }
             }
             var accessibility = ExistingSection(existing, "accessibility");
