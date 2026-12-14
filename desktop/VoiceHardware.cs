@@ -74,9 +74,8 @@ public static class QuasnoozeVoiceHardware {
         if (!existing.TryGetValue("trials", out trialsValue)) return trials;
         var rows = trialsValue as object[];
         if (rows == null) return trials;
-        foreach (var row in rows) {
-            var trial = row as Dictionary<string, object>;
-            if (trial != null) trials.Add(trial);
+        foreach (var trial in rows.OfType<Dictionary<string, object>>()) {
+            trials.Add(trial);
         }
         return trials;
     }
