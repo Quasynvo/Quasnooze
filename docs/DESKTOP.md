@@ -172,6 +172,17 @@ replacement fix, executable native lifecycle checks, and evidence limits.
 without microphone access; `npm run desktop:doctor -- --mic` separately asks
 permission for a short real input test and never executes the transcript.
 
+The physical-microphone acceptance run (issue #161) is scripted the same way:
+`npm run desktop:voice-hardware -- --room quiet` (then `--room kitchen-noise
+--wake 60`) prompts you to speak the 48-utterance corpus through the Windows
+default microphone, optionally watches an hour of ambient audio for wake-word
+false accepts, and records the mute/release and screen-reader/reduced-motion
+checklists into `test-fixtures/voice-hardware/v1/results.json`.
+`npm run speech:hardware` scores that file into
+[VOICE-HARDWARE-V1.md](VOICE-HARDWARE-V1.md), withholding any condition under
+the 8-sample minimum. A default-No consent dialog appears before the
+microphone opens; no audio is saved and no transcript is executed.
+
 ### Natural replies and optional follow-ups
 
 See [CONVERSATION.md](CONVERSATION.md) for the agent/output review. The native tray
