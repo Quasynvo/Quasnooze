@@ -420,7 +420,7 @@ test("panel send() renders checkmarks only for verified tools, deduplicates guar
 /* ─── issue #169: barge-in — one interrupt path for voice and keyboard ─────── */
 
 test("speech during playback stops the audio at once and marks the turn interrupted, not an error", () => {
-  const { context, elements, created, canceled } = bootPanel({ speak: "1" });
+  const { context, created, canceled } = bootPanel({ speak: "1" });
 
   // Nothing to interrupt: hearing you must not mark a turn that isn't running.
   context.__recognition.onresult({
