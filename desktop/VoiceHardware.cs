@@ -249,11 +249,13 @@ public static class QuasnoozeVoiceHardware {
                     builder.Append(new Choices(WakePhrase, "quasnooze"));
                     engine.LoadGrammar(new Grammar(builder));
                     engine.SetInputToDefaultAudioDevice();
-                    engine.SpeechRecognized += delegate(object sender, RecognizeEventArgs e) {
+                    // Lambdas, like the resident host and SpeechDoctor: the
+                    // event-arg types are inferred, never named.
+                    engine.SpeechRecognized += (s, e) => {
                         if (e.Result.Confidence >= WakeConfidence) Interlocked.Increment(ref falseAccepts);
                     };
                     var completed = new ManualResetEvent(false);
-                    engine.RecognizeCompleted += delegate(object sender, RecognizeCompletedEventArgs e) { completed.Set(); };
+                    engine.RecognizeCompleted += (s, e) => completed.Set();
                     engine.RecognizeAsync(RecognizeMode.Multiple);
                     DateTime started = DateTime.UtcNow;
                     // KeyAvailable throws when stdin is not a console; fall
@@ -295,12 +297,12 @@ public static class QuasnoozeVoiceHardware {
                     string result = Prompt("  " + check + " — [p]ass / [f]ail / [n]ot run: ").ToLowerInvariant();
                     string notes = Prompt("    notes (Enter for none): ");
                     string mapped = result == "p" ? "pass" : result == "f" ? "fail" : "not-run";
-                    muteRelease.RemoveAll(entry => Convert.ToString(entry["check"]) == check);
-                    var entry = new Dictionary<string, object>();
-                    entry["check"] = check;
-                    entry["result"] = mapped;
-                    entry["notes"] = notes;
-                    muteRelease.Add(entry);
+                    muteRelease.RemoveAll(taken => Convert.ToString(taken["check"]) == check);
+                    var record = new Dictionary<string, object>();
+                    record["check"] = check;
+                    record["result"] = mapped;
+                    record["notes"] = notes;
+                    muteRelease.Add(record);
                 }
                 string at = Prompt("  screen reader used for the widget pass (Enter to skip): ");
                 string screenResult = Prompt("  screen reader pass — [p]ass / [f]ail / [n]ot run: ").ToLowerInvariant();
