@@ -1,4 +1,4 @@
-param([switch]$CheckOnly, [switch]$Doctor, [switch]$MicTest, [switch]$AudioSelfTest)
+param([switch]$CheckOnly, [switch]$Doctor, [switch]$MicTest, [switch]$AudioSelfTest, [switch]$VoiceHardware, [string]$Corpus, [string]$Out, [string]$Room, [int]$WakeMinutes = 0, [int]$Limit = 0, [string]$NodeVersion)
 $ErrorActionPreference = 'Stop'
 # This process-only execution policy is supplied by the explicit desktop launcher.
 # No machine policy, administrator rights, Python, or cloud speech service is used.
@@ -76,6 +76,7 @@ $sources = @(
     (Join-Path $PSScriptRoot 'Companion.cs')
     (Join-Path $PSScriptRoot 'ScreenOcr.cs')
     (Join-Path $PSScriptRoot 'SpeechDoctor.cs')
+    (Join-Path $PSScriptRoot 'VoiceHardware.cs')
 )
 $compilerArguments = @('/nologo', '/codepage:65001', '/noconfig', '/nostdlib+', '/target:library', ('/out:"' + $assemblyPath + '"'))
 $compilerArguments += foreach ($reference in $references) { '/reference:"' + $reference + '"' }
@@ -110,6 +111,18 @@ if ($AudioSelfTest) {
     $report = [QuasnoozeSpeechDoctor]::AudioSelfTest()
     Write-Output $report
     if (($report | ConvertFrom-Json).status -eq 'synthetic audio fixture failed') { exit 1 }
+    exit 0
+}
+# Issue #161: the scripted physical-microphone acceptance capture. It writes
+# test-fixtures/voice-hardware/v1/results.json; scoring and the withheld rules
+# live in scripts/evaluate-voice-hardware.js, never here.
+if ($VoiceHardware) {
+    if ([string]::IsNullOrEmpty($Corpus)) { throw '-VoiceHardware requires -Corpus PATH' }
+    if ([string]::IsNullOrEmpty($Out)) { throw '-VoiceHardware requires -Out PATH' }
+    if ($Room -ne 'quiet' -and $Room -ne 'kitchen-noise') { throw '-VoiceHardware requires -Room quiet or -Room kitchen-noise' }
+    $report = [QuasnoozeVoiceHardware]::Run($Corpus, $Out, $Room, $WakeMinutes, $Limit, $NodeVersion)
+    Write-Output $report
+    if (($report | ConvertFrom-Json).status -eq 'failed') { exit 1 }
     exit 0
 }
 if ($MicTest -and -not $Doctor) { throw '-MicTest requires -Doctor' }

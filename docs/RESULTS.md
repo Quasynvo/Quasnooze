@@ -6,8 +6,8 @@
 > test fails — the speech and retrieval baselines are compared byte-for-byte
 > against their runners.
 
-Measured 5 November 2026; re-verified 13 December 2026 (full suite and every evaluator re-run). The current headline test-suite count is **1286 tests, 1286 passed, 0 failed**
-(`node --test`, ~68 s, 102 test files; the project requires Node ≥ 22 — see `package.json`).
+Measured 5 November 2026; re-verified 14 December 2026 (full suite and every evaluator re-run). The current headline test-suite count is **1303 tests, 1303 passed, 0 failed**
+(`node --test`, ~30 s, 103 test files; the project requires Node ≥ 22 — see `package.json`).
 Earlier measurements are retained below as historical evidence, not current totals.
 
 ## 1. Headline results
@@ -22,7 +22,8 @@ Earlier measurements are retained below as historical evidence, not current tota
 | 6 | Read-back cost (2 KB file write) | **p50 0.28 ms, p95 0.69 ms** (contract allowed 50 ms p95) | 100 | `node --test test/verify.test.js` | [VERIFIED-EXECUTION.md](VERIFIED-EXECUTION.md) |
 | 7 | Retrieval Recall@1 / Recall@5, MRR@5; no-answer | **0.93 / 1.00, 1.00; 3/3 empty, 0 false positives** (coverage gate) | 7 answerable + 3 no-answer queries | `node scripts/evaluate-retrieval.js` | [RETRIEVAL-BASELINE-V1.md](RETRIEVAL-BASELINE-V1.md) |
 | 8 | Speech command accuracy (synthetic text hypotheses) | **79.2% overall, 9.7% WER** (digit-group joining: numbers-names 60% → 70%) | 48 utterances | `node scripts/evaluate-speech.js` (`npm run speech`) | [SPEECH-BASELINE-V1.md](SPEECH-BASELINE-V1.md) |
-| 9 | Full regression suite | **1286/1286 passed** | 102 test files | `node --test --test-concurrency=4` | §4 below |
+| 9 | Physical-microphone acceptance (Windows host) | **withheld — not yet run on hardware** | 0 spoken trials | `node scripts/evaluate-voice-hardware.js` (`npm run speech:hardware`) | [VOICE-HARDWARE-V1.md](VOICE-HARDWARE-V1.md) |
+| 10 | Full regression suite | **1303/1303 passed** | 103 test files | `node --test --test-concurrency=4` | §4 below |
 
 ## 2. Speech, by condition — including where it is worst
 
@@ -39,6 +40,15 @@ averaged. **Not measured:** any physical microphone, acoustic model, or real
 recording. These are hand-authored text hypotheses scored by the shipped
 router. Anyone quoting "77.1%" without that sentence is misquoting this repo.
 
+The physical-microphone half has its own generated report:
+**[VOICE-HARDWARE-V1.md](VOICE-HARDWARE-V1.md)** — the same 48 utterances
+spoken aloud in a quiet room and in kitchen noise, wake-word false accepts
+over an hour of ambient audio, mute/release behaviour, and a screen-reader +
+reduced-motion pass. It currently reads **not run**: every condition reports
+`not run`, no percentage is published, and a condition spoken fewer than 8
+times will report `withheld` instead of a number. Those hardware numbers are
+quoted next to the synthetic ones above, never instead of them.
+
 ## 3. Where Quasnooze loses today (kept on purpose)
 
 - **Numbers-and-names speech routing: 70%** (above). The remaining misses are
@@ -50,7 +60,11 @@ router. Anyone quoting "77.1%" without that sentence is misquoting this repo.
   endpointing, vs ~200 ms full-duplex research systems — scored honestly in
   [COMPETITIVE-FRONTIER.md](COMPETITIVE-FRONTIER.md).
 - **Physical Windows microphone / wake-word / accessibility acceptance:**
-  not yet tested on hardware. The README must never imply otherwise.
+  not yet tested on hardware. The capture harness and generated report now
+  exist (`npm run desktop:voice-hardware` on Windows →
+  [VOICE-HARDWARE-V1.md](VOICE-HARDWARE-V1.md)) and read **not run** — every
+  number withheld — until a real machine records a run. The README must never
+  imply otherwise.
 - **Model intelligence:** the conversation bench's live tier uses an
   in-process mock brain. It measures the pipeline, not any model's IQ.
 
@@ -58,11 +72,12 @@ router. Anyone quoting "77.1%" without that sentence is misquoting this repo.
 
 ```bash
 git clone https://github.com/Quasynvo/Quasnooze.git && cd Quasnooze
-node --test --test-concurrency=4        # 1286 tests
+node --test --test-concurrency=4        # 1303 tests
 node scripts/fast-path-eval.js          # rows 1–2
 node scripts/evaluate-conversation.js   # row 4 (runs in well under a minute)
 node scripts/evaluate-retrieval.js      # row 7
 npm run speech                          # row 8 + §2
+npm run speech:hardware                 # row 9 — reports "not run" until a Windows capture exists
 node scripts/audit.js                   # local audit
 npm run health                          # environment + baseline freshness
 ```

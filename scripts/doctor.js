@@ -21,6 +21,7 @@ import { renderDoctor, renderJson, runDoctor } from "../src/doctor.js";
 import { collectEnvironment, configuredSecrets, renderBaseline, runBaseline } from "../src/baseline.js";
 import { latencyReport } from "../src/telemetry.js";
 import { speechBaseline } from "./evaluate-speech.js";
+import { voiceHardwareBaseline } from "./evaluate-voice-hardware.js";
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -79,6 +80,12 @@ report.latency = latencyReport();
 // it scores authored text through the shipped router, so it downloads no model,
 // opens no microphone and can run on a locked-down machine.
 report.speech = await speechBaseline();
+
+// Physical-microphone acceptance (issue #161): whether a real run exists, how
+// many trials it holds, and whether docs/VOICE-HARDWARE-V1.md still matches
+// its runner. Until a Windows machine records one, this reports not-run with
+// every number withheld — never a placeholder percentage.
+report.voiceHardware = await voiceHardwareBaseline();
 
 if (baseline) {
   // Model phases only run against a provider the probes actually verified. A missing or

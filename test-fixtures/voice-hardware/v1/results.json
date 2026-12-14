@@ -1,0 +1,22 @@
+{
+  "kind": "quasnooze-voice-hardware",
+  "schemaVersion": 1,
+  "corpusVersion": 1,
+  "performed": false,
+  "status": "not-run",
+  "note": "no physical-microphone acceptance run has been recorded yet — this report is the slot for one. Capture on a Windows 10/11 machine with `npm run desktop:voice-hardware -- --room quiet` (and `--room kitchen-noise --wake 60` for the second room plus the hour of ambient wake monitoring), then re-run `node scripts/evaluate-voice-hardware.js`. Until then every row below says not run: an unperformed acceptance publishes no percentage, not a placeholder one.",
+  "device": null,
+  "trials": [],
+  "wakeWord": {
+    "performed": false,
+    "phrase": "hey quasnooze",
+    "ambientMinutes": 0,
+    "falseAccepts": 0,
+    "notes": ""
+  },
+  "muteRelease": [],
+  "accessibility": {
+    "screenReader": { "result": "not-run", "at": "", "notes": "" },
+    "reducedMotion": { "result": "not-run", "notes": "" }
+  }
+}

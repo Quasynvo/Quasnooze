@@ -429,6 +429,18 @@ export function renderDoctor(report) {
       : speech.headline.reason;
     lines.push(`      ${"\x1b[2m"}${headline} — synthetic hypotheses, no microphone; ${speech.misses} named command miss${speech.misses === 1 ? "" : "es"}; baseline ${speech.baseline}\x1b[0m`);
   }
+  // Physical-microphone acceptance, when the caller collected it
+  // (scripts/doctor.js does). A not-run report prints its state, not a
+  // number: the withheld rule is the product of issue #161.
+  if (report.voiceHardware) {
+    const hw = report.voiceHardware;
+    lines.push("");
+    const headline = hw.performed
+      ? `n=${hw.trials} spoken trials · wake ${hw.wake.reported ? `${hw.wake.falseAccepts} false accepts / ${hw.wake.ambientMinutes} min` : "withheld"} · baseline ${hw.baseline}`
+      : `not run — every number withheld; baseline ${hw.baseline}`;
+    lines.push(`  hardware acceptance  ${headline}`);
+    if (!hw.performed) lines.push(`      ${"\x1b[2m"}record one with \`npm run desktop:voice-hardware -- --room quiet\` on Windows\x1b[0m`);
+  }
   const s = report.summary;
   lines.push("");
   lines.push(

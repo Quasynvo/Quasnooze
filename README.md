@@ -15,7 +15,7 @@
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-6ee7f9?style=flat-square&labelColor=080d19" /></a>
   <img alt="Node.js 22 or newer" src="https://img.shields.io/badge/Node.js-22%2B-a78bfa?style=flat-square&labelColor=080d19" />
   <img alt="Zero runtime dependencies" src="https://img.shields.io/badge/runtime%20deps-0-34d399?style=flat-square&labelColor=080d19" />
-  <img alt="1286 tests passing" src="https://img.shields.io/badge/tests-1286%20passing-6ee7f9?style=flat-square&labelColor=080d19" />
+  <img alt="1303 tests passing" src="https://img.shields.io/badge/tests-1303%20passing-6ee7f9?style=flat-square&labelColor=080d19" />
   <a href="docs/VOICE.md"><img alt="Microphone access is opt in" src="https://img.shields.io/badge/microphone-opt--in-f0abfc?style=flat-square&labelColor=080d19" /></a>
 </p>
 
@@ -120,16 +120,17 @@ Every number below ships with its sample size, its method, and a one-command rep
 | Verified execution — fault-injection verdicts | **20/20 · 0 silent wrong-successes** | 20 injected faults | `node --test test/verify.test.js` |
 | Retrieval — Recall@1 / Recall@5 · MRR@5 | **0.93 / 1.00 · 1.00** | 7 answerable + 3 no-answer queries | `node scripts/evaluate-retrieval.js` |
 | Speech command accuracy — clean / accented / noisy / numbers-&-names | **100% / 75.0% / 66.7% / 70.0%** | 48 synthetic text utterances | `npm run speech` |
-| Full regression suite | **1286/1286 passed** | 102 test files, ~68 s | `node --test --test-concurrency=4` |
+| Physical-microphone acceptance — Windows host | **withheld — not yet run on hardware** | 0 spoken trials | `npm run speech:hardware` |
+| Full regression suite | **1303/1303 passed** | 103 test files, ~30 s | `node --test --test-concurrency=4` |
 
 ### Where Quasnooze loses — kept in the README on purpose
 
 - **Speech on numbers-and-names: 70.0%** (was 60.0% — spoken digit groups like “88 42” are now joined before routing). The rest are acoustically wrong digits in the transcript itself (*15* heard as *50*); no router can recover those, and this repo will not edit its own exam to pretend otherwise. Issue #158 adds confirmation read-back and a `wrong` correction path for numeric reminder/task/memory arguments; the runner measures 20/20 read-back coverage while leaving command accuracy unchanged.
 - **Retrieval no-answer: fixed and measured.** A ≥50% query-term coverage gate now refuses vocabulary-overlap passages: **3/3 no-answer queries return empty, Recall@5 unchanged at 1.00**.
 - **Voice latency:** ~1.5 s+ to first sound, silence-only turn-taking — far behind ~200 ms full-duplex research systems. Scored honestly in [docs/COMPETITIVE-FRONTIER.md](docs/COMPETITIVE-FRONTIER.md).
-- **Not measured at all:** physical-microphone accuracy, real-user phrasing, and any named model's intelligence (the conversation bench's live tier uses an in-process mock brain). The speech figures are hand-authored *text* hypotheses scored by the shipped router — no microphone, no acoustic model, no recordings.
+- **Not measured at all:** real-user phrasing, and any named model's intelligence (the conversation bench's live tier uses an in-process mock brain). The speech figures are hand-authored *text* hypotheses scored by the shipped router — no microphone, no acoustic model, no recordings. The physical-microphone acceptance harness now exists ([docs/VOICE-HARDWARE-V1.md](docs/VOICE-HARDWARE-V1.md)); its report reads **not run** and publishes no number until a real Windows machine records one, and its numbers will sit *next to* the synthetic ones above, never instead of them.
 
-> Numbers are from the versioned corpora in `test-fixtures/` (speech corpus CC0-1.0), first measured 5 November 2026 and re-verified 13 December 2026 (`1286/1286` tests and every evaluator below re-run). The committed baselines are the runners' own output — a test compares them byte-for-byte (`npm run bench:check`), so a stale number fails the build instead of sitting here looking measured.
+> Numbers are from the versioned corpora in `test-fixtures/` (speech corpus CC0-1.0), first measured 5 November 2026 and re-verified 14 December 2026 (`1303/1303` tests and every evaluator below re-run). The committed baselines are the runners' own output — a test compares them byte-for-byte (`npm run bench:check`), so a stale number fails the build instead of sitting here looking measured.
 
 ## How it compares
 
@@ -202,7 +203,7 @@ Three phase-offset interference ribbons around a dark glass core. Each state cha
 
 **Try it:** after starting Quasnooze, open `/visualizer.html` → explore the five states as silent synthetic previews → optionally **Enable microphone** for real, local frequency analysis (permission is requested only after that click; hiding the page releases it). The playground analyses audio — it does not transcribe speech or call a model.
 
-> **Status:** the Windows voice host and browser conversation experience are previews. Physical Windows microphone, wake-word, startup, and accessibility acceptance still need hardware testing. The visualizer is a 2D canvas signal — not a 3D avatar, lip-sync system, or measurement of model progress.
+> **Status:** the Windows voice host and browser conversation experience are previews. Physical Windows microphone, wake-word, startup, and accessibility acceptance still need hardware testing — the acceptance harness and its report now exist ([docs/VOICE-HARDWARE-V1.md](docs/VOICE-HARDWARE-V1.md), currently **not run**, every number withheld until a real machine records one). The visualizer is a 2D canvas signal — not a 3D avatar, lip-sync system, or measurement of model progress.
 
 ## Voice and microphone setup
 
@@ -215,6 +216,20 @@ Requires Windows PowerShell 5.1, .NET Framework 4.8, WinForms/System.Speech, and
 - Recognition and synthesis are local. There is no silent cloud speech fallback.
 
 [Windows setup and limitations →](docs/DESKTOP.md) · [Voice boundaries →](docs/VOICE.md)
+
+### Hardware acceptance (physical microphone)
+
+The synthetic numbers in [measured results](#measured-results) are text hypotheses and stay exactly as they are. The physical-microphone acceptance run — the same 48 utterances spoken aloud in a **quiet room** and in **kitchen noise**, wake-word false accepts over **1 hour of ambient audio**, mute/release behaviour, and a **screen-reader + reduced-motion** pass on the widget — is recorded separately in **[docs/VOICE-HARDWARE-V1.md](docs/VOICE-HARDWARE-V1.md)**, generated from `test-fixtures/voice-hardware/v1/results.json` in the same baseline style as the synthetic report.
+
+**Current hardware numbers: withheld — the acceptance run has not been performed.** The report prints `not run` for every condition instead of estimating one, and any condition spoken fewer than 8 times reports `withheld`, never a percentage. Hardware numbers are quoted next to the synthetic ones, never instead of them.
+
+Record one on a Windows 10/11 machine with a microphone (default-No consent dialog first; no audio is saved, no transcript is executed):
+
+```powershell
+npm run desktop:voice-hardware -- --room quiet                  # speak the corpus in a quiet room
+npm run desktop:voice-hardware -- --room kitchen-noise --wake 60 # kitchen noise + 1 hour ambient wake watch
+npm run speech:hardware                                         # regenerate docs/VOICE-HARDWARE-V1.md
+```
 
 ### Browser microphone analysis (`/visualizer.html`)
 
@@ -255,7 +270,7 @@ Configuration uses `.env` or the process environment — prefer `QUASNOOZE_*` na
 ## Build and verify
 
 ```bash
-node --test --test-concurrency=4   # 1286 tests across 102 files
+node --test --test-concurrency=4   # 1303 tests across 103 files
 node scripts/audit.js               # local audit
 npm run health                      # environment, baselines, speech-corpus freshness
 npm run bench:check                 # re-measures every published number; fails on drift
