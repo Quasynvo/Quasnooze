@@ -177,8 +177,9 @@ public static class QuasnoozeVoiceHardware {
             device["microphone"] = microphone.Length == 0 ? "Windows default recording device" : microphone;
             string conditions = Prompt("Room conditions for '" + room + "' (what the room sounds like): ");
             var rooms = new Dictionary<string, object>();
-            if (existing != null && existing.ContainsKey("device")) {
-                var oldDevice = existing["device"] as Dictionary<string, object>;
+            object existingDevice = null;
+            if (existing != null && existing.TryGetValue("device", out existingDevice)) {
+                var oldDevice = existingDevice as Dictionary<string, object>;
                 object oldRooms = null;
                 if (oldDevice != null && oldDevice.TryGetValue("rooms", out oldRooms)) {
                     var map = oldRooms as Dictionary<string, object>;
