@@ -221,7 +221,11 @@ public static class QuasnoozeVoiceHardware {
                             confidence = result.Confidence;
                         }
                     }
-                } catch (Exception e) {
+                } catch (InvalidOperationException e) {
+                    Console.WriteLine("  recognizer error: " + e.Message);
+                } catch (ArgumentException e) {
+                    Console.WriteLine("  recognizer error: " + e.Message);
+                } catch (IOException e) {
                     Console.WriteLine("  recognizer error: " + e.Message);
                 }
                 Console.WriteLine("  heard: " + (heard.Length == 0 ? "(nothing)" : heard) +
