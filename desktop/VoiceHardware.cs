@@ -262,24 +262,25 @@ public static class QuasnoozeVoiceHardware {
                     engine.SpeechRecognized += (s, e) => {
                         if (e.Result.Confidence >= WakeConfidence) Interlocked.Increment(ref falseAccepts);
                     };
-                    var completed = new ManualResetEvent(false);
-                    engine.RecognizeCompleted += (s, e) => completed.Set();
-                    engine.RecognizeAsync(RecognizeMode.Multiple);
-                    DateTime started = DateTime.UtcNow;
-                    // KeyAvailable throws when stdin is not a console; fall
-                    // back to running the full duration instead of aborting.
-                    bool interactive = true;
-                    while ((DateTime.UtcNow - started).TotalMinutes < wakeMinutes) {
-                        if (interactive) {
-                            try {
-                                if (Console.KeyAvailable) { Console.ReadKey(true); break; }
-                            } catch (InvalidOperationException) { interactive = false; }
+                    using (var completed = new ManualResetEvent(false)) {
+                        engine.RecognizeCompleted += (s, e) => completed.Set();
+                        engine.RecognizeAsync(RecognizeMode.Multiple);
+                        DateTime started = DateTime.UtcNow;
+                        // KeyAvailable throws when stdin is not a console; fall
+                        // back to running the full duration instead of aborting.
+                        bool interactive = true;
+                        while ((DateTime.UtcNow - started).TotalMinutes < wakeMinutes) {
+                            if (interactive) {
+                                try {
+                                    if (Console.KeyAvailable) { Console.ReadKey(true); break; }
+                                } catch (InvalidOperationException) { interactive = false; }
+                            }
+                            Thread.Sleep(250);
                         }
-                        Thread.Sleep(250);
+                        elapsedMinutes = (DateTime.UtcNow - started).TotalMinutes;
+                        engine.RecognizeAsyncCancel();
+                        completed.WaitOne(5000);
                     }
-                    elapsedMinutes = (DateTime.UtcNow - started).TotalMinutes;
-                    engine.RecognizeAsyncCancel();
-                    completed.WaitOne(5000);
                 }
                 wake["performed"] = true;
                 wake["phrase"] = WakePhrase;
