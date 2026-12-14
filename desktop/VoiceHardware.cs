@@ -46,8 +46,14 @@ public static class QuasnoozeVoiceHardware {
 
     static Dictionary<string, object> LoadExisting(string outPath) {
         if (!File.Exists(outPath)) return null;
-        try { return Json.DeserializeObject(File.ReadAllText(outPath)) as Dictionary<string, object>; }
-        catch (Exception) { return null; }
+        try {
+            return Json.DeserializeObject(File.ReadAllText(outPath)) as Dictionary<string, object>;
+        }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
+        catch (System.Runtime.Serialization.SerializationException) { return null; }
+        catch (ArgumentException) { return null; }
+        catch (NotSupportedException) { return null; }
     }
 
     static void Save(string outPath, Dictionary<string, object> results) {
