@@ -1,0 +1,100 @@
+# PixelProof — runs on any repo: PR events + on-demand dispatches.
+#
+# Install into a target repo to get reviews on every PR, or trigger
+# manually / from the Live Mode UI:
+#   workflow_dispatch   (inputs.pr = PR number)
+#   repository_dispatch (event_type: pixelproof-review, client_payload.pr)
+
+name: PixelProof review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: "Pull request number to review"
+        required: true
+        type: string
+  repository_dispatch:
+    types: [pixelproof-review]
+
+# Latest push wins: rapid commits supersede a stale review instead of
+# stacking full install/test/screenshot runs (CI minutes + model spend).
+concurrency:
+  group: proof-${{ github.event.pull_request.number || github.event.client_payload.pr || inputs.pr || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write        # push screenshots to proof-artifacts branch
+  pull-requests: write   # post the review
+  statuses: write        # post the merge-gating proof/visual-review check
+
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check secret availability
+        id: guard
+        env:
+          NEBIUS_API_KEY: ${{ secrets.NEBIUS_API_KEY }}
+        run: |
+          if [ -n "$NEBIUS_API_KEY" ]; then
+            echo "have_secrets=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "have_secrets=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "## ⏭️ PixelProof skipped — secrets unavailable for this event"
+              echo ""
+              echo "PRs from **forks** (and some bot-triggered events) don't receive repository secrets,"
+              echo "so the model call can't run. This run is green on purpose — nothing failed."
+              echo ""
+              echo "**Fix — pick one:**"
+              echo "1. **Manual run with secrets:** *Actions → PixelProof review → Run workflow* → enter this PR number."
+              echo "2. **Dependabot PRs:** add the same secrets under *Settings → Secrets and variables → Dependabot*."
+              echo "3. **Forks:** merge to a branch in the base repo, or run the workflow manually against the PR."
+              echo ""
+              echo "Required: `NEBIUS_API_KEY` · Optional: `TAVILY_API_KEY`, `COMPOSIO_API_KEY`"
+              echo "Opt-in: repo variable `PROOF_FOLLOWUP_ISSUE=1` → findings become a GitHub issue via Composio"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Set up Python
+        if: steps.guard.outputs.have_secrets == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # Warm browser cache: `playwright install` becomes a no-op when the
+      # key hits (key includes pyproject.toml → bumps bust the cache).
+      - name: Cache Playwright browsers
+        if: steps.guard.outputs.have_secrets == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('pyproject.toml') }}
+
+      - name: Install PixelProof from source
+        if: steps.guard.outputs.have_secrets == 'true'
+        run: pip install --quiet "git+https://github.com/RANJITHROSAN17/PixelProof.git@main"
+
+      - name: Install Playwright browser
+        if: steps.guard.outputs.have_secrets == 'true'
+        run: playwright install chromium --with-deps
+
+      - name: Run PixelProof review
+        if: steps.guard.outputs.have_secrets == 'true'
+        env:
+          NEBIUS_API_KEY: ${{ secrets.NEBIUS_API_KEY }}
+          TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
+          COMPOSIO_API_KEY: ${{ secrets.COMPOSIO_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PROOF_EXECUTOR: local
+          # Opt-in follow-up issues (repo variable, set to "1" to enable):
+          PROOF_FOLLOWUP_ISSUE: ${{ vars.PROOF_FOLLOWUP_ISSUE }}
+        run: |
+          PR="${{ github.event.pull_request.number || inputs.pr || github.event.client_payload.pr }}"
+          echo "Reviewing PR #$PR on $GITHUB_REPOSITORY"
+          if [ -n "$COMPOSIO_API_KEY" ]; then pip install --quiet composio; fi
+          proof review-pr "$GITHUB_REPOSITORY" --pr "$PR"
