@@ -3,8 +3,8 @@
   "schema_version": 1,
   "suite": {
     "tests": 1351,
-    "pass": 1350,
-    "fail": 1,
+    "pass": 1351,
+    "fail": 0,
     "files": 104
   },
   "fast_path": {
