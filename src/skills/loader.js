@@ -24,10 +24,14 @@
 import {
   lstatSync,
   openSync,
+  fchmodSync,
+  fsyncSync,
   fstatSync,
   closeSync,
   readdirSync,
   readFileSync,
+  renameSync,
+  unlinkSync,
   writeFileSync,
   mkdirSync,
   existsSync,
@@ -194,7 +198,27 @@ export function readEnablement(dir) {
 function writeEnablement(dir, doc) {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const file = join(dir, ENABLED_FILE);
-  writeFileSync(file, `${JSON.stringify(doc, null, 2)}\n`, { mode: 0o600 });
+  try {
+    if (lstatSync(file).isSymbolicLink()) throw new InstructionSkillError(`refusing to overwrite symbolic link ${ENABLED_FILE}`);
+  } catch (err) {
+    if (err instanceof InstructionSkillError) throw err;
+    if (err?.code !== "ENOENT") throw err;
+  }
+  const tmp = `${file}.${process.pid}.tmp`;
+  try {
+    const fd = openSync(tmp, "w", 0o600);
+    try {
+      try { fchmodSync(fd, 0o600); } catch { /* Windows ACLs handle user ownership */ }
+      writeFileSync(fd, `${JSON.stringify(doc, null, 2)}\n`, "utf8");
+      try { fsyncSync(fd); } catch { /* some filesystems refuse fsync */ }
+    } finally {
+      closeSync(fd);
+    }
+    renameSync(tmp, file);
+  } catch (err) {
+    try { unlinkSync(tmp); } catch { /* best-effort tmp cleanup */ }
+    throw err;
+  }
   return file;
 }
 

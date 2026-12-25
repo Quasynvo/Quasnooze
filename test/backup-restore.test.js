@@ -330,3 +330,23 @@ test("writeBackup puts a readable, owner-only file at the asked path", () => {
   assert.equal(doc.$schema, "quasnooze-backup/2");
   assert.equal((statSync(out).mode & 0o777), 0o600, "owner-only");
 });
+
+test("writeBackup refuses symbolic link destination and leaves no tmp files", async () => {
+  const { mkdirSync, symlinkSync, readdirSync, unlinkSync } = await import("node:fs");
+  const dir = join(process.env.PINCH_WORKSPACE, "backups-symlink");
+  mkdirSync(dir, { recursive: true });
+  const target = join(process.env.PINCH_WORKSPACE, "outside-target.json");
+  const link = join(dir, "state.json");
+  writeBackup({ path: target });
+  symlinkSync(target, link);
+  try {
+    assert.throws(
+      () => writeBackup({ path: link }),
+      (err) => err instanceof BackupError && err.reason === "symlink",
+    );
+    assert.ok(!readdirSync(dir).some((f) => f.endsWith(".tmp")));
+  } finally {
+    try { unlinkSync(link); } catch {}
+    try { unlinkSync(target); } catch {}
+  }
+});

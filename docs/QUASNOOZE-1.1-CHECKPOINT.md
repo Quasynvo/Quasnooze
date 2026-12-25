@@ -38,15 +38,20 @@
 - **`src/router.js`**: Tracked `deltaError` inside `ResilientRouter` so exceptions thrown by the caller's `onDelta` callback propagate directly instead of being misclassified as backend outages / `STREAM_CUT` or triggering fallback retries.
 - **Tests**: Added regression test in `test/router.test.js` (`caller onDelta errors propagate without blaming the backend or retrying fallback`).
 
+### Batch 5 — Atomic Owner-Only Backup, Export & Skill Enablement Writes
+- **`src/backup.js`**: Added `atomicWriteOwnerFile()` (`assertNoSymlink()`, `mkdirSync(..., { mode: 0o700 })`, `openSync(tmp, "w", 0o600)` + `fchmodSync` + `writeFileSync(fd)` + `fsyncSync` + `closeSync` + `renameSync` + best-effort `unlinkSync` cleanup) and routed `writeBackup()`, `writeCollection()`, and `pre-restore` backup snapshots through it.
+- **`src/export.js`**: Hardened `writeExport()` to refuse symlink targets, create parent dirs with `mode: 0o700`, and write owner-only `0o600` exports atomically via an open descriptor with `fsyncSync()` and tmp cleanup.
+- **`src/skills/loader.js`**: Hardened `writeEnablement()` to refuse symlinked `skills-enabled.json` targets and persist enablement records atomically via an open `0o600` descriptor with `fsyncSync()` and tmp cleanup.
+- **Tests**: Added symlink-refusal & atomic no-leftover-tmp regression tests in `test/backup-restore.test.js`, `test/export-cost.test.js`, and `test/skills-loader.test.js`.
+
 ## Validation Matrix
 
 | Check | Status | Evidence |
 | --- | --- | --- |
-| Full automated test suite (`node --test`) | PASS | 1340/1340 passed, 0 failed, 0 skipped, 71.9s (`npm run verify`) |
-| GitHub Actions `test (22/24/26)` & `smoke` (PR #256) | PASS | All passed on `5618b34` |
-| GitHub Actions `Windows companion compile and contract tests` (PR #256) | PASS | Passed on `5618b34` (1m26s) |
-| GitHub Actions `Gitleaks`, `OSV-Scanner`, `Semgrep`, `Trivy`, `zizmor`, `Dependency review` | PASS | All passed on `5618b34` |
-| Focused Batch 4 tests (`tools`, `hardening`, `router`) | PASS | 78/78 passed, 0 failed, 5.6s |
+| Full automated test suite (`node --test`) | PASS | 1343/1343 passed, 0 failed, 0 skipped, 72.0s (`npm run verify`) |
+| GitHub Actions `test (22/24/26)` & `smoke` (PR #257) | PASS | All passed on `305fccd` |
+| GitHub Actions `Windows companion compile and contract tests` (PR #256) | PASS | Passed on PR #256 (`5618b34`, 1m26s); re-running on PR #257 |
+| GitHub Actions `Gitleaks`, `OSV-Scanner`, `Semgrep`, `Trivy`, `zizmor`, `Dependency review` (PR #257) | PASS | All passed on `305fccd` |
 | Security & safety self-check (`node scripts/audit.js`) | PASS | 26/26 guard rails passed |
 | Committed benchmark freshness (`node scripts/bench.js --check --no-suite`) | PASS | `bench: fresh` |
 | Desktop UI & accessibility scripts (`scripts/check-desktop-*.cjs`) | BLOCKED | `playwright-core` is not installed in this sandbox |
