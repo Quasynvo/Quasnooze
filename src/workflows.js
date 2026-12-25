@@ -15,7 +15,7 @@
  *   - Imported workflows remain disabled until reviewed.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, unlinkSync, writeSync } from "node:fs";
+import { closeSync, fsyncSync, fstatSync, mkdirSync, openSync, readSync, unlinkSync, writeSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { isProtectedPath, isSensitiveEnvFile, isWithin } from "./path-containment.js";
 import { DAYS, parseCadence } from "./schedules.js";
@@ -905,11 +905,22 @@ export function createWorkflowEngine({
         const expectedSha256 = createHash("sha256").update(expectedBuf).digest("hex");
         let fd = null;
         let created = false;
+        let actualBuf = null;
         try {
-          fd = openSync(target, "wx", 0o600);
+          fd = openSync(target, "wx+", 0o600);
           created = true;
           writeSync(fd, expectedBuf, 0, expectedBuf.byteLength);
           fsyncSync(fd);
+          // Independent read-back verification on the exact same open file descriptor (no TOCTOU race).
+          const st = fstatSync(fd);
+          actualBuf = Buffer.alloc(st.size);
+          let offset = 0;
+          while (offset < st.size) {
+            const n = readSync(fd, actualBuf, offset, st.size - offset, offset);
+            if (n <= 0) break;
+            offset += n;
+          }
+          actualBuf = actualBuf.subarray(0, offset);
           closeSync(fd);
           fd = null;
         } catch (err) {
@@ -924,32 +935,26 @@ export function createWorkflowEngine({
           }
           return { ok: false, verified: false, error: `Interrupted or failed report write: ${err.message}` };
         }
-        // Independent read-back verification: destination containment + exact byte length + SHA-256 content integrity.
-        try {
-          const actualBuf = readFileSync(target);
-          const actualSha256 = createHash("sha256").update(actualBuf).digest("hex");
-          const intact = isWithin(folder, resolve(target))
-            && actualBuf.byteLength === expectedBuf.byteLength
-            && actualSha256 === expectedSha256
-            && actualBuf.equals(expectedBuf);
-          if (!intact) {
-            return {
-              ok: false,
-              verified: false,
-              error: `Report content integrity mismatch after write (expected sha256:${expectedSha256.slice(0, 12)}, got sha256:${actualSha256.slice(0, 12)}).`,
-              data: { path: target, expectedSha256, actualSha256 },
-            };
-          }
+        const actualSha256 = createHash("sha256").update(actualBuf).digest("hex");
+        const intact = isWithin(folder, resolve(target))
+          && actualBuf.byteLength === expectedBuf.byteLength
+          && actualSha256 === expectedSha256
+          && actualBuf.equals(expectedBuf);
+        if (!intact) {
           return {
-            ok: true,
-            verified: true,
-            evidence: `Independently verified report (${actualBuf.byteLength} bytes, sha256:${actualSha256.slice(0, 12)}, fsynced) at ${fileName}.`,
-            summary: `Verified ${fileName}`,
-            data: { path: target, bytes: actualBuf.byteLength, sha256: actualSha256, fsynced: true },
+            ok: false,
+            verified: false,
+            error: `Report content integrity mismatch after write (expected sha256:${expectedSha256.slice(0, 12)}, got sha256:${actualSha256.slice(0, 12)}).`,
+            data: { path: target, expectedSha256, actualSha256 },
           };
-        } catch (err) {
-          return { ok: false, verified: false, error: `Report read-back verification failed: ${err.message}` };
         }
+        return {
+          ok: true,
+          verified: true,
+          evidence: `Independently verified report (${actualBuf.byteLength} bytes, sha256:${actualSha256.slice(0, 12)}, fsynced) at ${fileName}.`,
+          summary: `Verified ${fileName}`,
+          data: { path: target, bytes: actualBuf.byteLength, sha256: actualSha256, fsynced: true },
+        };
       }
       default:
         return { ok: false, verified: false, error: `Unsupported action "${step.action}".` };
