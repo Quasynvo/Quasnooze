@@ -163,7 +163,7 @@ export function startScheduler(logger = console) {
   }, TICK_MS);
   timer.unref?.();
   // Catch up immediately: a reminder that came due while Quasnooze was off.
-  tick().catch(() => {});
+  tick().catch((err) => log.warn?.(`scheduler catch-up: ${err.message}`));
   // Soonest first — pendingReminders() is insertion order, so [0] was
   // whichever reminder was created first, not whichever fires first.
   const next = pendingReminders().sort((a, b) => String(a.at).localeCompare(String(b.at)))[0];

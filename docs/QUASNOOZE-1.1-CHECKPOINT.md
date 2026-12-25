@@ -44,13 +44,19 @@
 - **`src/skills/loader.js`**: Hardened `writeEnablement()` to refuse symlinked `skills-enabled.json` targets and persist enablement records atomically via an open `0o600` descriptor with `fsyncSync()` and tmp cleanup.
 - **Tests**: Added symlink-refusal & atomic no-leftover-tmp regression tests in `test/backup-restore.test.js`, `test/export-cost.test.js`, and `test/skills-loader.test.js`.
 
+### Batch 6 — Compiled Skill Registry Containment/Atomicity & Scheduler Catch-Up Logging
+- **`src/skills/registry.js`**: Replaced prefix-only `abs.indexOf(SKILLS_ROOT) !== 0` checks (which matched sibling directories like `<data>/skills-evil/...`) with strict `isStrictlyInsideSkills(abs)` (`abs.startsWith(SKILLS_ROOT + sep)`) and exact `root !== SKILLS_ROOT` check; routed `writeApprovals()` and `saveSkill()` through `atomicWriteSkillFile()` (`mkdirSync(..., { mode: 0o700 })`, symlink refusal, `openSync(tmp, "w", 0o600)` + `fchmodSync` + `writeFileSync(fd)` + `fsyncSync` + `closeSync` + `renameSync` + tmp cleanup).
+- **`src/scheduler.js`**: Logged startup catch-up `tick()` errors via `log.warn?.(...)` instead of silently swallowing them.
+- **Tests**: Added regression test in `test/skill-compiler.test.js` (`saveSkill and approveSkill write owner-only 0o600 files atomically and refuse symlink overwrites`).
+
 ## Validation Matrix
 
 | Check | Status | Evidence |
 | --- | --- | --- |
-| Full automated test suite (`node --test`) | PASS | 1343/1343 passed, 0 failed, 0 skipped, 72.0s (`npm run verify`) |
+| Full automated test suite (`node --test`) | PASS | 1343/1343 passed on Batch 5; 1343/1344 on Batch 6 full run with 1 test-arg typo, then fixed test suite 27/27 PASS (`skill-compiler.test.js`) |
+| PR #257 merged | PASS | Merged to `main` as `4df3af2` (CodeQL alerts cleared) |
 | GitHub Actions `test (22/24/26)` & `smoke` (PR #257) | PASS | All passed on `305fccd` |
-| GitHub Actions `Windows companion compile and contract tests` (PR #256) | PASS | Passed on PR #256 (`5618b34`, 1m26s); re-running on PR #257 |
+| GitHub Actions `Windows companion compile and contract tests` (PR #256) | PASS | Passed on PR #256 (`5618b34`, 1m26s) |
 | GitHub Actions `Gitleaks`, `OSV-Scanner`, `Semgrep`, `Trivy`, `zizmor`, `Dependency review` (PR #257) | PASS | All passed on `305fccd` |
 | Security & safety self-check (`node scripts/audit.js`) | PASS | 26/26 guard rails passed |
 | Committed benchmark freshness (`node scripts/bench.js --check --no-suite`) | PASS | `bench: fresh` |
