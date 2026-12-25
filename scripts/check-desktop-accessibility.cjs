@@ -56,9 +56,11 @@ catch { ({ chromium } = require('playwright-core')); }
     await page.keyboard.press('Tab'); assert.equal(await active(), '#overview');
     await page.keyboard.press('Tab'); assert.equal(await active(), '/cosmic.html');
     await page.keyboard.press('Tab'); assert.equal(await active(), '/voice-setup.html');
+    await page.keyboard.press('Tab'); assert.equal(await active(), '/documents.html');
+    await page.keyboard.press('Tab'); assert.equal(await active(), '/organize.html');
     await page.keyboard.press('Tab'); assert.equal(await active(), '#activity');
     await page.keyboard.press('Tab'); assert.equal(await active(), 'settingsNav');
-    passed.push('natural Tab order reaches navigation and settings'); noMicPosts();
+    passed.push('natural Tab order reaches navigation (including Documents and Organize Files) and settings'); noMicPosts();
 
     await page.locator('#nativeHelp').focus(); await page.keyboard.press('Enter');
     await page.getByRole('dialog', { name: 'Your Windows voice host' }).waitFor();

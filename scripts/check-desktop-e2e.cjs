@@ -2,7 +2,8 @@
 // ZERO synthetic /api/* mocks. Uses isolated temp data/workspace dirs and cleans up on exit.
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
-const { mkdtempSync, readFileSync, rmSync } = require('node:fs');
+const fs = require('node:fs');
+const { mkdtempSync, readFileSync, rmSync } = fs;
 const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
@@ -392,7 +393,56 @@ function readJsonFile(filePath, fallback) {
     activePage = chat;
     passed.push('Phase 5A: /documents.html indexes folder, answers with verified citations, detects conflict, previews fresh file & revokes');
 
-    // Journey 13: FULL SERVER RESTART & persisted state recovery!
+    // Phase 5B: Reversible Intelligent File Organization (/organize.html)
+    const orgDir = path.join(workspaceDir, 'organize-sample');
+    fs.mkdirSync(orgDir, { recursive: true });
+    fs.writeFileSync(path.join(orgDir, 'invoice-2026-q4.pdf'), 'PDF-INVOICE-PAYLOAD-991');
+    fs.writeFileSync(path.join(orgDir, 'holiday-photo.png'), 'PNG-PHOTO-BYTES-772');
+    fs.writeFileSync(path.join(orgDir, 'keep-root.txt'), 'Keep this excluded file in root');
+    fs.writeFileSync(path.join(orgDir, 'dup-copy-1.txt'), 'DUPLICATE-BYTES-ABC-123');
+    fs.writeFileSync(path.join(orgDir, 'dup-copy-2.txt'), 'DUPLICATE-BYTES-ABC-123');
+
+    // Verify main Command Deck navigation exposes both Documents and Organize Files
+    const deckNav = await context.newPage();
+    activePage = deckNav;
+    await deckNav.goto(`${base}/desktop.html`);
+    assert.equal(await deckNav.locator('nav a[href="/documents.html"]').count(), 1, 'desktop.html must link to /documents.html');
+    assert.equal(await deckNav.locator('nav a[href="/organize.html"]').count(), 1, 'desktop.html must link to /organize.html');
+    await deckNav.close();
+    passed.push('Step 0: /desktop.html main navigation links directly to /documents.html and /organize.html');
+
+    const orgPage = await context.newPage();
+    activePage = orgPage;
+    orgPage.on('pageerror', (e) => errors.push(`organize.html: ${e.message}`));
+    await orgPage.goto(`${base}/organize.html`);
+    await orgPage.locator('#folderPath').fill(orgDir);
+    await orgPage.locator('#folderLabel').fill('Sample Downloads');
+    await orgPage.locator('#addFolderBtn').click();
+    await orgPage.locator('#folderFeedback').getByText(/Approved folder/i).waitFor();
+    await orgPage.locator('#kpiFiles').getByText('5').waitFor();
+
+    // Generate plan via natural-language request & exclude keep-root.txt
+    await orgPage.locator('#nlRequest').fill('Organize my Downloads folder by file type');
+    await orgPage.locator('#generatePlanBtn').click();
+    await orgPage.locator('#planFeedback').getByText(/Preview ready/i).waitFor();
+    const keepCheckbox = orgPage.getByRole('checkbox', { name: 'Select keep-root.txt' });
+    await keepCheckbox.uncheck();
+    if (screenshotDir) await orgPage.screenshot({ path: path.join(screenshotDir, 'e2e-organize-preview.png'), fullPage: true });
+
+    // Approve & execute selected operations
+    await orgPage.locator('#approveBtn').click();
+    await orgPage.locator('#receiptBox').getByText(/Receipt \(completed\)/i).waitFor();
+    if (screenshotDir) await orgPage.screenshot({ path: path.join(screenshotDir, 'e2e-organize-receipt.png'), fullPage: true });
+
+    // Independent filesystem assertions
+    assert.equal(fs.existsSync(path.join(orgDir, 'Invoices', 'invoice-2026-q4.pdf')), true);
+    assert.equal(fs.readFileSync(path.join(orgDir, 'Invoices', 'invoice-2026-q4.pdf'), 'utf8'), 'PDF-INVOICE-PAYLOAD-991');
+    assert.equal(fs.existsSync(path.join(orgDir, 'Images', 'holiday-photo.png')), true);
+    assert.equal(fs.existsSync(path.join(orgDir, 'keep-root.txt')), true, 'excluded file must remain in root');
+    await orgPage.close();
+    activePage = chat;
+
+    // Journey 13: FULL SERVER RESTART & persisted state recovery (incl. Undo Center)!
     await stopBackend(backend);
     backend = startBackend({ port, dataDir, workspaceDir });
     await waitForHealth(base);
@@ -404,6 +454,24 @@ function readJsonFile(filePath, fallback) {
     if (screenshotDir) await chat.screenshot({ path: path.join(screenshotDir, 'e2e-after-restart.png'), fullPage: true });
     const calAfter = await (await fetch(`${base}/api/voice/calibration`)).json();
     assert.equal(calAfter.profile.speechRate, 1.15);
+
+    // Phase 5B post-restart: open Undo Center, preview undo, restore & verify original contents independently!
+    const undoPage = await context.newPage();
+    activePage = undoPage;
+    undoPage.on('pageerror', (e) => errors.push(`organize-undo: ${e.message}`));
+    await undoPage.goto(`${base}/organize.html`);
+    await undoPage.locator('#tabHistory').click();
+    await undoPage.getByRole('button', { name: 'Preview undo' }).first().click();
+    await undoPage.locator('#undoDialog').waitFor({ state: 'visible' });
+    if (screenshotDir) await undoPage.screenshot({ path: path.join(screenshotDir, 'e2e-organize-undo.png'), fullPage: true });
+    await undoPage.locator('#confirmUndoBtn').click();
+    await undoPage.locator('#receiptBox').getByText(/Undo complete:/i).waitFor();
+    assert.equal(fs.existsSync(path.join(orgDir, 'invoice-2026-q4.pdf')), true);
+    assert.equal(fs.readFileSync(path.join(orgDir, 'invoice-2026-q4.pdf'), 'utf8'), 'PDF-INVOICE-PAYLOAD-991');
+    assert.equal(fs.existsSync(path.join(orgDir, 'holiday-photo.png')), true);
+    await undoPage.close();
+    activePage = chat;
+    passed.push('Phase 5B: /organize.html preview -> exclude -> execute -> restart -> Undo Center -> restore & verify');
     passed.push('Journey 13: Memory, task, edited reminder & voice calibration survived full backend restart');
 
     assert.deepEqual(errors, [], `pageerrors: ${errors.join('; ')}`);

@@ -1,0 +1,15 @@
+{
+  "facts": [
+    {
+      "id": "mem-v0-1",
+      "text": "Legacy preference: metric units and IST timezone",
+      "tag": "preference",
+      "scope": "user",
+      "createdAt": "2026-06-01T08:00:00.000Z"
+    }
+  ],
+  "profile": {
+    "name": "Fixture User"
+  },
+  "updatedAt": "2026-06-01T08:00:00.000Z"
+}

@@ -1,0 +1,11 @@
+{
+  "currentStep": 6,
+  "completed": true,
+  "completedSteps": ["welcome", "privacy", "model", "voice", "permissions", "summary"],
+  "privacy": {
+    "localOnly": true,
+    "allowExternalAi": false,
+    "allowExternalSpeech": false,
+    "telemetry": false
+  }
+}

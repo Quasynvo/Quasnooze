@@ -1,9 +1,11 @@
 name: Windows Alpha Installer
 
-# Builds, verifies, installs, tests genuine 0.9.0 -> current upgrade preserving
-# ALL 6 user-data stores, tests missing-file repair, tests uninstall preserving
-# data, emits build-matched SHA/commit provenance JSON, and uploads downloadable
-# artifacts. NEVER publishes a public GitHub release automatically.
+# Builds, verifies, installs, tests a SAME-SOURCE version-transition simulation
+# (0.9.0 -> current, both built from this commit) plus versioned historical v0
+# schema fixtures, missing-file repair, /documents.html & /organize.html serving,
+# uninstall preserving data, build-matched SHA/commit provenance JSON, and uploads
+# downloadable artifacts. Genuine historical binary upgrade remains PENDING until
+# an earlier immutable release artifact exists. NEVER publishes a public release.
 
 on:
   pull_request:
@@ -14,14 +16,18 @@ on:
       - "scripts/validate-product.js"
       - "src/onboarding.js"
       - "src/document-library.js"
+      - "src/file-organizer.js"
       - "src/server.js"
       - "src/store.js"
+      - "public/desktop.html"
       - "public/onboarding.*"
       - "public/documents.*"
+      - "public/organize.*"
       - "public/speech-privacy.js"
       - "public/voice-setup.*"
       - "public/voice-chat.js"
       - "public/index.html"
+      - "test-fixtures/historical/**"
       - ".github/workflows/windows-installer.yml"
   push:
     branches: [main]
@@ -71,7 +77,7 @@ jobs:
         shell: powershell
         run: ./desktop/windows.ps1 -CheckOnly
 
-      - name: Build previous version (0.9.0) installer for real upgrade test
+      - name: Build same-source 0.9.0 installer (version-transition simulation only)
         shell: powershell
         run: ./scripts/build-windows-installer.ps1 -AppVersion "0.9.0" -OutDir "dist-prev" -StageDir "build\win-stage-prev"
 
@@ -96,7 +102,7 @@ jobs:
           if (-not (Test-Path -LiteralPath "build\win-stage\desktop\quasnooze.ico")) { throw "quasnooze.ico missing!" }
           Write-Host "Integrity OK: $($manifest.installerFile) ($($manifest.installerSizeBytes) bytes) sha256=$actual commit=$($manifest.gitCommitSha)"
 
-      - name: Isolated install, 0.9.0->current upgrade (6 stores), missing-file repair & uninstall tests
+      - name: Isolated install, same-source transition simulation, historical v0 fixtures, repair & uninstall tests
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
@@ -203,12 +209,44 @@ jobs:
           $wfAfter = Get-Content (Join-Path $dataDir "workflows.json") -Raw | ConvertFrom-Json
           if ($wfAfter.workflows[0].id -ne "wf-morning") { throw "UPGRADE LOST workflows.json!" }
 
-          # Verify documents workspace and onboarding endpoints are served
+          # Verify documents and file-organizer workspaces are served
           $docHtml = (Invoke-WebRequest -Uri "http://127.0.0.1:$port/documents.html" -UseBasicParsing).Content
           if ($docHtml -notmatch "Documents") { throw "documents.html missing expected content." }
+          $orgHtml = (Invoke-WebRequest -Uri "http://127.0.0.1:$port/organize.html" -UseBasicParsing).Content
+          if ($orgHtml -notmatch "Organize") { throw "organize.html missing expected content." }
           $diag = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/system/diagnostics"
-          Write-Host "GENUINE 0.9.0 -> $($manifest.appVersion) UPGRADE PASSED (all 6 data stores preserved!)"
+          Write-Host "SAME-SOURCE VERSION TRANSITION SIMULATION 0.9.0 -> $($manifest.appVersion) PASSED (all 6 data stores preserved; historical binary upgrade PENDING)"
 
+          & $installedExe --stop | Out-Null
+          Start-Sleep -Seconds 2
+
+          # 4b. Verify documented historical v0 schema fixtures load cleanly on the installed binary
+          foreach ($hf in @("memory.json", "tasks.json", "reminders.json", "onboarding.json", "voice-calibration.json", "workflows.json")) {
+            Copy-Item -LiteralPath (Join-Path "test-fixtures\historical\v0-state" $hf) -Destination (Join-Path $dataDir $hf) -Force
+          }
+          $appHist = Start-Process -FilePath $installedExe -ArgumentList @("--no-browser", "--port", "$port") -PassThru
+          $readyH = $false
+          for ($i = 0; $i -lt 80; $i++) {
+            Start-Sleep -Milliseconds 250
+            try {
+              $hh = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/health" -TimeoutSec 2
+              if ($hh.ok -eq $true) { $readyH = $true; break }
+            } catch {}
+          }
+          if (-not $readyH) { throw "App failed to start with historical v0 state fixtures." }
+          $hTasks = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/tasks"
+          if (-not ($hTasks | Where-Object { $_.id -eq "task-v0-1" })) { throw "Historical v0 task fixture did not load!" }
+          $hMem = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/memory"
+          if (-not ($hMem.facts | Where-Object { $_.text -like "*Legacy preference*" })) { throw "Historical v0 memory fixture did not load!" }
+          $hRem = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/reminders"
+          if (-not ($hRem.pending | Where-Object { $_.id -eq "rem-v0-1" })) { throw "Historical v0 reminder fixture did not load!" }
+          $hOnb = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/onboarding"
+          if ($hOnb.state.completed -ne $true) { throw "Historical v0 onboarding fixture did not load!" }
+          $hCal = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/voice/calibration"
+          if ([math]::Abs([double]$hCal.profile.speechRate - 1.05) -gt 0.01) { throw "Historical v0 voice-calibration fixture did not load!" }
+          $hWf = Get-Content (Join-Path $dataDir "workflows.json") -Raw | ConvertFrom-Json
+          if ($hWf.workflows[0].id -ne "wf-v0-morning") { throw "Historical v0 workflows fixture did not persist!" }
+          Write-Host "HISTORICAL v0 SCHEMA FIXTURES COMPATIBILITY PASSED (6/6 stores)"
           & $installedExe --stop | Out-Null
           Start-Sleep -Seconds 2
 
@@ -224,13 +262,14 @@ jobs:
           }
           Write-Host "UNINSTALL PASSED (program removed, all 6 user data stores preserved)"
 
-          # 6. Emit build-matched provenance & validation report
+          # 6. Emit build-matched provenance & validation report (schemaVersion: 3)
           $report = [ordered]@{
-            schemaVersion = 2
+            schemaVersion = 3
             generatedAt = (Get-Date).ToUniversalTime().ToString("o")
             gitCommitSha = $manifest.gitCommitSha
             appVersion = $manifest.appVersion
-            previousVersionTested = "0.9.0"
+            transitionBaselineLabel = "SIMULATED_SAME_SOURCE_0.9.0"
+            transitionBaselineCommitSha = $manifest.gitCommitSha
             testEnvironment = "github-actions-windows-latest"
             osVersion = [System.Environment]::OSVersion.VersionString
             installerFile = $manifest.installerFile
@@ -249,7 +288,9 @@ jobs:
               installation = "INSTALLATION PASSED"
               launch = "APPLICATION LAUNCH PASSED"
               functionalAcceptance = "FUNCTIONAL ACCEPTANCE PASSED"
-              upgradeFromPreviousVersion = "PASSED (0.9.0 -> $($manifest.appVersion), all 6 stores preserved)"
+              sameSourceVersionTransition = "PASSED (SIMULATED_SAME_SOURCE_TRANSITION: 0.9.0 -> $($manifest.appVersion), all 6 stores preserved; NOT a historical release)"
+              historicalDataFixtures = "PASSED (6/6 v0 schema fixtures loaded on installed binary)"
+              historicalUpgradeValidation = "PENDING_NO_HISTORICAL_RELEASE"
               sameVersionRepair = "PASSED (missing public\documents.html restored)"
               uninstall = "PASSED (program removed, all 6 data stores preserved)"
               physicalWindowsLaptop = "PHYSICAL WINDOWS TEST NOT RUN"
