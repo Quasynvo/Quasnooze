@@ -40,6 +40,9 @@ let audioCtx = null;
 let analyser = null;
 let rafId = 0;
 let recognition = null;
+let sessionEpoch = 0;
+let speakStartCancelAt = null;
+let activeUtterance = null;
 const results = [];
 
 const state = {
@@ -57,10 +60,33 @@ const state = {
   noiseFloorDb: null,
   inputQuality: "untested",
   recognitionAccuracy: null,
+  manualAccuracy: null,
+  physicalMicCount: 0,
+  manualCount: 0,
   avgLatencyMs: null,
   phrasesTested: 0,
+  phraseResults: [],
   evidence: "untested",
 };
+
+function updateRecognitionPrivacyUi() {
+  const notice = $("recPrivacyNotice");
+  const btn = $("recordPhraseBtn");
+  if (!notice || !btn) return;
+  if (state.localOnly !== false) {
+    notice.hidden = false;
+    notice.className = "notice";
+    notice.textContent = "Local-only mode is enabled: browser SpeechRecognition is blocked because it cannot guarantee on-device processing. Use the Windows native voice host, type below to test transcript diff scoring, or explicitly uncheck Local-only in Step 1.";
+    btn.disabled = true;
+    btn.title = "Blocked while Local-only mode is enabled";
+  } else {
+    notice.hidden = false;
+    notice.className = "notice info";
+    notice.textContent = "External browser speech recognition is permitted by your Step 1 choice. Note: browser SpeechRecognition uses your OS default microphone.";
+    btn.disabled = false;
+    btn.title = "Listen using browser SpeechRecognition (OS default microphone)";
+  }
+}
 
 function apiHeaders(json = false) {
   const key = new URLSearchParams(location.search).get("key") || localStorage.getItem("pinch.key") || "";
@@ -342,6 +368,29 @@ function renderPhrase() {
   const phrase = list[phraseIndex];
   $("phraseCounter").textContent = `Phrase ${phraseIndex + 1} of ${list.length}${phrase.group === "indian_english" ? " · Indian English / tech" : " · Core"}`;
   $("phraseTarget").textContent = phrase.text;
+  updateRecognitionPrivacyUi();
+}
+
+function recomputeEvidenceStats() {
+  const mic = results.filter((r) => r.source === "physical-mic");
+  const manual = results.filter((r) => r.source === "manual-transcript");
+  const avg = (arr, k) => {
+    const vals = arr.map((x) => x[k]).filter((v) => typeof v === "number" && Number.isFinite(v));
+    return vals.length ? Number((vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1)) : null;
+  };
+  state.phraseResults = results.slice();
+  state.phrasesTested = mic.length + manual.length;
+  state.physicalMicCount = mic.length;
+  state.manualCount = manual.length;
+  // NEVER blend manual transcript scores into physical-mic recognition accuracy.
+  state.recognitionAccuracy = avg(mic, "accuracy");
+  state.manualAccuracy = avg(manual, "accuracy");
+  const micLat = avg(mic, "latencyMs");
+  state.avgLatencyMs = micLat === null ? null : Math.round(micLat);
+  if (mic.length > 0 && manual.length === 0) state.evidence = "physical-mic";
+  else if (manual.length > 0 && mic.length === 0) state.evidence = "manual-transcript";
+  else if (mic.length > 0 && manual.length > 0) state.evidence = "mixed";
+  else state.evidence = "untested";
 }
 
 function applyTranscriptScore(actual, latencyMs = null, source = "manual-transcript") {
@@ -355,34 +404,41 @@ function applyTranscriptScore(actual, latencyMs = null, source = "manual-transcr
     el.textContent = tok.label;
     diffBox.append(el);
   }
-  $("phraseScore").textContent = `Accuracy: ${scored.accuracy}% (WER ${(scored.wer * 100).toFixed(1)}%, ${scored.edits} edit${scored.edits === 1 ? "" : "s"})${latencyMs !== null ? ` · ${latencyMs} ms` : ""} · Dry-run only (nothing executed).`;
+  const sourceLabel = source === "physical-mic" ? "physical mic" : "manual transcript check";
+  $("phraseScore").textContent = `Accuracy: ${scored.accuracy}% (WER ${(scored.wer * 100).toFixed(1)}%, ${scored.edits} edit${scored.edits === 1 ? "" : "s"}, ${sourceLabel})${latencyMs !== null ? ` · ${latencyMs} ms` : ""} · Dry-run only (nothing executed).`;
   const existingIdx = results.findIndex((r) => r.id === phrase.id);
   const entry = { id: phrase.id, accuracy: scored.accuracy, latencyMs, source };
   if (existingIdx >= 0) results[existingIdx] = entry;
   else results.push(entry);
-
-  state.phrasesTested = results.length;
-  state.recognitionAccuracy = Number((results.reduce((s, r) => s + r.accuracy, 0) / results.length).toFixed(1));
-  const lats = results.map((r) => r.latencyMs).filter((x) => typeof x === "number");
-  state.avgLatencyMs = lats.length ? Math.round(lats.reduce((a, b) => a + b, 0) / lats.length) : null;
-  state.evidence = results.some((r) => r.source === "physical-mic") ? "physical-mic" : "manual-transcript";
+  recomputeEvidenceStats();
 }
 
 function listenForPhrase() {
+  // ENFORCE LOCAL-ONLY AT EXECUTION TIME (cannot be bypassed by stale consent).
+  if (state.localOnly !== false) {
+    updateRecognitionPrivacyUi();
+    $("phraseScore").textContent = "Blocked: Local-only mode is enabled. Browser SpeechRecognition cannot guarantee on-device processing. Use Windows native voice host, type below, or explicitly uncheck Local-only in Step 1.";
+    return;
+  }
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) {
     $("phraseScore").textContent = "Browser SpeechRecognition unavailable here. Type what you heard to test diff scoring, or use the Windows voice host.";
     return;
   }
+  const accepted = window.confirm("Browser speech recognition may send microphone audio to an external provider and always uses your OS default microphone. Continue?");
+  if (!accepted) return;
+
+  const epoch = ++sessionEpoch;
   if (recognition) { try { recognition.stop(); } catch {} }
   recognition = new SR();
   recognition.lang = state.language;
   recognition.interimResults = true;
   recognition.maxAlternatives = 1;
   const started = Date.now();
-  setLiveMic(true, "LISTENING");
+  setLiveMic(true, "LISTENING (BROWSER)");
   $("recordPhraseBtn").disabled = true;
   recognition.onresult = (ev) => {
+    if (epoch !== sessionEpoch) return;
     const res = ev.results[ev.results.length - 1];
     const text = res[0]?.transcript || "";
     $("transcriptInput").value = text;
@@ -391,11 +447,13 @@ function listenForPhrase() {
     }
   };
   recognition.onerror = (ev) => {
+    if (epoch !== sessionEpoch) return;
     $("phraseScore").textContent = `Speech engine error: ${ev.error}. You can retry or use typed fallback.`;
   };
   recognition.onend = () => {
+    if (epoch !== sessionEpoch) return;
     setLiveMic(false, "MIC OFF");
-    $("recordPhraseBtn").disabled = false;
+    updateRecognitionPrivacyUi();
   };
   recognition.start();
 }
@@ -421,38 +479,77 @@ function testSpeak() {
     return;
   }
   window.speechSynthesis.cancel();
+  speakStartCancelAt = null;
+  const match = state.voiceName
+    ? window.speechSynthesis.getVoices().find((v) => v.name === state.voiceName)
+    : null;
+  if (state.localOnly !== false && match && match.localService !== true) {
+    $("speakFeedback").textContent = "Blocked: selected voice is external/non-local while Local-only mode is enabled.";
+    return;
+  }
   const u = new SpeechSynthesisUtterance("Quasnooze voice output is ready. Press Stop immediately to test interruption.");
   u.rate = state.speechRate;
   u.volume = state.speechVolume;
   u.lang = state.language;
-  if (state.voiceName) {
-    const match = window.speechSynthesis.getVoices().find((v) => v.name === state.voiceName);
-    if (match) u.voice = match;
-  }
-  u.onstart = () => { $("speakFeedback").textContent = "Speaking test phrase…"; };
-  u.onend = () => { $("speakFeedback").textContent = "Playback finished."; };
-  u.onerror = () => { $("speakFeedback").textContent = "Playback failed or was interrupted."; };
+  if (match) u.voice = match;
+  activeUtterance = u;
+  const voiceTag = match ? (match.localService ? "local device voice" : "browser/external voice") : "system default voice";
+  u.onstart = () => {
+    if (activeUtterance !== u) return;
+    $("speakFeedback").textContent = `Speaking (${voiceTag}, OS default speaker)…`;
+  };
+  u.onend = () => {
+    if (activeUtterance !== u) return;
+    if (speakStartCancelAt !== null) {
+      const endMs = Math.round(performance.now() - speakStartCancelAt);
+      speakStartCancelAt = null;
+      $("speakFeedback").textContent = `Engine reported playback ended ${endMs} ms after cancel request (audible stop may vary by OS audio buffer).`;
+    } else {
+      $("speakFeedback").textContent = "Playback finished.";
+    }
+    activeUtterance = null;
+  };
+  u.onerror = () => {
+    if (activeUtterance !== u) return;
+    if (speakStartCancelAt !== null) {
+      const endMs = Math.round(performance.now() - speakStartCancelAt);
+      speakStartCancelAt = null;
+      $("speakFeedback").textContent = `Cancellation acknowledged ${endMs} ms after request (audible stop not independently verified).`;
+    } else {
+      $("speakFeedback").textContent = "Playback failed or was interrupted.";
+    }
+    activeUtterance = null;
+  };
   window.speechSynthesis.speak(u);
 }
 
 function stopSpeak() {
   if (!("speechSynthesis" in window)) return;
   const t0 = performance.now();
+  speakStartCancelAt = t0;
   window.speechSynthesis.cancel();
-  const ms = Math.round(performance.now() - t0);
-  $("speakFeedback").textContent = `Stopped immediately (${ms} ms cancel call).`;
+  const callMs = Math.round(performance.now() - t0);
+  $("speakFeedback").textContent = `Cancel requested (${callMs} ms JS call; audible stop not independently measured by browser API).`;
 }
 
 function renderSummary() {
   const grid = $("summaryGrid");
   grid.replaceChildren();
+  const micText = state.physicalMicCount > 0 && state.recognitionAccuracy !== null
+    ? `${state.recognitionAccuracy}% physical mic (${state.physicalMicCount} phrase${state.physicalMicCount === 1 ? "" : "s"})`
+    : "NOT TESTED on physical mic";
+  const manualText = state.manualCount > 0 && state.manualAccuracy !== null
+    ? `${state.manualAccuracy}% manual transcript check (${state.manualCount} phrase${state.manualCount === 1 ? "" : "s"})`
+    : "None";
   const items = [
-    ["Microphone", state.inputDeviceLabel || (state.inputDeviceId ? "Selected device" : "Default / not selected")],
+    ["Microphone", state.inputDeviceLabel ? `${state.inputDeviceLabel} (meter only; recognition uses OS default)` : "Default / not selected"],
     ["Input quality & noise", state.noiseFloorDb !== null ? `${state.noiseFloorDb} dBFS (${state.inputQuality})` : "NOT TESTED"],
-    ["Recognition accuracy", state.phrasesTested > 0 ? `${state.recognitionAccuracy}% (${state.phrasesTested} phrase${state.phrasesTested === 1 ? "" : "s"}, ${state.evidence})` : "NOT TESTED"],
-    ["Response latency", state.avgLatencyMs !== null ? `${state.avgLatencyMs} ms avg` : "NOT MEASURED"],
-    ["Speech output", `${state.voiceName || "System default"} · ${state.speechRate}× · ${Math.round(state.speechVolume * 100)}%`],
-    ["Privacy mode", state.localOnly ? "Local-only (no raw recordings saved)" : "External browser speech allowed (no raw recordings saved)"],
+    ["Physical mic accuracy", micText],
+    ["Manual transcript check", manualText],
+    ["Response latency", state.avgLatencyMs !== null ? `${state.avgLatencyMs} ms avg (mic recognition)` : "NOT MEASURED"],
+    ["Speech output", `${state.voiceName || "System default"} · ${state.speechRate}× · ${Math.round(state.speechVolume * 100)}% (OS default speaker)`],
+    ["Evidence provenance", state.evidence],
+    ["Privacy mode", state.localOnly ? "Local-only enforced (blocks browser SpeechRecognition & external TTS; no raw recordings)" : "External browser speech allowed by explicit choice (no raw recordings)"],
   ];
   for (const [k, v] of items) {
     const kv = document.createElement("div");
@@ -518,7 +615,15 @@ $("prevBtn").onclick = () => goToStep(step - 1);
 $("nextBtn").onclick = () => goToStep(step + 1);
 $("checkPermBtn").onclick = requestMicPermission;
 $("skipTypingBtn").onclick = () => { location.href = "/index.html"; };
-$("localOnly").onchange = (e) => { state.localOnly = e.target.checked; };
+$("localOnly").onchange = (e) => {
+  state.localOnly = e.target.checked;
+  if (state.localOnly && recognition) {
+    sessionEpoch++;
+    try { recognition.stop(); } catch {}
+    setLiveMic(false, "MIC OFF");
+  }
+  updateRecognitionPrivacyUi();
+};
 $("continuousMode").onchange = (e) => { state.continuousMode = e.target.checked; };
 $("refreshDevicesBtn").onclick = refreshDevices;
 $("inputDevice").onchange = (e) => {

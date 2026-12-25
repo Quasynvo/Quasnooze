@@ -145,6 +145,97 @@ export function assessAudioLevels(samples) {
 }
 
 /**
+ * Centralized speech-provider privacy decision shared by server validation,
+ * tests, and documentation (mirrored in browser UI scripts).
+ * Defaults fail-closed to restrictive local-only when prefs haven't loaded.
+ */
+export function evaluateSpeechPrivacy({
+  localOnly = true,
+  prefsLoaded = false,
+  browserConsent = false,
+  voiceLocalService = null,
+  kind = "recognition",
+} = {}) {
+  const effectiveLocalOnly = prefsLoaded ? localOnly !== false : true;
+  if (kind === "recognition") {
+    if (effectiveLocalOnly) {
+      return {
+        allowed: false,
+        provider: "blocked-by-local-only",
+        location: "none",
+        reason: prefsLoaded
+          ? "Local-only mode is enabled. Browser SpeechRecognition may send microphone audio to an external provider and cannot guarantee on-device processing. Use the Windows native voice host, type instead, or explicitly allow browser speech in Voice Setup."
+          : "Voice privacy preferences are still loading; defaulting to local-only protection. Try again once preferences finish loading.",
+      };
+    }
+    if (!browserConsent) {
+      return {
+        allowed: false,
+        provider: "awaiting-consent",
+        location: "browser-external",
+        reason: "Explicit consent is required before sending microphone audio to the browser speech provider.",
+      };
+    }
+    return {
+      allowed: true,
+      provider: "browser-speech-recognition",
+      location: "browser-external",
+      reason: "External browser speech recognition allowed by explicit user choice.",
+    };
+  }
+  // synthesis
+  if (voiceLocalService === true) {
+    return {
+      allowed: true,
+      provider: "local-speech-synthesis",
+      location: "local-device",
+      reason: "Using an installed local speech synthesis voice.",
+    };
+  }
+  if (effectiveLocalOnly) {
+    return {
+      allowed: false,
+      provider: "blocked-by-local-only",
+      location: "none",
+      reason: "Local-only mode blocks external/non-local speech synthesis voices. Install a local OS voice or explicitly allow external speech in Voice Setup.",
+    };
+  }
+  return {
+    allowed: true,
+    provider: "external-speech-synthesis",
+    location: "browser-external",
+    reason: "Using browser/external speech synthesis voice (allowed by explicit user choice).",
+  };
+}
+
+/**
+ * Compute separated evidence stats so manual transcript checks NEVER contaminate
+ * physical microphone accuracy or masquerade as hardware verification.
+ */
+export function summarizeCalibrationEvidence(phraseResults = []) {
+  const list = Array.isArray(phraseResults) ? phraseResults : [];
+  const mic = list.filter((r) => r && r.source === "physical-mic");
+  const manual = list.filter((r) => r && r.source === "manual-transcript");
+  const avg = (arr, key) => {
+    const vals = arr.map((x) => x[key]).filter((v) => typeof v === "number" && Number.isFinite(v));
+    return vals.length ? Number((vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1)) : null;
+  };
+  let evidence = "untested";
+  if (mic.length > 0 && manual.length === 0) evidence = "physical-mic";
+  else if (manual.length > 0 && mic.length === 0) evidence = "manual-transcript";
+  else if (mic.length > 0 && manual.length > 0) evidence = "mixed";
+  return {
+    evidence,
+    physicalMicCount: mic.length,
+    physicalMicAccuracy: avg(mic, "accuracy"),
+    physicalMicAvgLatencyMs: avg(mic, "latencyMs"),
+    manualCount: manual.length,
+    manualAccuracy: avg(manual, "accuracy"),
+    totalScored: mic.length + manual.length,
+  };
+}
+
+/**
  * Validate and sanitize a user voice calibration profile before persistence.
  * Refuses any raw audio recording fields by design (privacy-first).
  */
@@ -170,12 +261,22 @@ export function validateCalibrationProfile(input = {}) {
   const recognitionAccuracy = accRaw !== null && Number.isFinite(accRaw) ? Math.min(100, Math.max(0, Number(accRaw.toFixed(1)))) : null;
   const latRaw = input.avgLatencyMs === null || input.avgLatencyMs === undefined ? null : Number(input.avgLatencyMs);
   const avgLatencyMs = latRaw !== null && Number.isFinite(latRaw) && latRaw >= 0 ? Math.round(latRaw) : null;
-  const evidence = ["physical-mic", "manual-transcript", "browser-fixture", "untested"].includes(input.evidence)
-    ? input.evidence
-    : "untested";
+  const phraseResults = Array.isArray(input.phraseResults)
+    ? input.phraseResults.slice(0, 50).filter((r) => r && typeof r.id === "string" && ["physical-mic", "manual-transcript"].includes(r.source)).map((r) => ({
+        id: r.id.slice(0, 64),
+        source: r.source,
+        accuracy: Math.min(100, Math.max(0, Number(r.accuracy) || 0)),
+        latencyMs: typeof r.latencyMs === "number" && Number.isFinite(r.latencyMs) && r.latencyMs >= 0 ? Math.round(r.latencyMs) : null,
+      }))
+    : [];
+  const stats = phraseResults.length ? summarizeCalibrationEvidence(phraseResults) : null;
+  const allowedEvidence = ["physical-mic", "manual-transcript", "mixed", "browser-fixture", "untested"];
+  const evidence = stats
+    ? stats.evidence
+    : allowedEvidence.includes(input.evidence) ? input.evidence : "untested";
 
   return {
-    version: 1,
+    version: 2,
     inputDeviceId: typeof input.inputDeviceId === "string" ? input.inputDeviceId.slice(0, 200) : "",
     inputDeviceLabel: typeof input.inputDeviceLabel === "string" ? input.inputDeviceLabel.slice(0, 200) : "",
     outputDeviceId: typeof input.outputDeviceId === "string" ? input.outputDeviceId.slice(0, 200) : "",
@@ -191,10 +292,18 @@ export function validateCalibrationProfile(input = {}) {
     inputQuality: ["good", "low_volume", "clipping", "silent", "noisy", "no_signal", "untested"].includes(input.inputQuality)
       ? input.inputQuality
       : "untested",
-    recognitionAccuracy,
-    avgLatencyMs,
-    phrasesTested: Math.max(0, Math.min(50, Math.floor(Number(input.phrasesTested) || 0))),
+    recognitionAccuracy: stats ? stats.physicalMicAccuracy : (evidence === "physical-mic" ? recognitionAccuracy : null),
+    manualAccuracy: stats ? stats.manualAccuracy : (evidence === "manual-transcript" ? recognitionAccuracy : null),
+    physicalMicCount: stats ? stats.physicalMicCount : (evidence === "physical-mic" ? Math.max(0, Math.floor(Number(input.phrasesTested) || 0)) : 0),
+    manualCount: stats ? stats.manualCount : (evidence === "manual-transcript" ? Math.max(0, Math.floor(Number(input.phrasesTested) || 0)) : 0),
+    avgLatencyMs: stats ? stats.physicalMicAvgLatencyMs : avgLatencyMs,
+    phrasesTested: stats ? stats.totalScored : Math.max(0, Math.min(50, Math.floor(Number(input.phrasesTested) || 0))),
+    phraseResults,
     evidence,
+    deviceRoutingLimitations: {
+      recognitionUsesOsDefaultMic: true,
+      speechSynthesisUsesOsDefaultSpeaker: true,
+    },
     updatedAt: new Date().toISOString(),
   };
 }
@@ -204,22 +313,27 @@ export function validateCalibrationProfile(input = {}) {
  */
 export function buildCalibrationSummary(profile) {
   const p = profile || {};
-  const recognitionLabel =
-    p.phrasesTested > 0 && typeof p.recognitionAccuracy === "number"
-      ? `${p.recognitionAccuracy}% (${p.phrasesTested} phrase${p.phrasesTested === 1 ? "" : "s"}, ${p.evidence})`
-      : "NOT TESTED";
+  const micTested = (p.physicalMicCount || 0) > 0 && typeof p.recognitionAccuracy === "number";
+  const manualTested = (p.manualCount || 0) > 0 && typeof p.manualAccuracy === "number";
+  const recognitionLabel = micTested
+    ? `${p.recognitionAccuracy}% physical mic (${p.physicalMicCount} phrase${p.physicalMicCount === 1 ? "" : "s"})`
+    : "NOT TESTED on physical mic";
+  const manualLabel = manualTested
+    ? `${p.manualAccuracy}% manual transcript check (${p.manualCount} phrase${p.manualCount === 1 ? "" : "s"})`
+    : "None";
   const noiseLabel =
     typeof p.noiseFloorDb === "number" ? `${p.noiseFloorDb} dBFS (${p.inputQuality || "assessed"})` : "NOT MEASURED";
   const privacyLabel = p.localOnly !== false
-    ? "Local-only preference enabled (no silent cloud fallback, no raw recordings retained)"
+    ? "Local-only enforced: browser SpeechRecognition & non-local TTS voices are blocked (no raw recordings retained)"
     : "External browser speech provider allowed by explicit user choice (no raw recordings retained)";
   return {
-    microphone: p.inputDeviceLabel || (p.inputDeviceId ? "Selected device" : "Default / not selected"),
+    microphone: p.inputDeviceLabel || (p.inputDeviceId ? "Selected for live meter (browser recognition uses OS default)" : "Default / not selected"),
     inputQuality: p.inputQuality || "untested",
     noiseFloor: noiseLabel,
     recognition: recognitionLabel,
-    speechOutput: p.voiceName ? `${p.voiceName} (${p.speechRate ?? 1}x, vol ${Math.round((p.speechVolume ?? 1) * 100)}%)` : "System default voice",
-    latency: typeof p.avgLatencyMs === "number" ? `${p.avgLatencyMs} ms avg` : "NOT MEASURED",
+    manualTranscriptCheck: manualLabel,
+    speechOutput: p.voiceName ? `${p.voiceName} (${p.speechRate ?? 1}x, vol ${Math.round((p.speechVolume ?? 1) * 100)}%, OS default speaker)` : "System default voice (OS default speaker)",
+    latency: typeof p.avgLatencyMs === "number" ? `${p.avgLatencyMs} ms avg (mic recognition)` : "NOT MEASURED",
     privacy: privacyLabel,
     evidence: p.evidence || "untested",
     physicalMicVerified: p.evidence === "physical-mic",

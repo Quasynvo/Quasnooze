@@ -60,22 +60,39 @@ let sentThisUtterance = false;
 // what the recogniser reported. sendMessage reads it once and clears it.
 let speechOriginConfidence;
 let lastAssistantText = "";
-let calibrationPrefs = null;
+// Default fail-closed to restrictive local-only until saved preferences finish loading.
+let calibrationPrefs = { localOnly: true };
+let prefsLoaded = false;
 
 async function loadCalibrationPrefs() {
   try {
     const res = await fetch("/api/voice/calibration", { headers: apiHeaders() });
-    if (!res.ok) return;
-    const data = await res.json();
-    if (data?.profile) {
-      calibrationPrefs = data.profile;
-      if (hasDom && $("continue") && typeof calibrationPrefs.continuousMode === "boolean") {
-        $("continue").checked = calibrationPrefs.continuousMode;
+    if (res.ok) {
+      const data = await res.json();
+      if (data?.profile) {
+        calibrationPrefs = { ...data.profile, localOnly: data.profile.localOnly !== false };
+        if (hasDom && $("continue") && typeof calibrationPrefs.continuousMode === "boolean") {
+          $("continue").checked = calibrationPrefs.continuousMode;
+        }
       }
     }
-  } catch {}
+  } catch {
+    // Fail-closed: remain localOnly: true if preferences cannot be loaded.
+    calibrationPrefs = { localOnly: true };
+  } finally {
+    prefsLoaded = true;
+    if (calibrationPrefs.localOnly && listening && recognition) {
+      try { recognition.stop(); } catch {}
+      setListening(false);
+    }
+  }
 }
-if (hasDom) loadCalibrationPrefs();
+const calibrationPrefsReady = hasDom ? loadCalibrationPrefs() : Promise.resolve();
+if (hasDom) {
+  window.addEventListener("storage", (e) => {
+    if (e.key === "quasnooze.voice.calibration") loadCalibrationPrefs();
+  });
+}
 
 function apiHeaders(json = false) {
   const key = new URLSearchParams(location.search).get("key") || localStorage.getItem("pinch.key") || "";
@@ -97,14 +114,16 @@ function setListening(value) {
   $("mic").setAttribute("aria-pressed", String(value));
   $("mic").textContent = value ? "⏹️" : "🎙️";
   $("mic").title = value ? "Stop listening" : "Start voice input";
-  if (value) setStatus("Listening · speak now", "ready");
+  if (value) setStatus("Listening · browser speech recognition (OS default mic)", "ready");
 }
+
 function localVoice() {
   if (!("speechSynthesis" in window) || !window.SpeechSynthesisUtterance) return null;
   const voices = window.speechSynthesis.getVoices();
+  const effectiveLocalOnly = prefsLoaded ? calibrationPrefs?.localOnly !== false : true;
   if (calibrationPrefs?.voiceName) {
-    const chosen = voices.find((v) => v.name === calibrationPrefs.voiceName && (v.localService === true || calibrationPrefs.localOnly === false));
-    if (chosen) return chosen;
+    const chosen = voices.find((v) => v.name === calibrationPrefs.voiceName);
+    if (chosen && (chosen.localService === true || !effectiveLocalOnly)) return chosen;
   }
   const preferredLang = calibrationPrefs?.language || $("message").lang || navigator.language || "en";
   return voices.find((voice) => voice.localService === true && voice.lang?.toLowerCase().startsWith(preferredLang.toLowerCase()))
@@ -113,20 +132,31 @@ function localVoice() {
 function speak(text) {
   if (!$("speak").checked || !text || !window.speechSynthesis) return;
   const voice = localVoice();
-  if (!voice) { setStatus("No installed local speech voice; reply remains on screen", "error"); return; }
+  if (!voice) { setStatus("No permitted speech voice available; reply remains on screen", "error"); return; }
   window.speechSynthesis.cancel();
   const utterance = new SpeechSynthesisUtterance(text.slice(0, 2000));
   utterance.voice = voice;
   if (typeof calibrationPrefs?.speechRate === "number") utterance.rate = calibrationPrefs.speechRate;
   if (typeof calibrationPrefs?.speechVolume === "number") utterance.volume = calibrationPrefs.speechVolume;
   if (calibrationPrefs?.language) utterance.lang = calibrationPrefs.language;
-  utterance.onstart = () => setStatus("Speaking · local device voice", "ready");
+  const providerLabel = voice.localService === true
+    ? "Speaking · local device voice (OS default speaker)"
+    : "Speaking · external/browser voice (explicit consent, OS default speaker)";
+  utterance.onstart = () => setStatus(providerLabel, "ready");
   utterance.onerror = () => setStatus("Speech playback failed; the reply is still on screen", "error");
-  utterance.onend = () => { if ($("continue").checked) startListening(); else setStatus("Ready · connected to local assistant", "ready"); };
+  utterance.onend = () => { if ($("continue").checked && calibrationPrefs?.localOnly === false) startListening(); else setStatus("Ready · connected to local assistant", "ready"); };
   window.speechSynthesis.speak(utterance);
 }
 function recognitionConstructor() { return window.SpeechRecognition || window.webkitSpeechRecognition || null; }
-function startListening() {
+async function startListening() {
+  // Always wait for privacy preferences before permitting recognition.
+  await calibrationPrefsReady;
+  if (calibrationPrefs?.localOnly !== false) {
+    // Previously granted browser consent MUST NOT override local-only mode.
+    setListening(false);
+    setStatus("Local-only mode is enabled: browser SpeechRecognition is blocked (cannot guarantee on-device processing). Type instead, use the Windows native voice host, or adjust Voice Calibration.", "error");
+    return;
+  }
   const Recognition = recognitionConstructor();
   if (!Recognition) {
     setStatus("Speech recognition is unavailable in this browser. Type a message or use the Windows voice host.", "error");
