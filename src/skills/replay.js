@@ -32,7 +32,7 @@
  */
 import { TOOL_MAP } from "../tools.js";
 import { classifyCommand, classifyToolAction, BLOCKED, ACT } from "../risk.js";
-import { verifyAction } from "../verify.js";
+import { verifyAction, resolveExecutionStatus, EXECUTION_STATUS } from "../verify.js";
 import { config } from "../config.js";
 import { SkillError } from "./manifest.js";
 import { checkPreconditions, validateRepair } from "./drift.js";
@@ -98,21 +98,35 @@ function stepRecord(step, patch = {}) {
  * @param {(step: object) => boolean|Promise<boolean>} [options.approve]
  *   the approval gate for dangerous steps. Without it, dangerous steps stop
  *   the replay cleanly.
- * @param {boolean} [options.freshConsent] required before fresh-consent steps
- *   (type_text) may be considered at all — a blanket approval cannot bypass
- *   fresh consent (src/risk.js).
+ * @param {boolean|((step: object) => boolean|Promise<boolean>)} [options.freshConsent]
+ *   required before fresh-consent steps (type_text) may be considered at all
+ *   — a blanket approval cannot bypass fresh consent (src/risk.js). May be a
+ *   per-step callback or a boolean.
  * @param {(name, args, ctx, result) => Promise<object|null>} [options.verify]
  *   independent read-back; defaults to the shipped skill-02 verifier.
  * @param {object} [options.ctx] tool/verifier context (session, channel, …)
  * @param {boolean} [options.unattended] nobody is present: drift stops the
  *   run and no repair is ever attempted.
+ * @param {AbortSignal} [options.signal] cancels before the next step starts.
+ * @param {number} [options.resumeFrom] 0-based checkpoint step index to resume
+ *   from (earlier steps are marked skipped-checkpoint, never re-executed).
  * @param {(drift) => Promise<object>|object} [options.repair] the owner gate
  *   for drift (candidates, before/after). Answers: `{action:"stop"}`,
  *   `{action:"satisfied"}` (already-applied drift), or `{action:"use", value}`
  *   where the value must prove itself (see drift.js). Absent ⇒ stop on drift.
  * @returns {Promise<object>} a frozen replay report
  */
-export async function replaySkill(loaded, { execute, approve = null, freshConsent = false, verify = verifyAction, ctx = {}, unattended = false, repair = null } = {}) {
+export async function replaySkill(loaded, {
+  execute,
+  approve = null,
+  freshConsent = false,
+  verify = verifyAction,
+  ctx = {},
+  unattended = false,
+  repair = null,
+  signal = null,
+  resumeFrom = 0,
+} = {}) {
   if (!loaded || typeof loaded !== "object" || !loaded.manifest) {
     throw new SkillError("replay needs a skill loaded through the registry (loadSkill) — a raw manifest has no approval state");
   }
@@ -120,23 +134,44 @@ export async function replaySkill(loaded, { execute, approve = null, freshConsen
     throw new SkillError("replay needs an execute(tool, args) function — what running a tool means is the caller's decision");
   }
   const { manifest, approval } = loaded;
+  const startIndex = Number.isInteger(resumeFrom) && resumeFrom >= 0 && resumeFrom < manifest.steps.length ? resumeFrom : 0;
   const steps = [];
   const driftEvents = [];
   const started = Date.now();
-  const report = (status, reason = null) =>
-    Object.freeze({
+  const report = (status, reason = null) => {
+    const completed = steps.filter((s) => s.applied).length;
+    const verified = steps.filter((s) => s.applied && s.verification?.status === "verified").length;
+    const unverified = steps.filter((s) => s.applied && s.verification?.status !== "verified").length;
+    const cancelled = status === "cancelled";
+    const allVerified = status === "completed" && completed > 0 && unverified === 0;
+    const executionStatus = status === "refused"
+      ? EXECUTION_STATUS.CANCELLED
+      : cancelled
+        ? EXECUTION_STATUS.CANCELLED
+        : status === "completed"
+          ? (unverified === 0 ? EXECUTION_STATUS.VERIFIED : EXECUTION_STATUS.UNVERIFIED)
+          : completed > 0
+            ? EXECUTION_STATUS.PARTIALLY_COMPLETED
+            : EXECUTION_STATUS.FAILED;
+    return Object.freeze({
       kind: "quasnooze-skill-replay",
       name: manifest.name,
       status,
+      executionStatus,
+      allVerified,
       reason,
       steps: steps.map((s) => Object.freeze(s)),
-      completed: steps.filter((s) => s.applied).length,
+      completed,
+      verified,
+      unverified,
       total: manifest.steps.length,
+      resumedFrom: startIndex,
       drift: driftEvents.map((e) => Object.freeze({ ...e })),
       repaired: driftEvents.filter((e) => e.repaired).length,
       notRun: steps.filter((s) => s.notRun).length,
       ms: Date.now() - started,
     });
+  };
 
   if (!approval || approval.approved !== true) {
     return report("refused", approval?.stale
@@ -144,15 +179,29 @@ export async function replaySkill(loaded, { execute, approve = null, freshConsen
       : "this skill is not owner-approved — `quasnooze skills approve` first");
   }
 
-  for (const step of manifest.steps) {
+  for (let i = 0; i < manifest.steps.length; i++) {
+    const step = manifest.steps[i];
+    if (i < startIndex) {
+      steps.push(stepRecord(step, { notRun: true, checkpointSkipped: true }));
+      continue;
+    }
+    if (signal?.aborted) {
+      steps.push(stepRecord(step, { notRun: true }));
+      return report("cancelled", `replay cancelled before step ${steps.length} (${step.tool})`);
+    }
     const policy = checkStepPolicy(step.tool, step.args);
     if (!policy.allowed) {
       steps.push(stepRecord(step, { notRun: true, policy }));
       return report("stopped", `policy refused step ${steps.length} (${step.tool}): ${policy.reason}`);
     }
-    if (policy.freshApproval && !freshConsent) {
-      steps.push(stepRecord(step, { notRun: true, policy }));
-      return report("stopped", `step ${steps.length} (${step.tool}) needs fresh consent — no blanket approval may bypass it`);
+    if (policy.freshApproval) {
+      const consented = typeof freshConsent === "function"
+        ? await freshConsent({ index: i, step: steps.length + 1, tool: step.tool, argsJson: JSON.stringify(step.args), reason: policy.reason })
+        : freshConsent === true;
+      if (consented !== true) {
+        steps.push(stepRecord(step, { notRun: true, policy }));
+        return report("stopped", `step ${steps.length} (${step.tool}) needs fresh consent — no blanket approval may bypass it`);
+      }
     }
     if (policy.needsApproval) {
       const yes = typeof approve === "function" ? await approve({ tool: step.tool, argsJson: JSON.stringify(step.args), tier: policy.tier, freshApproval: policy.freshApproval, reason: policy.reason }) : false;
@@ -230,13 +279,22 @@ export async function replaySkill(loaded, { execute, approve = null, freshConsen
       return report("stopped", `step ${steps.length} (${step.tool}) threw: ${String(err?.message ?? err)}`);
     }
     const ok = Boolean(result?.ok);
-    const verification = ok ? await verify(step.tool, args, ctx, result) : null;
+    let verification = null;
+    if (ok) {
+      try {
+        verification = await verify(step.tool, args, ctx, result);
+      } catch (err) {
+        verification = { status: "unverified", detail: `the read-back for ${step.tool} threw: ${String(err?.message ?? err)}` };
+      }
+    }
     // "applied" follows the receipts model: a contradicted read-back means the
     // operation counts as not applied, whatever the tool claimed.
     const applied = ok && verification?.status !== "contradicted";
+    const stepStatus = resolveExecutionStatus({ ok, verification });
     steps.push(stepRecord(step, {
       ok,
       applied,
+      executionStatus: stepStatus,
       policy,
       verification: verification ? { status: verification.status, detail: verification.detail } : null,
       ...(execArgs !== step.args ? { repairedArgsJson: JSON.stringify(execArgs) } : {}),

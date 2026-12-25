@@ -277,3 +277,24 @@ test("the workflow is off unless the owner turns it on", async () => {
   assert.equal(redactPreviewText(`https://${"u:".repeat(10_000)}no-at`), `https://${"u:".repeat(10_000)}no-at`);
   assert.ok(performance.now() - t0 < 250, "command and preview matchers must stay linear");
 });
+
+test("oversized goals and plan goals fail closed instead of silently truncating user constraints", async () => {
+  const longGoal = `${"a".repeat(wf.LIMITS.goalChars)} DO NOT DELETE FILES OUTSIDE docs/`;
+  assert.throws(
+    () => wf.createWorkflow({ sessionId: "s-trunc", goal: longGoal, channel: "web" }),
+    (err) => err instanceof wf.WorkflowLimitError && /truncated/i.test(err.message),
+  );
+  const throughAgent = await runAgent({ sessionId: "s-trunc-agent", text: `/plan ${longGoal}` });
+  assert.match(throughAgent.text, /limit is 400|Nothing was truncated/i);
+  assert.equal(wf.listWorkflows().length, 0, "oversized goal must not create a truncated workflow");
+
+  const parsedLong = wf.parsePlan(JSON.stringify({ ...PLAN, goal: longGoal }));
+  assert.equal(parsedLong.ok, false);
+  assert.match(parsedLong.error, /400/);
+
+  // Empty goal is also rejected cleanly.
+  assert.throws(
+    () => wf.createWorkflow({ sessionId: "s-empty", goal: "   " }),
+    wf.WorkflowLimitError,
+  );
+});

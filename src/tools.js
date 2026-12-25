@@ -29,7 +29,7 @@ import {
 import { parseWhen, humaniseDuration, formatClock } from "./timeparse.js";
 import { addSchedule, listSchedules, deleteSchedule } from "./schedules.js";
 import { FRESH_APPROVAL_TOOLS, SESSION_GRANTABLE_SYSTEM_CONTROL } from "./risk.js";
-import { isWithin, looksAbsolute } from "./path-containment.js";
+import { isWithin, isProtectedPath, looksAbsolute } from "./path-containment.js";
 import { guardClipboardMemory } from "./guard.js";
 import { TrackerError, TRACKER_CODES, assertWriteApproval } from "./tracker/adapter.js";
 import { executeMacro, getMacro } from "./macros.js";
@@ -101,25 +101,8 @@ function isInside(root, target) {
  * A user who genuinely wants the agent in ~/.ssh can add the path to
  * PINCH_WORKSPACE_TTL... no: they can move the workspace. Deliberate friction.
  */
-const PROTECTED = [
-  ".ssh", ".aws", ".gnupg", ".kube", ".netrc", ".git-credentials",
-  ".npmrc", ".pypirc", ".config/gh", ".config/gcloud", ".config/pip",
-  ".docker/config.json", ".azure", "Library/Keychains",
-].map((p) => join(homedir(), p));
-
 export function isProtected(target) {
-  const real = (() => {
-    try {
-      return realpathSync(target);
-    } catch {
-      return target;
-    }
-  })();
-  // `startsWith(p + "/")` is the POSIX spelling of containment and it is wrong
-  // on Windows, where these paths are `C:\Users\…\.ssh`. It did not fail
-  // closed there, it failed *silently*: with the default workspace of $HOME the
-  // credential list matched nothing at all.
-  return PROTECTED.some((p) => isWithin(p, target) || isWithin(p, real));
+  return isProtectedPath(target);
 }
 
 // Session-local narrowing for explicitly approved coding worktrees. Never
@@ -287,7 +270,21 @@ function newBatchId() {
   return `b_${Date.now().toString(36)}_${randomBytes(4).toString("hex")}`;
 }
 
-function journalEntry({ batchId, kind, action, source, destination, ctx, status = "pending" }) {
+const FILE_DIGEST_MAX_BYTES = 16 * 1024 * 1024;
+
+/** Compute sha256 + size for regular files up to 16 MB; null for dirs/symlinks/large files. */
+async function digestFileIfSmall(abs) {
+  try {
+    const info = lstatSync(abs);
+    if (!info.isFile() || info.isSymbolicLink() || info.size > FILE_DIGEST_MAX_BYTES) return null;
+    const data = await readFile(abs);
+    return { sha256: createHash("sha256").update(data).digest("hex"), bytes: data.byteLength };
+  } catch {
+    return null;
+  }
+}
+
+function journalEntry({ batchId, kind, action, source, destination, ctx, status = "pending", digest = null }) {
   return {
     id: `fj_${Date.now().toString(36)}_${randomBytes(4).toString("hex")}`,
     batchId,
@@ -296,6 +293,7 @@ function journalEntry({ batchId, kind, action, source, destination, ctx, status 
     source,
     destination,
     status,
+    ...(digest ? { sha256: digest.sha256, bytes: digest.bytes } : {}),
     at: new Date().toISOString(),
     turnId: typeof ctx?.turnId === "string" ? ctx.turnId.slice(0, 80) : null,
   };
@@ -341,13 +339,23 @@ async function moveToTrash(abs, { batchId, ctx }) {
     return { ok: false, error: `could not prepare the trash directory (${err.code || err.message})` };
   }
 
-  const entry = journalEntry({ batchId, kind: "apply", action: "trash", source: abs, destination: target, ctx });
+  const beforeDigest = await digestFileIfSmall(abs);
+  const entry = journalEntry({ batchId, kind: "apply", action: "trash", source: abs, destination: target, ctx, digest: beforeDigest });
   appendFileJournal([entry]);
   try {
     await rename(abs, target);
   } catch (err) {
     updateFileJournalEntry(entry.id, { status: "failed", error: String(err.code || err.message).slice(0, 200) });
     return { ok: false, error: String(err.code || err.message) };
+  }
+  if (beforeDigest) {
+    const afterDigest = await digestFileIfSmall(target);
+    if (!afterDigest || afterDigest.sha256 !== beforeDigest.sha256) {
+      updateFileJournalEntry(entry.id, { status: "applied", integrityVerified: false });
+      return { ok: false, error: "moved to trash, but post-move content verification failed" };
+    }
+    updateFileJournalEntry(entry.id, { status: "applied", integrityVerified: true });
+    return { ok: true, target, verified: true };
   }
   updateFileJournalEntry(entry.id, { status: "applied" });
   return { ok: true, target };
@@ -395,7 +403,8 @@ async function applyFileStep(step, batchId, ctx) {
     }
   }
 
-  const entry = journalEntry({ batchId, kind: "apply", action, source: step.src, destination: step.dst, ctx });
+  const beforeDigest = await digestFileIfSmall(step.src);
+  const entry = journalEntry({ batchId, kind: "apply", action, source: step.src, destination: step.dst, ctx, digest: beforeDigest });
   appendFileJournal([entry]);
   try {
     await mkdir(dirname(step.dst), { recursive: true });
@@ -407,6 +416,24 @@ async function applyFileStep(step, batchId, ctx) {
       ok: false,
       line: `failed: ${from} → ${to} (${why})`,
       op: { action, from, to, status: "failed", reason: why },
+    };
+  }
+  if (beforeDigest) {
+    const afterDigest = await digestFileIfSmall(step.dst);
+    if (!afterDigest || afterDigest.sha256 !== beforeDigest.sha256) {
+      updateFileJournalEntry(entry.id, { status: "applied", integrityVerified: false });
+      const why = "post-move content verification failed (destination bytes do not match source)";
+      return {
+        ok: false,
+        line: `failed: ${from} → ${to} (${why})`,
+        op: { action, from, to, status: "failed", reason: why },
+      };
+    }
+    updateFileJournalEntry(entry.id, { status: "applied", integrityVerified: true });
+    return {
+      ok: true,
+      line: `${action === "rename" ? "renamed" : "moved"} ${from} → ${to}`,
+      op: { action, from, to, status: "applied", verified: true },
     };
   }
   updateFileJournalEntry(entry.id, { status: "applied" });
@@ -748,6 +775,17 @@ async function undoLastBatch(ctx) {
         updateFileJournalEntry(entry.id, { status: "failed", error: `applied, but ${why}` });
         problems.push({ original, current, reason: why });
         continue;
+      }
+      // Safe rollback: refuse automatic undo if file contents changed after
+      // the batch so user edits are never silently relocated or clobbered.
+      if (typeof entry.sha256 === "string" && entry.sha256) {
+        const currentDigest = await digestFileIfSmall(current);
+        if (!currentDigest || currentDigest.sha256 !== entry.sha256) {
+          const found = currentDigest ? `${currentDigest.sha256.slice(0, 12)}…` : "unreadable/replaced";
+          const why = `file changed after the operation (expected sha256 ${entry.sha256.slice(0, 12)}…, found ${found}); skipped unsafe rollback`;
+          problems.push({ original, current, reason: why });
+          continue;
+        }
       }
     }
 
@@ -2574,7 +2612,7 @@ export const TOOLS = [
         saveTask(task);
         return { ok: true, output: `Updated task: ${task.title}`, recordId: task.id };
       }
-      const task = { id: `t_${Date.now()}`, title: cleanTitle, done: false, at: new Date().toISOString() };
+      const task = { id: `t_${Date.now()}_${randomBytes(3).toString("hex")}`, title: cleanTitle, done: false, at: new Date().toISOString() };
       saveTask(task);
       return { ok: true, output: `Added task: ${task.title}`, recordId: task.id };
     },
@@ -2649,7 +2687,7 @@ export const TOOLS = [
         };
       }
       const reminder = {
-        id: `r_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        id: `r_${Date.now()}_${randomBytes(3).toString("hex")}`,
         text: cleanText,
         at: parsed.at.toISOString(),
         address: ctx.target || "web:main",

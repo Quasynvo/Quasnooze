@@ -40,7 +40,7 @@ import { matchFastIntent, composeFastReply, FAST_TOOLS } from "./fast-path.js";
 import { prepareNumericTurn, recordNumericConfirmation } from "./numeric-confirmation.js";
 import { classifyMacroStep, expandMacroName, macroCalls, matchMacroPhrase } from "./macros.js";
 import { parseWorkflowCommand, createWorkflow, submitDesign, approveDesign, beginExecution, finishExecution,
-  cancelWorkflow, activeWorkflowFor, loadWorkflow, renderPlan, WorkflowStoreError, LIMITS as WORKFLOW_LIMITS } from "./agent/workflow.js";
+  cancelWorkflow, activeWorkflowFor, loadWorkflow, renderPlan, WorkflowStoreError, WorkflowLimitError, LIMITS as WORKFLOW_LIMITS } from "./agent/workflow.js";
 import { verifyAction, describeVerification, CONTRADICTED as VERIFY_CONTRADICTED } from "./verify.js";
 import { createReceiptLedger, buildTurnPlan, auditReceiptClaims, buildReceiptCorrection,
   renderReceipts, summarizeTurn, MAX_CLAIM_CORRECTIONS } from "./agent/receipts.js";
@@ -395,7 +395,12 @@ async function handleWorkflowCommand({ command, sessionId, channel, onEvent, act
     let workflow = active;
     if (!answering) {
       if (!String(command.arg).trim()) return { reply: WORKFLOW_HELP };
-      workflow = createWorkflow({ sessionId, goal: command.arg, channel });
+      try {
+        workflow = createWorkflow({ sessionId, goal: command.arg, channel });
+      } catch (err) {
+        if (err instanceof WorkflowLimitError) return { reply: err.message };
+        throw err;
+      }
       onEvent({ type: "workflow", id: workflow.id, state: workflow.state });
     }
 
@@ -2086,6 +2091,7 @@ async function runAgentTurn({
     const finished = finishExecution({
       id: workflowRun.id,
       ok: !brainFailed && !modelOutputFailed && stoppedBy.length === 0 && ledgerOk,
+      verification: ledgerVerdict,
       detail: brainFailed
         ? "the model became unavailable while the plan was running"
         : modelOutputFailed

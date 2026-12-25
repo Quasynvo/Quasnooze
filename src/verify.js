@@ -20,20 +20,100 @@
  */
 import { readFile } from "node:fs/promises";
 import { loadMemory, loadTasks, pendingReminders } from "./store.js";
+import { parseWhen } from "./timeparse.js";
 import { calculate, resolveInWorkspace } from "./tools.js";
 
 export const VERIFIED = "verified";
 export const CONTRADICTED = "contradicted";
 export const UNVERIFIED = "unverified";
 
+/**
+ * Unified execution status vocabulary (non-breaking addition).
+ * Separates "the tool ran" from "the outcome was independently proven".
+ */
+export const EXECUTION_STATUS = Object.freeze({
+  PENDING: "PENDING",
+  RUNNING: "RUNNING",
+  AWAITING_APPROVAL: "AWAITING_APPROVAL",
+  EXECUTED: "EXECUTED",
+  VERIFIED: "VERIFIED",
+  UNVERIFIED: "UNVERIFIED",
+  PARTIALLY_COMPLETED: "PARTIALLY_COMPLETED",
+  FAILED: "FAILED",
+  CANCELLED: "CANCELLED",
+  ROLLED_BACK: "ROLLED_BACK",
+});
+
+/**
+ * Map execution state + independent verification outcome into one honest status.
+ * Never maps an unverified or contradicted action to VERIFIED.
+ */
+export function resolveExecutionStatus({
+  ok = false,
+  denied = false,
+  cancelled = false,
+  pending = false,
+  running = false,
+  awaitingApproval = false,
+  rolledBack = false,
+  partial = false,
+  verification = null,
+} = {}) {
+  if (rolledBack) return EXECUTION_STATUS.ROLLED_BACK;
+  if (cancelled || denied) return EXECUTION_STATUS.CANCELLED;
+  if (awaitingApproval) return EXECUTION_STATUS.AWAITING_APPROVAL;
+  if (running) return EXECUTION_STATUS.RUNNING;
+  if (pending) return EXECUTION_STATUS.PENDING;
+  if (!ok) return EXECUTION_STATUS.FAILED;
+  const vStatus = typeof verification === "string" ? verification : verification?.status ?? null;
+  if (vStatus === CONTRADICTED) return EXECUTION_STATUS.FAILED;
+  if (partial) return EXECUTION_STATUS.PARTIALLY_COMPLETED;
+  if (vStatus === VERIFIED) return EXECUTION_STATUS.VERIFIED;
+  if (vStatus === UNVERIFIED) return EXECUTION_STATUS.UNVERIFIED;
+  return EXECUTION_STATUS.EXECUTED;
+}
+
 const ok = (detail, evidence = null) => ({ status: VERIFIED, detail, evidence });
 const bad = (detail, evidence = null) => ({ status: CONTRADICTED, detail, evidence });
-const unknown = (detail) => ({ status: UNVERIFIED, detail, evidence: null });
+const unknown = (detail, evidence = null) => ({ status: UNVERIFIED, detail, evidence });
 
 const clip = (text, n = 120) => {
   const s = String(text ?? "").replace(/\s+/g, " ").trim();
   return s.length > n ? `${s.slice(0, n)}…` : s;
 };
+
+/**
+ * Parse a single reported numeric answer strictly (no substring matching).
+ * Accepts optional "expr = value" framing (taking the segment after the last
+ * "="), optional thousands commas, decimals, and scientific notation.
+ * Rejects trailing text, multiple numbers, or partial matches such as "40" for 4.
+ */
+function parseReportedNumber(output) {
+  const raw = String(output ?? "").trim();
+  if (!raw) return null;
+  const eqIndex = raw.lastIndexOf("=");
+  const candidate = (eqIndex === -1 ? raw : raw.slice(eqIndex + 1)).trim();
+  if (!candidate) return null;
+  if (/^[+-]?Infinity$/i.test(candidate)) return Number(candidate.replace(/^i/i, "I"));
+  // Exact single numeric token with optional balanced thousands separators.
+  const numericToken = /^[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
+  const leadingDot = /^[+-]?\.\d+(?:[eE][+-]?\d+)?$/;
+  if (!numericToken.test(candidate) && !leadingDot.test(candidate)) return null;
+  const normalized = candidate.replace(/,/g, "");
+  const value = Number(normalized);
+  if (!Number.isFinite(value)) return null;
+  return Object.is(value, -0) ? 0 : value;
+}
+
+function numbersEquivalent(expected, reported) {
+  if (typeof expected === "number" && typeof reported === "number") {
+    if (!Number.isFinite(expected) || !Number.isFinite(reported)) return expected === reported;
+    if (expected === reported) return true;
+    const scale = Math.max(1, Math.abs(expected), Math.abs(reported));
+    return Math.abs(expected - reported) <= 1e-12 * scale;
+  }
+  return String(expected) === String(reported);
+}
 
 /**
  * Independent read-backs, one per tool that changes something. A tool with no
@@ -42,22 +122,26 @@ const clip = (text, n = 120) => {
  */
 const VERIFIERS = {
   async write_file({ path, content }) {
+    if (typeof content !== "string") {
+      return unknown("no expected text content was supplied to verify against", { path });
+    }
     let actual;
     try {
       actual = await readFile(resolveInWorkspace(path), "utf8");
     } catch (err) {
       if (/outside the allowed workspace/i.test(String(err.message))) {
-        return bad(`the path is outside the workspace, so nothing was written there`);
+        return bad(`the path is outside the workspace, so nothing was written there`, { path });
       }
-      return bad(`the file is not readable after the write (${err.code || err.message})`);
+      return bad(`the file is not readable after the write (${err.code || err.message})`, { path });
     }
+    const expectedBytes = Buffer.byteLength(content, "utf8");
+    const actualBytes = Buffer.byteLength(actual, "utf8");
     if (actual === content) {
-      return ok(`read back ${Buffer.byteLength(content, "utf8")} bytes; byte-identical`, { path });
+      return ok(`read back ${expectedBytes} bytes; byte-identical`, { path, bytes: expectedBytes });
     }
     return bad(
-      `the file on disk differs from what was written (${Buffer.byteLength(actual, "utf8")} bytes on disk vs ` +
-        `${Buffer.byteLength(String(content ?? ""), "utf8")} written)`,
-      { path },
+      `the file on disk differs from what was written (${actualBytes} bytes on disk vs ${expectedBytes} written)`,
+      { path, expectedBytes, actualBytes },
     );
   },
 
@@ -68,34 +152,175 @@ const VERIFIERS = {
     } catch {
       return unknown("the expression could not be recomputed independently");
     }
-    const reported = String(result.output ?? "");
-    if (reported.includes(String(expected))) {
-      return ok(`recomputed ${clip(expression, 60)} = ${expected}`);
+    const reportedText = String(result.output ?? "");
+    const reported = parseReportedNumber(reportedText);
+    if (reported === null) {
+      return bad(
+        `recomputation gives ${expected}, but the tool did not report a valid single number (“${clip(reportedText, 80)}”)`,
+        { expression: clip(expression, 120), expected, reported: null },
+      );
     }
-    return bad(`recomputation gives ${expected}, the tool reported “${clip(reported, 80)}”`);
+    const expectedVal = typeof expected === "number" && Object.is(expected, -0) ? 0 : expected;
+    if (numbersEquivalent(expectedVal, reported)) {
+      return ok(`recomputed ${clip(expression, 60)} = ${expectedVal}`, {
+        expression: clip(expression, 120),
+        expected: expectedVal,
+        reported,
+      });
+    }
+    return bad(`recomputation gives ${expectedVal}, the tool reported ${reported}`, {
+      expression: clip(expression, 120),
+      expected: expectedVal,
+      reported,
+    });
   },
 
-  async add_task({ title }) {
+  async add_task({ title }, ctx, result) {
     const needle = String(title ?? "").slice(0, 200).toLowerCase();
-    const hit = loadTasks().find((task) => String(task.title).toLowerCase() === needle);
-    return hit
-      ? ok(`the task list now contains “${clip(hit.title, 80)}”`)
-      : bad(`no task matching “${clip(needle, 60)}” is in the task list`);
+    const recordId = typeof result?.recordId === "string" && result.recordId ? result.recordId : null;
+    const isCorrection = ctx?.numericCorrection?.tool === "add_task";
+    const tasks = loadTasks();
+    if (recordId) {
+      const hit = tasks.find((task) => task.id === recordId);
+      if (!hit) {
+        return bad(`no task with id “${clip(recordId, 60)}” is in the task list`, { id: recordId });
+      }
+      if (String(hit.title).toLowerCase() !== needle) {
+        return bad(`task “${clip(recordId, 60)}” exists, but its title differs from “${clip(needle, 60)}”`, {
+          id: recordId,
+          expectedTitle: clip(needle, 80),
+          actualTitle: clip(hit.title, 80),
+        });
+      }
+      if (!isCorrection && hit.done === true) {
+        return bad(`task “${clip(recordId, 60)}” is already marked done rather than newly open`, {
+          id: hit.id,
+          done: true,
+        });
+      }
+      return ok(`the task list contains “${clip(hit.title, 80)}” (id ${hit.id})`, {
+        id: hit.id,
+        done: Boolean(hit.done),
+        at: hit.at ?? null,
+        matchedBy: "id",
+      });
+    }
+    const openHit = tasks.find((task) => !task.done && String(task.title).toLowerCase() === needle);
+    if (openHit) {
+      return ok(`the task list now contains open task “${clip(openHit.title, 80)}”`, {
+        id: openHit.id,
+        done: false,
+        at: openHit.at ?? null,
+        matchedBy: "title",
+      });
+    }
+    const doneHit = tasks.find((task) => task.done && String(task.title).toLowerCase() === needle);
+    if (doneHit) {
+      return bad(`only an already-completed task matches “${clip(needle, 60)}”; no new open task was verified`, {
+        id: doneHit.id,
+        done: true,
+        matchedBy: "title",
+      });
+    }
+    return bad(`no task matching “${clip(needle, 60)}” is in the task list`);
   },
 
-  async remind({ text }) {
+  async remind({ text, when }, ctx, result) {
     const needle = String(text ?? "").slice(0, 300);
-    const hit = pendingReminders().find((reminder) => reminder.text === needle);
-    return hit
-      ? ok(`a pending reminder for “${clip(needle, 60)}” now exists`, { at: hit.at })
-      : bad(`no pending reminder for “${clip(needle, 60)}” was found after the call`);
+    const recordId = typeof result?.recordId === "string" && result.recordId ? result.recordId : null;
+    const expectedTime = when ? parseWhen(String(when)) : null;
+    const TIME_TOLERANCE_MS = 90_000;
+    const pending = pendingReminders();
+
+    const checkDetails = (hit, matchedBy) => {
+      if (hit.text !== needle) {
+        return bad(`reminder “${clip(hit.id, 60)}” exists, but its text differs from “${clip(needle, 60)}”`, {
+          id: hit.id,
+          matchedBy,
+        });
+      }
+      const storedMs = Date.parse(hit.at);
+      if (!Number.isFinite(storedMs)) {
+        return bad(`reminder “${clip(hit.id, 60)}” has an invalid scheduled timestamp`, { id: hit.id, at: hit.at });
+      }
+      if (expectedTime?.at) {
+        const expectedMs = expectedTime.at.getTime();
+        if (Math.abs(storedMs - expectedMs) > TIME_TOLERANCE_MS) {
+          return bad(
+            `reminder “${clip(needle, 60)}” was stored for ${hit.at}, which does not match requested “${clip(when, 40)}”`,
+            { id: hit.id, expectedAt: expectedTime.at.toISOString(), actualAt: hit.at, matchedBy },
+          );
+        }
+      }
+      if (ctx?.target && hit.address && hit.address !== ctx.target) {
+        return bad(
+          `reminder “${clip(needle, 60)}” targets “${clip(hit.address, 60)}” instead of “${clip(ctx.target, 60)}”`,
+          { id: hit.id, expectedAddress: ctx.target, actualAddress: hit.address, matchedBy },
+        );
+      }
+      if (ctx?.channel && hit.channel && hit.channel !== ctx.channel) {
+        return bad(
+          `reminder “${clip(needle, 60)}” channel is “${clip(hit.channel, 40)}” instead of “${clip(ctx.channel, 40)}”`,
+          { id: hit.id, expectedChannel: ctx.channel, actualChannel: hit.channel, matchedBy },
+        );
+      }
+      return ok(`a pending reminder for “${clip(needle, 60)}” now exists`, {
+        id: hit.id,
+        at: hit.at,
+        channel: hit.channel ?? null,
+        address: hit.address ?? null,
+        matchedBy,
+      });
+    };
+
+    if (recordId) {
+      const hit = pending.find((reminder) => reminder.id === recordId);
+      if (!hit) {
+        return bad(`no pending reminder with id “${clip(recordId, 60)}” was found after the call`, { id: recordId });
+      }
+      return checkDetails(hit, "id");
+    }
+
+    const candidates = pending.filter((reminder) => reminder.text === needle);
+    if (!candidates.length) {
+      return bad(`no pending reminder for “${clip(needle, 60)}” was found after the call`);
+    }
+    let lastVerdict = null;
+    for (const candidate of candidates) {
+      const verdict = checkDetails(candidate, "text");
+      if (verdict.status === VERIFIED) return verdict;
+      lastVerdict = verdict;
+    }
+    return lastVerdict;
   },
 
-  async remember({ fact }) {
+  async remember({ fact }, _ctx, result) {
     const needle = String(fact ?? "").trim().slice(0, 500).toLowerCase();
-    const hit = loadMemory().facts.find((entry) => String(entry.text).toLowerCase() === needle);
+    const recordId = typeof result?.recordId === "string" && result.recordId ? result.recordId : null;
+    const facts = loadMemory().facts;
+    if (recordId) {
+      const hit = facts.find((entry) => entry.id === recordId);
+      if (!hit) {
+        return bad(`no active memory fact with id “${clip(recordId, 60)}” exists after the call`, { id: recordId });
+      }
+      if (String(hit.text).trim().toLowerCase() !== needle) {
+        return bad(`memory fact “${clip(recordId, 60)}” does not match “${clip(needle, 60)}”`, { id: recordId });
+      }
+      return ok(`memory now contains “${clip(hit.text, 60)}” (id ${hit.id})`, {
+        id: hit.id,
+        tag: hit.tag ?? null,
+        scope: hit.scope ?? null,
+        matchedBy: "id",
+      });
+    }
+    const hit = facts.find((entry) => String(entry.text).trim().toLowerCase() === needle);
     return hit
-      ? ok(`memory now contains “${clip(needle, 60)}”`)
+      ? ok(`memory now contains “${clip(needle, 60)}”`, {
+          id: hit.id,
+          tag: hit.tag ?? null,
+          scope: hit.scope ?? null,
+          matchedBy: "text",
+        })
       : bad(`memory does not contain “${clip(needle, 60)}” after the call`);
   },
 };

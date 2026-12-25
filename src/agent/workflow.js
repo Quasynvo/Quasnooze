@@ -30,7 +30,7 @@
  * person can act on, not a silent truncation.
  */
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { config } from "../config.js";
@@ -92,6 +92,16 @@ export class WorkflowStoreError extends Error {
   }
 }
 
+export class WorkflowLimitError extends Error {
+  constructor(message, { limit, actual } = {}) {
+    super(message);
+    this.name = "WorkflowLimitError";
+    this.code = "WORKFLOW_LIMIT_EXCEEDED";
+    this.limit = limit;
+    this.actual = actual;
+  }
+}
+
 /* ───────────────────────────────── store ───────────────────────────────── */
 
 export function workflowStorePath() {
@@ -130,8 +140,13 @@ function writeDoc(doc) {
   };
   // tmp + rename, like src/store.js: a crash mid-write must not corrupt state.
   const tmp = `${path}.${process.pid}.tmp`;
-  writeFileSync(tmp, JSON.stringify(bounded, null, 2), "utf8");
-  renameSync(tmp, path);
+  writeFileSync(tmp, JSON.stringify(bounded, null, 2), { encoding: "utf8", mode: 0o600 });
+  try {
+    renameSync(tmp, path);
+  } catch (err) {
+    try { unlinkSync(tmp); } catch { /* best-effort cleanup */ }
+    throw err;
+  }
   return bounded;
 }
 
@@ -210,11 +225,24 @@ function block(workflow, reason, patch = {}) {
 export function createWorkflow({ sessionId, goal, channel = "web" }) {
   const request = String(goal ?? "").trim();
   if (!sessionId) throw new Error("a workflow belongs to one session; none was given");
+  if (!request) {
+    throw new WorkflowLimitError("a workflow needs a non-empty goal; nothing was created or executed", {
+      limit: LIMITS.goalChars,
+      actual: 0,
+    });
+  }
+  if (request.length > LIMITS.goalChars) {
+    throw new WorkflowLimitError(
+      `the goal is ${request.length} characters and the limit is ${LIMITS.goalChars}. ` +
+        `Nothing was truncated or executed — shorten it or split it into smaller plans so no constraints are lost.`,
+      { limit: LIMITS.goalChars, actual: request.length },
+    );
+  }
   const created = {
     id: `wf_${Date.now().toString(36)}_${randomUUID().slice(0, 6)}`,
     sessionId,
     channel,
-    request: request.slice(0, LIMITS.goalChars),
+    request,
     state: "inspect",
     plan: null,
     approval: null,
@@ -330,7 +358,13 @@ export function parsePlan(raw) {
     return { ok: false, error: `a scope entry was longer than ${LIMITS.scopeChars} characters` };
   }
 
-  const goal = String(parsed.goal ?? "").trim().slice(0, LIMITS.goalChars);
+  const goal = String(parsed.goal ?? "").trim();
+  if (goal.length > LIMITS.goalChars) {
+    return {
+      ok: false,
+      error: `the design goal was ${goal.length} characters and the limit is ${LIMITS.goalChars}`,
+    };
+  }
   return {
     ok: true,
     plan: {
@@ -473,16 +507,19 @@ export function beginExecution({ id, sessionId, now = Date.now() }) {
 }
 
 /** Move through `verifying` to a terminal state. */
-export function finishExecution({ id, ok, detail = "" }) {
+export function finishExecution({ id, ok, detail = "", verification = null }) {
   const workflow = loadWorkflow(id);
   if (!workflow) return { ok: false, reason: "no such workflow" };
   if (!["executing", "verifying"].includes(workflow.state)) {
     return { ok: false, reason: `this workflow is ${workflow.state}, so it is not running` };
   }
   let next = workflow.state === "executing" ? move(workflow, "verifying") : workflow;
+  const verificationMeta = verification && typeof verification === "object"
+    ? { status: String(verification.status || "unverified"), ...(verification.reason ? { reason: String(verification.reason).slice(0, 300) } : {}) }
+    : null;
   next = ok
-    ? { ...next, state: "done", detail, outcome: "done" }
-    : block(next, detail || "the run did not complete", { outcome: "blocked" });
+    ? { ...next, state: "done", detail, outcome: "done", ...(verificationMeta ? { verification: verificationMeta } : {}) }
+    : block(next, detail || "the run did not complete", { outcome: "blocked", ...(verificationMeta ? { verification: verificationMeta } : {}) });
   delete next.lease;
   return { ok: true, state: next.state, workflow: save(next) };
 }

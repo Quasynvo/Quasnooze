@@ -19,6 +19,7 @@
  */
 import { TOOL_MAP } from "../tools.js";
 import { classifyCommand, BLOCKED } from "../risk.js";
+import { config } from "../config.js";
 import {
   SkillError,
   SKILL_KIND,
@@ -80,7 +81,7 @@ export function compileSkill({ name, description = "", utterance = "", calls = [
       if (!(key in args)) throw new SkillError(`${where} (${toolName}): missing required argument "${key}"`);
     }
     if (toolName === "shell") {
-      const verdict = classifyCommand(String(args.command ?? ""), {});
+      const verdict = classifyCommand(String(args.command ?? ""), { workspaceRoots: config.workspaceRoots });
       if (verdict.tier === BLOCKED) {
         throw new SkillError(
           `${where}: refused to compile a blocked command (${verdict.why}) — a skill may not remember what the screen will not run`,

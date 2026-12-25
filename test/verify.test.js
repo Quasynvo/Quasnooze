@@ -175,7 +175,7 @@ const cases = [
     tool: "add_task",
     args: { title: "renew the passport" },
     setup: () => saveTask({ id: "t1", title: "renew the passport", done: false }),
-    result: { ok: true, output: "Added task: renew the passport" },
+    result: { ok: true, output: "Added task: renew the passport", recordId: "t1" },
     expect: VERIFIED,
   },
   {
@@ -200,7 +200,8 @@ const cases = [
     args: { title: "book the taxi" },
     setup: () => saveTask({ id: "t3", title: "book the taxi", done: true }),
     result: { ok: true, output: "Added task: book the taxi" },
-    expect: VERIFIED,
+    // An old completed task with the same title must NOT verify a new add_task.
+    expect: CONTRADICTED,
   },
 
   // remind — a reminder that is not pending is not a reminder.
@@ -395,4 +396,137 @@ test("verification is cheap enough to run on every action", async () => {
   samples.sort((a, b) => a - b);
   const p95 = samples[Math.floor(samples.length * 0.95)];
   assert.ok(p95 < 50, `p95 read-back cost ${p95.toFixed(2)} ms, contract allows 50 ms`);
+});
+
+/* ──────────────── Batch 1 P0 correctness regression tests ──────────────── */
+
+test("calculator verification rejects substring matches and checks exact numeric equality", async () => {
+  const { EXECUTION_STATUS, resolveExecutionStatus } = await import("../src/verify.js");
+  // Expected 4 must NEVER match 40, 14, -4, 4.5, or trailing text.
+  const wrongOutputs = [
+    "2+2 = 40",
+    "2+2 = 14",
+    "2+2 = -4",
+    "2+2 = 4.5",
+    "2+2 = 4.0001",
+    "2+2 = 4 items",
+    "2+2 = 40.0",
+    "result is 4 and 5",
+  ];
+  for (const output of wrongOutputs) {
+    const verdict = await verifyAction("calculator", { expression: "2+2" }, {}, { ok: true, output });
+    assert.equal(verdict.status, CONTRADICTED, `substring trap must fail: ${output}`);
+  }
+  // Legitimate numeric formatting passes with structured evidence.
+  const okCases = [
+    ["1200*1.18", "1200*1.18 = 1,416", 1416],
+    ["2+2", "4", 4],
+    ["-5+3", "-5+3 = -2", -2],
+    ["0.1+0.2", "0.1+0.2 = 0.3", 0.30000000000000004],
+    ["1/1000000", "1/1000000 = 1e-6", 1e-6],
+  ];
+  for (const [expression, output] of okCases) {
+    const verdict = await verifyAction("calculator", { expression }, {}, { ok: true, output });
+    assert.equal(verdict.status, VERIFIED, `valid format must pass: ${output}`);
+    assert.equal(typeof verdict.evidence?.reported, "number");
+  }
+  assert.equal(resolveExecutionStatus({ ok: true, verification: { status: VERIFIED } }), EXECUTION_STATUS.VERIFIED);
+  assert.equal(resolveExecutionStatus({ ok: true, verification: { status: UNVERIFIED } }), EXECUTION_STATUS.UNVERIFIED);
+  assert.equal(resolveExecutionStatus({ ok: true, verification: { status: CONTRADICTED } }), EXECUTION_STATUS.FAILED);
+  assert.equal(resolveExecutionStatus({ ok: false, denied: true }), EXECUTION_STATUS.CANCELLED);
+  assert.equal(resolveExecutionStatus({ ok: true, partial: true, verification: { status: VERIFIED } }), EXECUTION_STATUS.PARTIALLY_COMPLETED);
+  assert.equal(resolveExecutionStatus({ rolledBack: true }), EXECUTION_STATUS.ROLLED_BACK);
+});
+
+test("add_task, remind, and remember verify by recordId, state, schedule, and destination", async () => {
+  // add_task: matching recordId with done:true is contradicted (not a new open task)
+  saveTask({ id: "t_done_exact", title: "old completed task", done: true });
+  const doneById = await verifyAction(
+    "add_task",
+    { title: "old completed task" },
+    {},
+    { ok: true, output: "Added", recordId: "t_done_exact" },
+  );
+  assert.equal(doneById.status, CONTRADICTED);
+
+  // add_task: wrong recordId is contradicted even if another task has the same title
+  saveTask({ id: "t_open_dup", title: "buy milk", done: false });
+  const wrongTaskId = await verifyAction(
+    "add_task",
+    { title: "buy milk" },
+    {},
+    { ok: true, output: "Added", recordId: "t_missing_id" },
+  );
+  assert.equal(wrongTaskId.status, CONTRADICTED);
+
+  // add_task: matching recordId + open state passes with structured evidence
+  const goodTask = await verifyAction(
+    "add_task",
+    { title: "buy milk" },
+    {},
+    { ok: true, output: "Added", recordId: "t_open_dup" },
+  );
+  assert.equal(goodTask.status, VERIFIED);
+  assert.equal(goodTask.evidence.id, "t_open_dup");
+  assert.equal(goodTask.evidence.matchedBy, "id");
+
+  // remind: wrong scheduled time is contradicted even when text matches
+  addReminder({
+    id: "r_wrong_time",
+    text: "take medicine",
+    at: new Date(Date.now() + 5 * 60 * 60000).toISOString(),
+    address: "web:main",
+    channel: "web",
+    fired: false,
+    cancelled: false,
+  });
+  const wrongTime = await verifyAction(
+    "remind",
+    { text: "take medicine", when: "in 20 minutes" },
+    { target: "web:main", channel: "web" },
+    { ok: true, output: "set", recordId: "r_wrong_time" },
+  );
+  assert.equal(wrongTime.status, CONTRADICTED);
+
+  // remind: wrong destination is contradicted even when text and time match
+  addReminder({
+    id: "r_good_time",
+    text: "water plants",
+    at: new Date(Date.now() + 20 * 60000).toISOString(),
+    address: "web:main",
+    channel: "web",
+    fired: false,
+    cancelled: false,
+  });
+  const wrongDest = await verifyAction(
+    "remind",
+    { text: "water plants", when: "in 20 minutes" },
+    { target: "telegram:999", channel: "telegram" },
+    { ok: true, output: "set", recordId: "r_good_time" },
+  );
+  assert.equal(wrongDest.status, CONTRADICTED);
+
+  const goodReminder = await verifyAction(
+    "remind",
+    { text: "water plants", when: "in 20 minutes" },
+    { target: "web:main", channel: "web" },
+    { ok: true, output: "set", recordId: "r_good_time" },
+  );
+  assert.equal(goodReminder.status, VERIFIED);
+  assert.equal(goodReminder.evidence.id, "r_good_time");
+  assert.equal(goodReminder.evidence.channel, "web");
+
+  // remember: wrong recordId is contradicted even if text matches another fact
+  remember("favorite color is blue");
+  const wrongFactId = await verifyAction(
+    "remember",
+    { fact: "favorite color is blue" },
+    {},
+    { ok: true, output: "ok", recordId: "mem_does_not_exist" },
+  );
+  assert.equal(wrongFactId.status, CONTRADICTED);
+
+  // write_file: missing content expectation is unverified, not contradicted
+  const missingContent = await verifyAction("write_file", { path: "honest.txt" }, {}, { ok: true, output: "ok" });
+  assert.equal(missingContent.status, UNVERIFIED);
 });

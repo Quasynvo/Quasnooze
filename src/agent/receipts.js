@@ -33,6 +33,8 @@
  * memory, and neither is written to `data/memory.json`.
  */
 
+import { resolveExecutionStatus } from "../verify.js";
+
 /** How many tool calls a turn must ask for before a plan is worth showing. */
 export const PLAN_MIN_STEPS = 3;
 /** A plan longer than this is a wall, not a plan. Steps past it are folded. */
@@ -127,12 +129,22 @@ export function receiptFor({ tool, args = {}, result = null, denied = false, ver
     counts.notRun = Math.max(0, counts.notRun + (counts.requested - accounted));
   }
 
+  const verificationStatus = verification?.status ?? null;
+  const executionStatus = resolveExecutionStatus({
+    ok,
+    denied: Boolean(denied),
+    partial: counts.applied > 0 && (counts.failed > 0 || counts.notRun > 0),
+    verification,
+  });
+
   return Object.freeze({
     tool: String(tool || "unknown"),
     target: receiptTarget(tool, args),
     ok,
     denied: Boolean(denied),
     contradicted,
+    verificationStatus,
+    executionStatus,
     kind: batch ? "batch" : "call",
     batchId: batch?.batchId ?? null,
     batchAction: batch?.action ?? null,

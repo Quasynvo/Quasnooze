@@ -14,7 +14,7 @@
  * The `regressed` flag is borrowed from agent-reach's doctor: the previous run is kept, so a check
  * that used to pass and now fails is called out as a regression rather than as a status quo.
  */
-import { mkdirSync, readFileSync, statSync, writeFileSync, accessSync, constants } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync, accessSync, constants } from "node:fs";
 import { join } from "node:path";
 import { classify } from "./failure.js";
 import { deriveReadiness } from "./readiness.js";
@@ -117,7 +117,14 @@ function writeState(path, report) {
     mkdirSync(join(path, ".."), { recursive: true, mode: 0o700 });
     const checks = {};
     for (const row of report.checks) if (row.status !== STATUS.SKIP) checks[row.id] = { status: row.status, at: report.generated_at };
-    writeFileSync(path, `${JSON.stringify({ schema_version: SCHEMA_VERSION, checks }, null, 2)}\n`);
+    const tmp = `${path}.${process.pid}.tmp`;
+    writeFileSync(tmp, `${JSON.stringify({ schema_version: SCHEMA_VERSION, checks }, null, 2)}\n`, { mode: 0o600 });
+    try {
+      renameSync(tmp, path);
+    } catch (err) {
+      try { unlinkSync(tmp); } catch { /* best-effort cleanup */ }
+      throw err;
+    }
     return true;
   } catch {
     return false;
