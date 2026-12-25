@@ -9,3 +9,49 @@ export function resolveModelChoice(input, models, fallback) {
   if (!/^[a-zA-Z0-9][a-zA-Z0-9._:/@+-]{0,199}$/.test(value)) throw new Error("Use a model name, not spaces, quotes or shell syntax.");
   return value;
 }
+
+/**
+ * Hardware-aware Ollama model recommendation based on total system RAM.
+ * Pure, deterministic, and honest about memory ceilings on everyday laptops.
+ */
+export function recommendOllamaModel({ totalMemBytes = 0, freeDiskBytes = null } = {}) {
+  const ramGb = Number(totalMemBytes) > 0 ? totalMemBytes / (1024 ** 3) : 0;
+  const diskGb = freeDiskBytes !== null && Number(freeDiskBytes) > 0 ? freeDiskBytes / (1024 ** 3) : null;
+  let model = "qwen3:4b";
+  let approxDownloadGb = 2.6;
+  let tier = "balanced";
+  let reason = "Default balanced local model (good tool calling and speed on 8 GB laptops).";
+
+  if (ramGb > 0 && ramGb < 6) {
+    model = "qwen3:1.7b";
+    approxDownloadGb = 1.4;
+    tier = "compact";
+    reason = `Detected ~${ramGb.toFixed(1)} GB RAM; smaller model avoids heavy swapping.`;
+  } else if (ramGb >= 12) {
+    model = "qwen3:8b";
+    approxDownloadGb = 5.2;
+    tier = "capable";
+    reason = `Detected ~${ramGb.toFixed(1)} GB RAM; enough headroom for stronger tool accuracy.`;
+  } else if (ramGb >= 6) {
+    model = "qwen3:4b";
+    approxDownloadGb = 2.6;
+    tier = "balanced";
+    reason = `Detected ~${ramGb.toFixed(1)} GB RAM; recommended balance of speed and tool accuracy.`;
+  }
+
+  const diskWarning =
+    diskGb !== null && diskGb < approxDownloadGb + 2
+      ? `Low free disk space (~${diskGb.toFixed(1)} GB free; recommend at least ${(approxDownloadGb + 2).toFixed(1)} GB before pulling ${model}).`
+      : null;
+
+  return {
+    model,
+    tier,
+    ramGb: ramGb ? Number(ramGb.toFixed(1)) : null,
+    approxDownloadGb,
+    reason,
+    diskWarning,
+    fallbackCommand: `ollama pull ${model}`,
+  };
+}
+

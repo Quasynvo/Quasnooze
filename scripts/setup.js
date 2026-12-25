@@ -2,7 +2,7 @@
 import { resolveStatePaths, assertNoLegacyState } from "../src/state-paths.js";
 import { normalizeBrandEnv } from "../src/brand-config.js";
 import { parseSetupEnv, renderSetupEnv } from "../src/setup-env.js";
-import { resolveModelChoice } from "../src/model-choice.js";
+import { resolveModelChoice, recommendOllamaModel } from "../src/model-choice.js";
 import { checkVoice } from "../src/voice.js";
 /**
  * scripts/setup.js — the guided onboarding.
@@ -23,7 +23,7 @@ import { stdin, stdout } from "node:process";
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync, copyFileSync, mkdirSync, renameSync, openSync, fchmodSync, closeSync, chmodSync, unlinkSync } from "node:fs";
 import { spawn } from "node:child_process";
-import { networkInterfaces } from "node:os";
+import { networkInterfaces, totalmem } from "node:os";
 import { join, dirname, basename } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -266,6 +266,8 @@ async function setup() {
   if (provider.label.startsWith("Ollama")) {
     values.LLM_PROVIDER = "ollama";
     values.OLLAMA_URL = await ask("Ollama URL", values.OLLAMA_URL || "http://127.0.0.1:11434");
+    const rec = recommendOllamaModel({ totalMemBytes: totalmem() });
+    hint(`Recommended for this machine: ${rec.model} (~${rec.approxDownloadGb} GB) — ${rec.reason}`);
     const probe = await checkOllama(values.OLLAMA_URL);
     if (probe.ok) {
       ok(`Ollama is running — ${probe.models.length} model(s) installed`);
@@ -274,15 +276,15 @@ async function setup() {
       while (!selected) {
         try {
           values.OLLAMA_MODEL = resolveModelChoice(
-            await ask("Model number or name", values.OLLAMA_MODEL || probe.models[0] || "qwen2.5-coder:7b"),
+            await ask("Model number or name", values.OLLAMA_MODEL || probe.models[0] || rec.model),
             probe.models,
-            probe.models[0]
+            probe.models[0] || rec.model
           );
           selected = true;
         } catch (err) { warn(err.message); }
       }
       if (!probe.models.includes(values.OLLAMA_MODEL)) {
-        const pull = await confirm(`"${values.OLLAMA_MODEL}" is not installed. Pull it now? (~4GB)`, true);
+        const pull = await confirm(`"${values.OLLAMA_MODEL}" is not installed. Pull it now? (~${rec.approxDownloadGb} GB; re-running resumes interrupted downloads)`, true);
         if (pull) {
           console.log(C.dim(`\n   streaming: ollama pull ${values.OLLAMA_MODEL}\n`));
           await new Promise((resolve) => {
@@ -291,7 +293,12 @@ async function setup() {
               warn("could not run `ollama` — install it from https://ollama.com then run the pull yourself");
               resolve();
             });
-            child.on("exit", resolve);
+            child.on("exit", (code) => {
+              if (code !== 0) {
+                warn(`ollama pull exited with code ${code}. Re-run \`ollama pull ${values.OLLAMA_MODEL}\` to resume from partial download.`);
+              }
+              resolve();
+            });
           });
         } else {
           hint(`later: ollama pull ${values.OLLAMA_MODEL}`);
@@ -300,9 +307,11 @@ async function setup() {
     } else {
       warn(`Ollama is not reachable at ${values.OLLAMA_URL} (${probe.error})`);
       hint("Install: https://ollama.com  →  then run `ollama serve` in another terminal.");
-      values.OLLAMA_MODEL = await ask("Model to use once it is running", values.OLLAMA_MODEL || "qwen2.5-coder:7b");
+      values.OLLAMA_MODEL = await ask("Model to use once it is running", values.OLLAMA_MODEL || rec.model);
+      hint(`later: ${rec.fallbackCommand} (interrupted downloads resume automatically)`);
       hint(`nobody home yet — Quasnooze still boots, and will tell you clearly when the brain is down.`);
     }
+    hint("After setup on Windows, run `npm run desktop:doctor -- --mic` to verify microphone & speech prerequisites.");
   } else if (provider.label.startsWith("OpenAI")) {
     values.LLM_PROVIDER = "openai";
     values.OPENAI_BASE_URL = await ask("Base URL", values.OPENAI_BASE_URL || "https://api.openai.com/v1");

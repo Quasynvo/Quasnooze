@@ -51,16 +51,22 @@ try {
 }
 const total = Date.now() - t0;
 const ttft = firstTokenAt ? firstTokenAt - t0 : null;
-const tps = reply.content ? wordsPerSecond(reply.content, total) : 0;
+const generationMs = ttft !== null ? Math.max(0, total - ttft) : null;
+// Separate prompt processing / TTFT from generation time so throughput reflects
+// actual decode speed rather than diluting it with model load + prompt eval.
+const rateDurationMs = generationMs && generationMs >= 50 ? generationMs : total;
+const tps = reply.content ? wordsPerSecond(reply.content, rateDurationMs) : 0;
 // A canned reply is not a model: the mock brain answers in ~2 ms, which divides
 // out to five figures of "words/s" and describes nothing. Say so rather than
 // print a number that would look impressive in a screenshot and mean nothing.
 const rate =
   config.llm.provider === "mock"
     ? "rate n/a (mock brain — canned replies)"
-    : `~${tps} words/s`;
+    : generationMs && generationMs >= 50
+      ? `~${tps} words/s (generation only, ${generationMs} ms)`
+      : `~${tps} words/s (end-to-end incl. prompt)`;
 
-console.log(`  ${C.teal("✔")} first token ${ttft === null ? "n/a (no streaming)" : `${ttft} ms`} · full reply ${total} ms · ${rate}`);
+console.log(`  ${C.teal("✔")} first token (TTFT) ${ttft === null ? "n/a (no streaming)" : `${ttft} ms`} · full reply ${total} ms · ${rate}`);
 
 // ── 2. tool calling ───────────────────────────────────────────────────────
 process.stdout.write(`  ${C.dim("tool calling …")}\r`);
