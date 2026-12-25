@@ -48,8 +48,8 @@ try {
 
   // 8. HTML report fixture verifying embedded script/style blocks are stripped (never rendered)
   const htmlPath = join(dir, "architecture.html");
-  // nosemgrep: javascript.lang.security.audit.unknown-value-with-script-tag.unknown-value-with-script-tag -- local test fixture verifying script-stripping, never served or executed
   const htmlFixture = "<html><head><style>.x{}</style><script>alert(1)</script></head><body><h1>Storage Design</h1><p>Quasnooze stores conversations in atomic JSON files inside LocalAppData.</p></body></html>";
+  // nosemgrep: javascript.lang.security.audit.unknown-value-with-script-tag.unknown-value-with-script-tag -- static local fixture verifying HTML script-stripping; never served or executed
   writeFileSync(htmlPath, htmlFixture);
 
   // 9. Deleted-after-index test file
