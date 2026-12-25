@@ -32,6 +32,8 @@
     "radar": "node scripts/tech-radar.js",
     "growth": "node scripts/growth.js",
     "verify": "node --test && node scripts/audit.js && node scripts/bench.js --check --no-suite",
+    "benchmark:real": "node scripts/benchmark-real.js",
+    "validate:product": "node scripts/validate-product.js",
     "desktop": "node scripts/desktop.js",
     "desktop:doctor": "node scripts/desktop-doctor.js",
     "desktop:voice-hardware": "node scripts/voice-hardware-capture.js",

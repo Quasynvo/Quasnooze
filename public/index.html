@@ -233,28 +233,28 @@
     <div class="sessions" id="sessions"></div>
     <div class="sidefoot">
       <span class="chip"><span class="dot" id="liveDot"></span><span id="liveText">connecting…</span></span>
-      <button class="chip" id="openMemory">🧠 memory</button>
-      <button class="chip" id="closeSide">✕</button>
+      <button class="chip" type="button" id="openMemory" aria-label="Open memory, tasks and status">🧠 memory</button>
+      <button class="chip" type="button" id="closeSide" aria-label="Close sidebar">✕</button>
     </div>
   </aside>
 
   <main class="main">
     <header class="top">
-      <button class="hbtn" id="burger" style="display:none">☰</button>
+      <button class="hbtn" type="button" id="burger" aria-label="Open sidebar" style="display:none">☰</button>
       <div>
         <div class="title">Quasnooze</div>
         <div class="sub" id="brainLine">local · private · yours</div>
       </div>
       <div class="spacer"></div>
-      <select class="hbtn" id="micLang" title="Dictation language" style="width:auto;padding:0 8px;font-size:.75rem">
+      <select class="hbtn" id="micLang" aria-label="Dictation language" title="Dictation language" style="width:auto;padding:0 8px;font-size:.75rem">
         <option value="en-IN">EN·IN</option>
         <option value="en-US">EN·US</option>
         <option value="ta-IN">தமிழ்</option>
         <option value="hi-IN">हिन्दी</option>
       </select>
-      <button class="hbtn" id="wakeToggle" title="Listen for &quot;Hey Quasnooze&quot; while this page is open">👂</button>
-      <button class="hbtn" id="speakToggle" title="Read replies aloud with an installed local voice" aria-pressed="false">🔈</button>
-      <button class="hbtn" id="memBtn" title="Memory & status">🧠</button>
+      <button class="hbtn" type="button" id="wakeToggle" aria-label="Toggle Hey Quasnooze wake listening" title="Listen for &quot;Hey Quasnooze&quot; while this page is open">👂</button>
+      <button class="hbtn" type="button" id="speakToggle" aria-label="Toggle spoken replies" title="Read replies aloud with an installed local voice" aria-pressed="false">🔈</button>
+      <button class="hbtn" type="button" id="memBtn" aria-label="Memory, tasks and status" title="Memory & status">🧠</button>
     </header>
 
     <div class="log" id="log">
@@ -264,12 +264,12 @@
     <div class="composer">
       <div class="attachbar" id="attachbar" hidden></div>
       <div class="inner">
-        <button class="iconbtn" id="attach" title="Attach a file, photo or PDF">📎</button>
+        <button class="iconbtn" type="button" id="attach" aria-label="Attach a file, photo or PDF" title="Attach a file, photo or PDF">📎</button>
         <input type="file" id="filepicker" multiple hidden
                accept=".txt,.md,.csv,.json,.log,.yaml,.yml,.js,.ts,.py,.sh,.sql,.html,.css,.xml,.pdf,.docx,image/*">
-        <button class="iconbtn" id="mic" title="Talk to Quasnooze">🎙️</button>
-        <textarea id="input" rows="1" placeholder="Message Quasnooze…  (or hold the mic and just talk)"></textarea>
-        <button class="iconbtn send" id="send" title="Send">➤</button>
+        <button class="iconbtn" type="button" id="mic" aria-label="Talk to Quasnooze" title="Talk to Quasnooze">🎙️</button>
+        <textarea id="input" rows="1" aria-label="Message Quasnooze" placeholder="Message Quasnooze…  (or hold the mic and just talk)"></textarea>
+        <button class="iconbtn send" type="button" id="send" aria-label="Send message" title="Send">➤</button>
       </div>
       <div class="hint">
         <span><kbd>Enter</kbd> send · <kbd>Shift</kbd>+<kbd>Enter</kbd> newline</span>
@@ -283,18 +283,22 @@
 <div class="wake-pill" id="wakePill"><i></i><span>listening for “Hey Quasnooze”…</span></div>
 <div class="toast" id="toast"></div>
 
-<div class="drawer" id="drawer">
+<div class="drawer" id="drawer" role="dialog" aria-modal="true" aria-label="Memory, tasks, reminders and status">
   <div class="scrim" id="scrim"></div>
   <div class="sheet">
-    <h3>🧠 Memory &amp; status <span class="spacer"></span><button class="hbtn" id="closeDrawer">✕</button></h3>
+    <h3>🧠 Memory &amp; status <span class="spacer"></span><button class="hbtn" type="button" id="closeDrawer" aria-label="Close memory and status">✕</button></h3>
     <div class="kvs" id="statusKvs"></div>
     <h4>Cost</h4>
     <div id="costView" style="display:flex;flex-direction:column;gap:7px"></div>
+    <h4>Tasks</h4>
+    <div id="tasksView" style="display:flex;flex-direction:column;gap:7px"></div>
+    <h4>Reminders</h4>
+    <div id="remindersView" style="display:flex;flex-direction:column;gap:7px"></div>
     <h4>Remembered facts</h4>
     <div id="facts" style="display:flex;flex-direction:column;gap:7px"></div>
     <form class="memform" id="memForm">
-      <input id="memInput" placeholder="Something I should remember…" />
-      <button class="hbtn" type="submit">+</button>
+      <input id="memInput" aria-label="New fact to remember" placeholder="Something I should remember…" />
+      <button class="hbtn" type="submit" aria-label="Save fact">+</button>
     </form>
     <h4>Privacy</h4>
     <div class="warnbox">
@@ -1738,22 +1742,97 @@ async function loadCost() {
 }
 
 /* ──────────────────────────────── memory ──────────────────────────────── */
+async function loadTasksAndReminders() {
+  const tasksBox = $("tasksView");
+  const remBox = $("remindersView");
+  if (tasksBox) {
+    try {
+      const res = await fetch("/api/tasks", { headers: headers() });
+      const tasks = await res.json();
+      tasksBox.replaceChildren();
+      const rows = Array.isArray(tasks) ? tasks.slice().reverse() : [];
+      if (!rows.length) {
+        const empty = document.createElement("div");
+        empty.style.cssText = "color:var(--faint);font-size:.8rem";
+        empty.textContent = "No tasks yet. Ask Quasnooze to add one.";
+        tasksBox.appendChild(empty);
+      }
+      for (const t of rows.slice(0, 20)) {
+        const el = document.createElement("div");
+        el.className = "fact";
+        const span = document.createElement("span");
+        span.textContent = `${t.done ? "✓ " : "○ "}${String(t.title || t.text || t.id || "")}`;
+        el.appendChild(span);
+        tasksBox.appendChild(el);
+      }
+    } catch {
+      tasksBox.textContent = "Tasks unavailable.";
+    }
+  }
+  if (remBox) {
+    try {
+      const res = await fetch("/api/reminders", { headers: headers() });
+      const data = await res.json();
+      remBox.replaceChildren();
+      const pending = Array.isArray(data?.pending) ? data.pending : [];
+      if (!pending.length) {
+        const empty = document.createElement("div");
+        empty.style.cssText = "color:var(--faint);font-size:.8rem";
+        empty.textContent = "No pending reminders.";
+        remBox.appendChild(empty);
+      }
+      for (const r of pending.slice(0, 20)) {
+        const el = document.createElement("div");
+        el.className = "fact";
+        const span = document.createElement("span");
+        const when = r.at ? new Date(r.at).toLocaleString() : "";
+        span.textContent = when ? `${String(r.text || "")} — ${when}` : String(r.text || "");
+        const del = document.createElement("button");
+        del.type = "button";
+        del.title = "Remove reminder";
+        del.setAttribute("aria-label", "Remove reminder");
+        del.textContent = "✕";
+        del.onclick = async () => {
+          await fetch(`/api/reminders?id=${encodeURIComponent(r.id || "")}`, { method: "DELETE", headers: headers() });
+          loadTasksAndReminders();
+        };
+        el.append(span, del);
+        remBox.appendChild(el);
+      }
+    } catch {
+      remBox.textContent = "Reminders unavailable.";
+    }
+  }
+}
+
 async function loadMemory() {
   try {
     const res = await fetch("/api/memory", { headers: headers() });
     const memory = await res.json();
     const box = $("facts");
-    box.innerHTML = "";
+    box.replaceChildren();
     const facts = (memory.facts || []).slice().reverse();
-    if (!facts.length) box.innerHTML = `<div style="color:var(--faint);font-size:.8rem">Nothing yet. Tell Quasnooze what matters.</div>`;
+    if (!facts.length) {
+      const empty = document.createElement("div");
+      empty.style.cssText = "color:var(--faint);font-size:.8rem";
+      empty.textContent = "Nothing yet. Tell Quasnooze what matters.";
+      box.appendChild(empty);
+    }
     for (const f of facts) {
       const el = document.createElement("div");
       el.className = "fact";
-      el.innerHTML = `<span>${String(f.text).replace(/</g, "&lt;")}</span><button title="forget">✕</button>`;
-      el.querySelector("button").onclick = async () => {
+      const span = document.createElement("span");
+      span.textContent = String(f.text || "");
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.title = "forget";
+      btn.setAttribute("aria-label", "Forget fact");
+      btn.textContent = "✕";
+      btn.onclick = async () => {
         await fetch("/api/memory", { method: "POST", headers: headers(), body: JSON.stringify({ forget: f.text }) });
         loadMemory();
       };
+      el.append(span, btn);
       box.appendChild(el);
     }
   } catch {}
@@ -1768,7 +1847,7 @@ $("memForm").onsubmit = async (e) => {
   loadMemory();
 };
 
-const openDrawer = () => { $("drawer").classList.add("open"); loadMemory(); loadCost(); health(); };
+const openDrawer = () => { $("drawer").classList.add("open"); loadMemory(); loadTasksAndReminders(); loadCost(); health(); };
 $("memBtn").onclick = openDrawer;
 $("openMemory").onclick = openDrawer;
 $("closeDrawer").onclick = () => $("drawer").classList.remove("open");

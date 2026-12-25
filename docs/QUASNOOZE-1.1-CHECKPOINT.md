@@ -49,24 +49,40 @@
 - **`src/scheduler.js`**: Logged startup catch-up `tick()` errors via `log.warn?.(...)` instead of silently swallowing them.
 - **Tests**: Added regression test in `test/skill-compiler.test.js` (`saveSkill and approveSkill write owner-only 0o600 files atomically and refuse symlink overwrites`).
 
-## Validation Matrix
+## Merged PR History (`origin/main`)
+- **PR #256** (Batches 1–3): merged to `main` as `af4f99b689879071faf410adab81d092a596141b`
+- **PR #257** (Batches 4–5): merged to `main` as `4df3af29d38e0177a5cab576a4affc1c4ede98fd`
+- **PR #258** (Batch 6): merged to `main` as `a77ee7cd536994b02bb6ada2f3e3df1d70465b20`
 
-| Check | Status | Evidence |
+## Phase 2 Product Engineering Changes (Current Branch)
+- **Milestone A — Desktop UI & Accessibility Testing**:
+  - Updated `scripts/check-desktop-ui.cjs` to fall back `playwright` → `playwright-core`, honor `QUASNOOZE_CHROMIUM_EXECUTABLE`, auto-start a disposable loopback static server with synthetic `/api/*` data, check `desktop.html`, `index.html`, `cosmic.html?demo=1`, `visualizer.html`, and `voice.html`, verify XSS safety & Tasks/Reminders drawer, and save screenshots to `QUASNOOZE_UI_SCREENSHOT_DIR`.
+  - Fixed `public/desktop.html` missing `type="button"` attributes on non-submit buttons and `public/desktop.js` hardcoded `'en-IN'` clock locale.
+  - Enhanced `public/index.html` with `aria-label`s, safe `textContent` rendering for remembered facts, and live Tasks & Reminders panels in the Memory & Status drawer.
+  - Added `.github/workflows/ci.yml` `desktop-ui` job (`ubuntu-latest`) installing `playwright-core` + Chromium without modifying runtime dependencies, running both UI & accessibility checks, and uploading screenshot artifacts.
+- **Milestone B — Hardware-Aware Onboarding & Windows Installation**:
+  - Added `recommendOllamaModel()` in `src/model-choice.js` (`<6 GB → qwen3:1.7b`, `6–12 GB → qwen3:4b`, `12+ GB → qwen3:8b`, plus low-disk warnings and pull commands).
+  - Wired RAM-based model recommendations, interrupted-pull resume hints, and `npm run desktop:doctor -- --mic` guidance into `scripts/setup.js`.
+- **Milestone C — Real AI Performance & Intelligence Benchmark**:
+  - Fixed throughput math bug in `scripts/braincheck.js` by separating prompt processing (`ttft`) from generation duration (`total - ttft`).
+  - Added `scripts/benchmark-real.js` (`npm run benchmark:real`) covering chat, multi-turn context, tool selection, argument extraction, ambiguous clarification, unsupported refusal, document grounding, memory recall, malformed-tool recovery, cancellation, and disconnect handling with Ollama native `prompt_eval_duration`/`eval_duration` separation, p50/p95 latencies, peak RSS, CPU delta, quantization, hardware, and git commit metadata (`--fixture` explicitly labeled non-real; exit `2` `BLOCKED` when Ollama unreachable).
+- **Milestone F — One-Command Local Validation**:
+  - Added `scripts/validate-product.js` (`npm run validate:product`) and `scripts/validate-product.ps1` reporting strictly `PASS`/`FAIL`/`BLOCKED`/`NOT RUN`/`NOT APPLICABLE` without sensitive user data.
+- **Tests**: Added `test/phase2-product.test.js` covering hardware recommendations, throughput math separation, benchmark CLI contracts, Workflow 1 document intelligence, and UI hygiene guards.
+
+## Phase 2 Milestone Status Matrix
+
+| Original Milestone | Status | Evidence / Notes |
 | --- | --- | --- |
-| Full automated test suite (`node --test`) | PASS | 1343/1343 passed on Batch 5; 1343/1344 on Batch 6 full run with 1 test-arg typo, then fixed test suite 27/27 PASS (`skill-compiler.test.js`) |
-| PR #257 merged | PASS | Merged to `main` as `4df3af2` (CodeQL alerts cleared) |
-| GitHub Actions `test (22/24/26)` & `smoke` (PR #257) | PASS | All passed on `305fccd` |
-| GitHub Actions `Windows companion compile and contract tests` (PR #256) | PASS | Passed on PR #256 (`5618b34`, 1m26s) |
-| GitHub Actions `Gitleaks`, `OSV-Scanner`, `Semgrep`, `Trivy`, `zizmor`, `Dependency review` (PR #257) | PASS | All passed on `305fccd` |
-| Security & safety self-check (`node scripts/audit.js`) | PASS | 26/26 guard rails passed |
-| Committed benchmark freshness (`node scripts/bench.js --check --no-suite`) | PASS | `bench: fresh` |
-| Desktop UI & accessibility scripts (`scripts/check-desktop-*.cjs`) | BLOCKED | `playwright-core` is not installed in this sandbox |
-| Physical Windows interactive installer & live companion UX | BLOCKED | Automated compile/contract tests passed on Windows CI; interactive desktop host remains unavailable |
-| Real local model inference benchmarks (`ollama`, `qwen3:4b`) | BLOCKED | No Ollama daemon or model weights available in sandbox |
-| Physical microphone / hardware STT capture benchmarks | BLOCKED | No audio hardware available in sandbox |
+| Milestone A — Desktop UI & Accessibility Testing | PARTIALLY IMPLEMENTED | Scripts upgraded, UI/a11y bugs fixed, CI `desktop-ui` job added. Chromium binary download is `BLOCKED BY ENVIRONMENT` in this sandbox (`cdn.playwright.dev` ECONNRESET); will execute on GitHub Actions `ubuntu-latest` on push. |
+| Milestone B — Windows Installation & First-Run Experience | PARTIALLY IMPLEMENTED | Hardware-aware model recommendation, resume hints, and doctor guidance implemented in `src/model-choice.js` & `scripts/setup.js`. Full interactive Windows installer, upgrade/repair/uninstall, and live mic/speaker setup remain `NOT RUN` (require physical Windows 10/11 desktop). |
+| Milestone C — Real AI Performance & Intelligence | IMPLEMENTED BUT UNVERIFIED | `scripts/braincheck.js` math bug fixed and `npm run benchmark:real` implemented & verified in `--fixture` and offline `BLOCKED` modes. Live Ollama `qwen3:4b` run is `BLOCKED BY ENVIRONMENT` (no Ollama daemon/weights in sandbox). |
+| Milestone D — Complete Voice Product Experience | NOT STARTED (hardware eval BLOCKED) | Existing stream hardening merged in PR #256/#257; interactive calibration wizard and physical mic Indian English accuracy tests remain `NOT RUN`. |
+| Milestone E — Three Flagship Workflows | PARTIALLY IMPLEMENTED | Workflow 1 (`searchDocuments`) verified end-to-end in `test/phase2-product.test.js`; Workflow 2 file journaling & Workflow 3 skill compile/approval/replay already covered by unit tests merged in PR #256–#258. Full interactive UI/LLM end-to-end run pending live model + browser. |
+| Milestone F — One-Command Local Validation | IMPLEMENTED AND VERIFIED | `npm run validate:product` and `scripts/validate-product.ps1` implemented and executed locally with honest `PASS`/`BLOCKED`/`NOT RUN`/`NOT APPLICABLE` statuses. |
 
-## Remaining Limitations & Next Batch
-1. **Interactive Windows runtime & installer verification**: Automated `Windows companion compile and contract tests` pass in CI; interactive Windows 10/11 validation of `desktop/windows.ps1`, ACLs, upgrade/repair/uninstall, and `ollama` wizard setup still needs a live desktop machine.
-2. **Real-model & hardware benchmarks**: Synthetic/fast-path/mocked checks are fresh; real `qwen3:4b` latency/RAM/routing benchmarks and physical mic STT benchmarks remain unexecuted until run on target hardware.
-3. **Desktop UI & accessibility automation**: Run `scripts/check-desktop-accessibility.cjs` and `scripts/check-desktop-ui.cjs` in an environment with `playwright-core` installed.
-4. **GitHub/PR status**: PR #256 is open from `arena/1e819013-quasnooze` → `main` without merging or publishing releases.
+## Remaining Limitations
+1. **Browser Chromium execution**: Sandbox egress blocks `cdn.playwright.dev`; verify real Chromium execution and screenshots in the new GitHub Actions `desktop-ui` job.
+2. **Interactive Windows runtime & installer verification**: Automated compile/contract checks pass on Windows CI; interactive Windows 10/11 validation requires a physical desktop host (`pwsh -File scripts/validate-product.ps1 -RealModel`).
+3. **Real Ollama `qwen3:4b` benchmark**: Never fabricate real-model results; run `npm run benchmark:real -- --model qwen3:4b --out benchmark-real.json` on a host with Ollama running.
+4. **Physical microphone / hardware STT evaluation**: Remains `NOT RUN` until executed on real hardware with explicit user consent.

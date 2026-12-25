@@ -106,5 +106,5 @@ function modelDialog(){ $('modelDialog').showModal(); loadModels(); }
 $('modelButton').onclick=modelDialog; $('settingsNav').onclick=modelDialog; $('refreshModels').onclick=loadModels;
 $('saveModel').onclick=async()=>{try{await api('/api/models',{provider:'ollama',model:$('modelSelect').value}); $('modelDialog').close(); toast('Local model selected for subsequent turns.'); await refresh();}catch(e){$('modelFeedback').textContent=e.message;}};
 $('saveKey').onclick=()=>{key=$('keyInput').value.trim();sessionStorage.setItem('pinch.desktop.key',key);$('keyInput').value='';$('keyDialog').close();refresh();};
-function clock(){ $('clock').textContent=new Date().toLocaleString('en-IN',{weekday:'short',hour:'2-digit',minute:'2-digit'}).toUpperCase(); }
+function clock(){ $('clock').textContent=new Date().toLocaleString(undefined,{weekday:'short',hour:'2-digit',minute:'2-digit'}).toUpperCase(); }
 clock();setInterval(clock,30000);refresh();setInterval(refresh,1500);
