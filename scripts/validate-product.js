@@ -69,12 +69,12 @@ const onboardingRes = runStep(process.execPath, ["--test", "test/onboarding.test
 const apiDomainRes = runStep(process.execPath, ["--test", "test/phase2b-e2e-api.test.js"]);
 
 const playwrightReady = hasPlaywright();
-let uiStatus = "BLOCKED";
-let uiSummary = "Playwright/Chromium not installed in this environment (runs in CI desktop-ui job).";
-let a11yStatus = "BLOCKED";
-let a11ySummary = "Playwright/Chromium not installed in this environment (runs in CI desktop-ui job).";
+let uiStatus;
+let uiSummary;
+let a11yStatus;
+let a11ySummary;
 let e2eStatus;
-let e2eSummary = "Playwright/Chromium not installed in this environment (runs in CI desktop-e2e job).";
+let e2eSummary;
 
 if (playwrightReady) {
   const ui = runStep(process.execPath, ["scripts/check-desktop-ui.cjs"]);
@@ -86,8 +86,16 @@ if (playwrightReady) {
   const e2e = runStep(process.execPath, ["scripts/check-desktop-e2e.cjs"]);
   e2eStatus = e2e.ok ? "PASS" : "FAIL";
   e2eSummary = e2e.ok ? "Real-backend Chromium E2E passed." : e2e.tail;
+} else {
+  uiStatus = "BLOCKED";
+  uiSummary = "Playwright/Chromium not installed in this environment (runs in CI desktop-ui job).";
+  a11yStatus = "BLOCKED";
+  a11ySummary = "Playwright/Chromium not installed in this environment (runs in CI desktop-ui job).";
+  e2eStatus = "BLOCKED";
+  e2eSummary = "Playwright/Chromium not installed in this environment (runs in CI desktop-e2e job).";
 }
 
+const installerFilesExist = existsSync("installer/windows/Quasnooze.iss")
   && existsSync("desktop/QuasnoozeLauncher.cs")
   && existsSync("scripts/build-windows-installer.ps1")
   && existsSync("desktop/quasnooze.ico");
