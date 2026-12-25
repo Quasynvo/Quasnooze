@@ -388,8 +388,11 @@ async function runSkillsCli(args) {
           : (d.outcome ?? "not run");
         console.log(`  ${C.gold("drift")} step ${d.step} (${d.tool}): ${d.kind} — ${outcome}`);
       }
-      const line = `${report.status}${report.reason ? ` — ${report.reason}` : ""} (${report.completed}/${report.total} steps, ${report.ms} ms)`;
-      console.log(report.status === "completed" ? C.teal(line) : C.gold(line));
+      const verifySummary = report.status === "completed"
+        ? `, ${report.verified} verified${report.unverified ? `, ${report.unverified} unverified` : ""}`
+        : "";
+      const line = `${report.status}${report.reason ? ` — ${report.reason}` : ""} (${report.completed}/${report.total} steps${verifySummary}, ${report.ms} ms)`;
+      console.log(report.status === "completed" && !report.unverified ? C.teal(line) : C.gold(line));
       if (report.status !== "completed") process.exitCode = 1;
       return;
     }

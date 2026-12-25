@@ -62,7 +62,7 @@ const bool = (value, fallback = false) => {
 };
 
 const workspaceRoots = list(env.PINCH_WORKSPACE).map((p) =>
-  resolve(p.replace(/^~(?=$|\/)/, homedir()))
+  resolve(p.replace(/^~(?=$|[/\\])/, homedir()))
 );
 
 export const config = Object.freeze({

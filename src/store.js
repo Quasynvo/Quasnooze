@@ -48,21 +48,27 @@ function atomicWrite(path, text) {
 
   mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
   const tmp = `${target}.${process.pid}.tmp`;
-  writeFileSync(tmp, text, "utf8");
-  // Without the fsync, a power cut between write and rename can leave a
-  // zero-length file where a conversation used to be: the rename is durable,
-  // the data behind it is not.
   try {
-    const fd = openSync(tmp, "r");
+    writeFileSync(tmp, text, { encoding: "utf8", mode: 0o600 });
+    try { chmodSync(tmp, 0o600); } catch { /* Windows ACLs handle user ownership */ }
+    // Without the fsync, a power cut between write and rename can leave a
+    // zero-length file where a conversation used to be: the rename is durable,
+    // the data behind it is not.
     try {
-      fsyncSync(fd);
-    } finally {
-      closeSync(fd);
+      const fd = openSync(tmp, "r");
+      try {
+        fsyncSync(fd);
+      } finally {
+        closeSync(fd);
+      }
+    } catch {
+      /* some filesystems refuse to fsync; the rename is still atomic */
     }
-  } catch {
-    /* some filesystems refuse to fsync; the rename is still atomic */
+    renameSync(tmp, target);
+  } catch (err) {
+    try { unlinkSync(tmp); } catch { /* best-effort tmp cleanup */ }
+    throw err;
   }
-  renameSync(tmp, target);
 }
 
 function isInside(root, target) {

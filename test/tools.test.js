@@ -743,3 +743,41 @@ test("cross-root moves are refused, not silently copied", async () => {
     rmSync(base, { recursive: true, force: true });
   }
 });
+
+test("file actions verify content digests and undo_last refuses unsafe rollback after post-move edits", async () => {
+  const { loadFileJournal } = await import("../src/store.js");
+  const { createHash } = await import("node:crypto");
+  const dir = mkdtempSync(join(sandbox, "wf-b-"));
+  const srcA = join(dir, "keep.txt");
+  const dstA = join(dir, "keep-moved.txt");
+  const srcB = join(dir, "edited.txt");
+  const dstB = join(dir, "edited-moved.txt");
+  writeFileSync(srcA, "original-a", "utf8");
+  writeFileSync(srcB, "original-b", "utf8");
+  const expectedShaA = createHash("sha256").update("original-a").digest("hex");
+
+  const moved = await TOOL_MAP.get("move_path").run({
+    operations: [
+      { from: srcA, to: dstA },
+      { from: srcB, to: dstB },
+    ],
+  });
+  assert.equal(moved.ok, true);
+  const journal = loadFileJournal();
+  const entryA = journal.find((e) => e.destination === dstA && e.kind === "apply");
+  assert.equal(entryA.sha256, expectedShaA);
+  assert.equal(entryA.bytes, 10);
+  assert.equal(entryA.integrityVerified, true);
+
+  // User edits dstB after the move! Undo must restore dstA and refuse rolling back dstB.
+  writeFileSync(dstB, "user-edited-after-move", "utf8");
+  const undone = await TOOL_MAP.get("undo_last").run({});
+  assert.equal(undone.ok, true);
+  assert.equal(undone.receipt.applied, 1);
+  assert.equal(undone.receipt.failed, 1);
+  assert.match(undone.output, /changed after the operation|unsafe rollback/i);
+  assert.equal(existsSync(srcA), true);
+  assert.equal(readFileSync(srcA, "utf8"), "original-a");
+  assert.equal(existsSync(srcB), false);
+  assert.equal(readFileSync(dstB, "utf8"), "user-edited-after-move");
+});

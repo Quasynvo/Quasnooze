@@ -284,3 +284,36 @@ test("volume/media system_control actions are act-tier and session-grantable; lo
     assert.equal(result.grantKey, null);
   }
 });
+
+/* ── Batch 2 P0 security containment regressions ───────────────────────── */
+
+test("protected credential stores and .env files are never read-tier, even when workspace is $HOME", async () => {
+  const { homedir } = await import("node:os");
+  const home = homedir();
+  const homeOpts = { workspaceRoots: [home] };
+  assert.equal(classifyCommand("cat ~/.ssh/id_rsa", homeOpts).tier, ACT);
+  assert.equal(classifyCommand("head -n 5 .aws/credentials", homeOpts).tier, ACT);
+  assert.equal(classifyCommand("cat id_rsa", { ...homeOpts, cwd: join(home, ".ssh") }).tier, ACT);
+  assert.equal(classifyCommand("cat .env", opts).tier, ACT);
+  assert.equal(classifyCommand("cat .env.local", opts).tier, ACT);
+  assert.equal(classifyCommand("cat .env.example", opts).tier, READ);
+});
+
+test("bare parent-dir traversal (..) is never read-tier", () => {
+  for (const cmd of ["ls ..", "du -sh ..", "grep -r secret ..", "stat .."]) {
+    assert.equal(tier(cmd), ACT, `${cmd} must require approval`);
+  }
+});
+
+test("risk.js catastrophic screen matches tools.js DENY list", () => {
+  for (const cmd of [
+    "chmod -R 777 /",
+    "chown -R root /",
+    "find / -name x -delete",
+    "rm -rf .",
+    "rm -rf ..",
+    "> /dev/sda",
+  ]) {
+    assert.equal(classifyCommand(cmd, opts).tier, BLOCKED, `${cmd} must be BLOCKED`);
+  }
+});

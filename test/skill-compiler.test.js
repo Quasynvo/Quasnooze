@@ -387,8 +387,80 @@ test("unverified steps are recorded as unverified — honest, not hidden", async
     approve: () => true,
   });
   assert.equal(report.status, "completed");
+  assert.equal(report.executionStatus, "UNVERIFIED");
+  assert.equal(report.allVerified, false);
+  assert.equal(report.verified, 0);
+  assert.equal(report.unverified, 2);
   assert.deepEqual(report.steps.map((s) => s.verification.status), ["unverified", "unverified"]);
   deleteSkill("draft-report");
+});
+
+test("replay supports cancellation via AbortSignal, per-step freshConsent callbacks, and safe verify failures", async () => {
+  saveSkill(compileSkill(turn([okWrite, okRead])));
+  approveSkill("draft-report");
+  const loaded = loadSkill("draft-report");
+
+  // Cancellation before step 2 stops cleanly without running step 2.
+  const controller = new AbortController();
+  const calls = [];
+  const cancelledReport = await replaySkill(loaded, {
+    execute: async (tool, args) => {
+      calls.push({ tool, args });
+      controller.abort();
+      return { ok: true, output: "ok" };
+    },
+    verify: verified,
+    approve: () => true,
+    signal: controller.signal,
+  });
+  assert.equal(cancelledReport.status, "cancelled");
+  assert.equal(cancelledReport.executionStatus, "CANCELLED");
+  assert.equal(calls.length, 1);
+
+  // Verifier throwing becomes honest UNVERIFIED rather than crashing replay.
+  const throwingVerify = await replaySkill(loaded, {
+    execute: fakeExecute().execute,
+    verify: async () => { throw new Error("read-back crashed"); },
+    approve: () => true,
+  });
+  assert.equal(throwingVerify.status, "completed");
+  assert.equal(throwingVerify.executionStatus, "UNVERIFIED");
+  assert.equal(throwingVerify.unverified, 2);
+  assert.match(throwingVerify.steps[0].verification.detail, /threw/);
+
+  // Checkpoint resume skips already-verified prefix without re-executing it.
+  const resumed = fakeExecute();
+  const resumedReport = await replaySkill(loaded, {
+    execute: resumed.execute,
+    verify: verified,
+    approve: () => true,
+    resumeFrom: 1,
+  });
+  assert.equal(resumedReport.status, "completed");
+  assert.equal(resumedReport.resumedFrom, 1);
+  assert.equal(resumed.calls.length, 1);
+  assert.equal(resumed.calls[0].tool, "read_file");
+  assert.equal(resumedReport.steps[0].checkpointSkipped, true);
+  deleteSkill("draft-report");
+
+  // Per-step freshConsent callback allows step 1 and refuses step 2.
+  const twoTypes = manifestFor([
+    { tool: "type_text", args: { text: "first" } },
+    { tool: "type_text", args: { text: "second" } },
+  ], "two-types");
+  saveSkill(twoTypes);
+  approveSkill("two-types");
+  const typed = fakeExecute();
+  const perStep = await replaySkill(loadSkill("two-types"), {
+    execute: typed.execute,
+    verify: verified,
+    approve: () => true,
+    freshConsent: ({ index }) => index === 0,
+  });
+  assert.equal(perStep.status, "stopped");
+  assert.equal(perStep.executionStatus, "PARTIALLY_COMPLETED");
+  assert.equal(typed.calls.length, 1);
+  deleteSkill("two-types");
 });
 
 /* ─────────────────── zero-model and chat-separation proofs ─────────────── */

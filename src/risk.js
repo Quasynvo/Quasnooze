@@ -28,7 +28,7 @@
 import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, resolve as resolvePath } from "node:path";
-import { isWithin } from "./path-containment.js";
+import { isWithin, isProtectedPath, isSensitiveEnvFile, looksAbsolute } from "./path-containment.js";
 
 export const READ = "read";
 export const ACT = "act";
@@ -86,9 +86,14 @@ function screen(command) {
   const DENY = [
     /\brm\s+(-[a-zA-Z]*\s+)*\/\s*$/,
     /\brm\s+-[a-eg-qs-zA-EG-QS-Z]*[rf][a-zA-Z]*\s+(\/|~|\$HOME|\$\{HOME\})(?:\s*\/)?(?:\s*(\*))?\s*$/,
+    /\brm\s+-[a-eg-qs-zA-EG-QS-Z]*[rf][a-zA-Z]*\s+(?:\.\.?\/?)\s*$/,
     /\b(mkfs|fdisk|parted)\b/,
     /\bdd\b[^\n]*\bof=\/dev\/(sd|nvme|disk|hd)/,
+    />\s*\/dev\/(sd|nvme|disk|hd)/,
     /:\s*\(\s*\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:/,
+    /\bchmod\s+-R\s+(777|000)\s+\/\s*$/,
+    /\bchown\s+-R\s+[^\s]+\s+\/\s*$/,
+    /\bfind\s+\/\s[^\n]*-delete/,
     /\b(shutdown|reboot|halt|poweroff)\b/,
     /\b(curl|wget)\b[^\n]*\|\s*(sudo\s+)?(sh|bash|zsh|python|node|perl)\b/,
   ];
@@ -149,6 +154,9 @@ export function classifyCommand(command, { workspaceRoots = [], cwd } = {}) {
   const base = cwd
     ? (isAbsolute(cwd) ? cwd : resolvePath(workspaceRoots[0] || process.cwd(), cwd))
     : workspaceRoots[0] || process.cwd();
+  if (spec && isProtectedPath(base)) {
+    return actResult(`the working directory "${base}" is inside a protected credential store`);
+  }
   if (spec && workspaceRoots.length && !insideWorkspace(base, workspaceRoots)) {
     return actResult(`the working directory "${base}" is outside the workspace`);
   }
@@ -188,9 +196,21 @@ export function classifyCommand(command, { workspaceRoots = [], cwd } = {}) {
     // Any word that could name a file is resolved the way the shell would:
     // against the cwd. `../etc/x`, `/etc/passwd` and `sub/dir` are all paths;
     // a bare word is a grep pattern or a branch name and names no file.
-    const looksLikePath = w.startsWith("/") || w.startsWith("~") || w.includes("/") || /\.[a-z0-9]{1,8}$/i.test(w);
+    const looksLikePath =
+      w === ".." ||
+      w.startsWith("..") ||
+      w.startsWith("/") ||
+      w.startsWith("~") ||
+      w.includes("/") ||
+      w.includes("\\") ||
+      looksAbsolute(w) ||
+      isSensitiveEnvFile(w) ||
+      /\.[a-z0-9]{1,8}$/i.test(w);
     if (!looksLikePath) continue;
     const path = resolvePath(base, w.replace(/^~(?=$|\/)/, homedir()));
+    if (isProtectedPath(path) || isSensitiveEnvFile(path)) {
+      return actResult(`"${w}" refers to a protected credential store or secret file`);
+    }
     if (workspaceRoots.length && !insideWorkspace(path, workspaceRoots)) {
       return actResult(`"${w}" resolves outside the workspace (${path})`);
     }

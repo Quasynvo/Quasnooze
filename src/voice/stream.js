@@ -201,9 +201,15 @@ export function validateFrame(raw, { expectedSeq = 0 } = {}) {
   if (raw.audio.length > Math.ceil(STREAM_LIMITS.maxChunkBytes * 4 / 3) + 4) {
     throw new VoiceStreamError(VOICE_STREAM_CODES.INVALID_FRAME, `frame.audio exceeds ${STREAM_LIMITS.maxChunkBytes} bytes.`);
   }
+  // Node's Buffer.from(..., 'base64') silently ignores invalid characters; reject
+  // garbage payloads explicitly so callers get STREAM_INVALID_FRAME.
+  const compactBase64 = raw.audio.replace(/\s+/g, '');
+  if (!compactBase64 || !/^[A-Za-z0-9+/]*={0,2}$/.test(compactBase64)) {
+    throw new VoiceStreamError(VOICE_STREAM_CODES.INVALID_FRAME, 'frame.audio is not valid base64.');
+  }
   let audio;
   try {
-    audio = Buffer.from(raw.audio, 'base64');
+    audio = Buffer.from(compactBase64, 'base64');
   } catch {
     throw new VoiceStreamError(VOICE_STREAM_CODES.INVALID_FRAME, 'frame.audio is not valid base64.');
   }
@@ -244,6 +250,9 @@ export function cleanTranscript(value) {
 export async function sendChunk(url, frame, { fetch: fetchImpl = globalThis.fetch, timeoutMs = STREAM_LIMITS.timeoutMs, signal } = {}) {
   if (typeof fetchImpl !== 'function') {
     throw new VoiceStreamError(VOICE_STREAM_CODES.UPSTREAM, 'No fetch implementation is available.');
+  }
+  if (signal?.aborted) {
+    throw new VoiceStreamError(VOICE_STREAM_CODES.CANCELLED, 'The stream was cancelled; the input was released.');
   }
   // Re-validated per request: a caller cannot pin a URL at startup and then hand
   // this function a different one later.
@@ -347,26 +356,90 @@ export function createTranscriptStream({
   const target = assertLocalStreamUrl(url);
   const queue = [];
   const waiters = [];
+  const idleWaiters = [];
   let pending = 0;
+  let inFlight = 0;
   let nextSeq = 0;
   let finished = false;
+  let finalQueued = false;
   let emittedFinal = false;
   let cancelled = false;
   let eventCount = 0;
   let lastText = '';
 
-  function emit(event) {
-    if (eventCount >= limits.maxEvents) return; // runaway protection
+  function notifyWaiters() {
+    while (waiters.length && queue.length) {
+      waiters.shift()(queue.shift());
+    }
+    if (finished && !queue.length) {
+      while (waiters.length) {
+        waiters.shift()(null);
+      }
+    }
+  }
+
+  function notifyIdle() {
+    if (pending === 0 && inFlight === 0) {
+      while (idleWaiters.length) {
+        idleWaiters.shift()();
+      }
+    }
+  }
+
+  function emit(event, { force = false } = {}) {
+    if (!force && eventCount >= limits.maxEvents) return; // runaway protection
     eventCount += 1;
     queue.push(Object.freeze({ at: now(), ...event }));
-    while (waiters.length) waiters.shift()();
+    notifyWaiters();
+  }
+
+  const onSignalAbort = () => cancel('aborted');
+
+  const pendingZeroWaiters = [];
+  function notifyPendingZero() {
+    if (pending === 0 || cancelled || finished) {
+      while (pendingZeroWaiters.length) pendingZeroWaiters.shift()();
+    }
+  }
+  function waitPendingZero() {
+    if (pending === 0 || cancelled || finished) return Promise.resolve();
+    return new Promise((resolve) => { pendingZeroWaiters.push(resolve); });
+  }
+
+  const capacityWaiters = [];
+  function notifyCapacity() {
+    if (finished || cancelled || inFlight < limits.maxQueue) {
+      while (capacityWaiters.length) capacityWaiters.shift()();
+    }
+  }
+  function waitForCapacity() {
+    if (finished || cancelled || inFlight < limits.maxQueue) return Promise.resolve();
+    return new Promise((resolve) => { capacityWaiters.push(resolve); });
   }
 
   function close(event) {
     if (finished) return;
     finished = true;
-    if (event) emit(event);
-    while (waiters.length) waiters.shift()();
+    signal?.removeEventListener('abort', onSignalAbort);
+    if (event) emit(event, { force: true });
+    notifyWaiters();
+    notifyIdle();
+    notifyPendingZero();
+    notifyCapacity();
+  }
+
+  function cancel(reason = 'cancelled') {
+    if (finished) return;
+    cancelled = true;
+    close({ type: 'cancelled', reason });
+  }
+
+  if (signal) {
+    if (signal.aborted) {
+      cancel('aborted');
+    } else {
+      signal.addEventListener('abort', onSignalAbort, { once: true });
+    }
   }
 
   /**
@@ -433,7 +506,14 @@ export function createTranscriptStream({
     } finally {
       pending -= 1;
       drain();
+      notifyPendingZero();
     }
+  }
+
+  function nextEvent() {
+    if (queue.length) return Promise.resolve(queue.shift());
+    if (finished) return Promise.resolve(null);
+    return new Promise((resolve) => { waiters.push(resolve); });
   }
 
   return Object.freeze({
@@ -455,7 +535,8 @@ export function createTranscriptStream({
     async push(input) {
       if (finished) return { accepted: false, reason: 'finished' };
       if (cancelled) return { accepted: false, reason: 'cancelled' };
-      if (pending >= limits.maxQueue) {
+      if (finalQueued) return { accepted: false, reason: 'finishing' };
+      if (inFlight >= limits.maxQueue) {
         return { accepted: false, reason: 'backpressure' };
       }
       let frame;
@@ -466,72 +547,67 @@ export function createTranscriptStream({
         return { accepted: false, reason: 'invalid', message: error.message };
       }
       nextSeq += 1;
-      // Not awaited: the caller paces on `pending`, and a final frame must be
-      // queued behind its partials in order.
+      if (frame.final) finalQueued = true;
+      // Reserve the in-flight slot synchronously BEFORE launching async work so
+      // finish() can never race ahead of a queued final frame and drop it.
+      inFlight += 1;
       void (async () => {
-        if (frame.final) {
-          // Wait for everything already sent, so the final cannot overtake a
-          // partial and emit the transcript twice in the wrong order.
-          while (pending > 0) await new Promise((resolve) => setTimeout(resolve, 5));
+        try {
+          if (frame.final) {
+            await waitPendingZero();
+          }
+          if (!cancelled && !finished) {
+            await transcribe(frame);
+          }
+        } finally {
+          inFlight -= 1;
+          notifyCapacity();
+          notifyIdle();
         }
-        await transcribe(frame);
       })();
-      // No placeholder event here: the final's own event is the only ordering
-      // marker, and it is emitted after every earlier partial has landed.
       return { accepted: true, seq: frame.seq };
     },
+
+    /** Resolve once another frame can be queued or the stream stops accepting input. */
+    waitForCapacity,
 
     /**
      * Close the stream because no more frames will arrive.
      *
-     * Without this, a stream that was fed frames but never given a final (the
-     * caller's frame source ended — a closed tab, a released button) leaves
-     * `events()` waiting for an event that can never come. It does not emit a
-     * final: "the utterance ended" and "we have a transcript" are different
-     * facts, and conflating them is how a partial becomes a message.
+     * Waits deterministically until all queued frames (including any queued
+     * final frame) settle — never polls with setTimeout, and never promotes a
+     * partial to a final.
      */
     finish() {
       if (finished) return;
-      // Let anything already in flight land first, then close.
-      const settle = async () => {
-        while (pending > 0) await new Promise((resolve) => setTimeout(resolve, 5));
+      if (inFlight === 0 && pending === 0) {
         close();
-      };
-      void settle();
+        return;
+      }
+      idleWaiters.push(() => {
+        if (!finished && inFlight === 0 && pending === 0) close();
+      });
     },
 
     /** Stop accepting frames and release the input. Never emits a final. */
-    cancel(reason = 'cancelled') {
-      if (finished) return;
-      cancelled = true;
-      close({ type: 'cancelled', reason });
-    },
+    cancel,
 
     /**
      * Resolve with the next event, or null once the stream is closed.
      *
-     * Exported so a caller (and a test) can await progress without draining the
-     * iterator: `pending` tells you how much is in flight, this tells you when
-     * that changes.
+     * Always delivers the actual event object (FIFO) or null on close — never
+     * undefined.
      */
     next() {
-      if (queue.length) return Promise.resolve(queue.shift());
-      if (finished) return Promise.resolve(null);
-      return new Promise((resolve) => { waiters.push(resolve); });
+      return nextEvent();
     },
 
     /** Iterate events until the stream is closed. */
     async *events() {
       while (true) {
-        if (queue.length) {
-          yield queue.shift();
-          continue;
-        }
-        if (finished) {
-          // Deliver a cancelled stream's terminal event before ending.
-          if (!queue.length) return;
-        }
-        await new Promise((resolve) => waiters.push(resolve));
+        const event = await nextEvent();
+        if (event === null) return;
+        yield event;
       }
     },
   });
@@ -567,9 +643,11 @@ export async function transcribeStream({
     const result = await stream.push({ ...list[i], final: i === lastIndex });
     if (!result.accepted && result.reason === 'cancelled') break;
     if (!result.accepted && result.reason === 'backpressure') {
-      // Pace the caller: wait until the endpoint has caught up rather than
-      // buffering audio without bound.
-      while (stream.pending > 0) await new Promise((resolve) => setTimeout(resolve, 5));
+      // Pace the caller deterministically until queue capacity opens or the stream ends.
+      if (limits.maxQueue < 1 || stream.finished) break;
+      await stream.waitForCapacity();
+      if (signal?.aborted) { stream.cancel('aborted'); break; }
+      if (stream.finished) break;
       i -= 1;
       continue;
     }

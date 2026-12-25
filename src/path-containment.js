@@ -25,9 +25,48 @@
  * One predicate, tested from any platform, because the machine running the
  * tests is not always the machine with the bug.
  */
-import { sep } from "node:path";
+import { realpathSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, join, sep } from "node:path";
 
 const WINDOWS = sep === "\\";
+
+/**
+ * Credential stores that are never safe to read without explicit approval,
+ * even when the workspace root is the user's home directory.
+ */
+export const PROTECTED_RELATIVE_PATHS = Object.freeze([
+  ".ssh", ".aws", ".gnupg", ".kube", ".netrc", ".git-credentials",
+  ".npmrc", ".pypirc", ".config/gh", ".config/gcloud", ".config/pip",
+  ".docker/config.json", ".azure", "Library/Keychains",
+]);
+
+/**
+ * Is `target` inside a protected credential store under `home` (or resolving
+ * there via a symlink)? Shared by `tools.js` and `risk.js` so the two gates
+ * cannot disagree.
+ */
+export function isProtectedPath(target, { home = homedir() } = {}) {
+  if (!target) return false;
+  const protectedRoots = PROTECTED_RELATIVE_PATHS.map((p) => join(home, p));
+  let real = target;
+  try {
+    real = realpathSync(target);
+  } catch {
+    /* path may not exist yet; keep lexical path */
+  }
+  return protectedRoots.some((p) => isWithin(p, target) || isWithin(p, real));
+}
+
+/**
+ * Is `target` a secret dotenv file (excluding example, sample, template, or dist variants)?
+ */
+export function isSensitiveEnvFile(target) {
+  const base = basename(String(target ?? "")).toLowerCase();
+  if (base === ".env") return true;
+  if (!base.startsWith(".env.")) return false;
+  return !/\.(example|sample|template|dist)$/i.test(base);
+}
 
 /**
  * Reduce a path to the form we compare: one separator, no doubled separators,

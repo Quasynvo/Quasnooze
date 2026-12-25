@@ -225,9 +225,9 @@ test("an in-flight request that is aborted surfaces CANCELLED, not a crash", asy
 test("backpressure refuses more frames instead of buffering audio without bound", async () => {
   let release;
   const gate = new Promise((resolve) => { release = resolve; });
-  const { fetchImpl } = fakeEndpoint(async () => {
+  const { fetchImpl } = fakeEndpoint(async (call) => {
     await gate;
-    return { text: "late" };
+    return { text: `late-${call.headers["x-quasnooze-frame"]}` };
   });
   const stream = createTranscriptStream({
     url: LOCAL,
@@ -248,8 +248,9 @@ test("backpressure refuses more frames instead of buffering audio without bound"
 
   // Draining is what unblocks: nothing was lost, the rest just waited.
   release();
-  await stream.next();
-  await stream.next();
+  const first = await stream.next();
+  const second = await stream.next();
+  assert.deepEqual([first?.text, second?.text], ["late-0", "late-1"]);
   stream.cancel("done");
   const tail = [];
   for (;;) {
@@ -465,4 +466,142 @@ test("old voice APIs remain untouched and compatible", () => {
     assert.equal(voice.AUDIO_MAX_BYTES, 10_000_000);
     assert.equal(voice.WHISPER_TIMEOUT_MS, 5_000);
   });
+});
+
+/* ──────────────── Batch 1 P0 stream lifecycle regressions ──────────────── */
+
+test("waiting next() consumers receive real FIFO events (never undefined) and null on close", async () => {
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const { fetchImpl } = fakeEndpoint(async (call) => {
+    await gate;
+    return { text: `chunk-${call.headers["x-quasnooze-frame"]}` };
+  });
+  const stream = createTranscriptStream({ url: LOCAL, send: sendChunk, fetch: fetchImpl });
+
+  // Register TWO waiting consumers BEFORE any event is emitted!
+  const firstWait = stream.next();
+  const secondWait = stream.next();
+
+  await stream.push(frame(0, { final: false }));
+  await stream.push(frame(1, { final: true }));
+  release();
+
+  const [e1, e2] = await Promise.all([firstWait, secondWait]);
+  assert.notEqual(e1, undefined);
+  assert.notEqual(e2, undefined);
+  assert.equal(e1.type, "partial");
+  assert.equal(e1.text, "chunk-0");
+  assert.equal(e2.type, "final");
+  assert.equal(e2.text, "chunk-1");
+  assert.equal(await stream.next(), null);
+});
+
+test("rapid push(partial) -> push(final) -> finish() never drops the final frame", async () => {
+  const { fetchImpl } = fakeEndpoint(async (call) => {
+    if (call.headers["x-quasnooze-final"] === "0") {
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      return { text: "partial text" };
+    }
+    return { text: "final text" };
+  });
+  const stream = createTranscriptStream({ url: LOCAL, send: sendChunk, fetch: fetchImpl });
+  const p1 = await stream.push(frame(0, { final: false }));
+  const p2 = await stream.push(frame(1, { final: true }));
+  const p3 = await stream.push(frame(2, { final: false }));
+  stream.finish();
+
+  assert.equal(p1.accepted, true);
+  assert.equal(p2.accepted, true);
+  assert.equal(p3.accepted, false);
+  assert.equal(p3.reason, "finishing");
+
+  const events = [];
+  for await (const event of stream.events()) events.push(event);
+  assert.deepEqual(events.map((e) => e.type), ["partial", "final"]);
+  assert.equal(events[1].text, "final text");
+});
+
+test("AbortSignal cancels createTranscriptStream directly and pre-aborted sendChunk skips upload", async () => {
+  const preAborted = new AbortController();
+  preAborted.abort();
+  const { fetchImpl, calls } = fakeEndpoint();
+  await assert.rejects(
+    () => sendChunk(LOCAL, validateFrame(frame(0)), { fetch: fetchImpl, signal: preAborted.signal }),
+    (error) => error.code === VOICE_STREAM_CODES.CANCELLED,
+  );
+  assert.equal(calls.length, 0);
+
+  const preStream = createTranscriptStream({ url: LOCAL, send: sendChunk, fetch: fetchImpl, signal: preAborted.signal });
+  assert.equal(preStream.finished, true);
+  const firstEvent = await preStream.next();
+  assert.equal(firstEvent.type, "cancelled");
+  assert.equal(await preStream.next(), null);
+
+  // Mid-stream abort propagates without needing transcribeStream wrapper.
+  const midController = new AbortController();
+  let release;
+  const hold = new Promise((resolve) => { release = resolve; });
+  const slow = fakeEndpoint(async () => { await hold; return { text: "too late" }; });
+  const midStream = createTranscriptStream({ url: LOCAL, send: sendChunk, fetch: slow.fetchImpl, signal: midController.signal });
+  await midStream.push(frame(0, { final: false }));
+  const waiter = midStream.next();
+  midController.abort();
+  release();
+  const event = await waiter;
+  assert.equal(event.type, "cancelled");
+  assert.equal(await midStream.next(), null);
+});
+
+test("invalid base64 payloads are rejected explicitly and terminal events survive maxEvents", async () => {
+  assert.throws(
+    () => validateFrame({ seq: 0, audio: "!!!not-base64!!!" }, { expectedSeq: 0 }),
+    (error) => error.code === VOICE_STREAM_CODES.INVALID_FRAME && /base64/i.test(error.message),
+  );
+
+  const { fetchImpl } = fakeEndpoint(() => ({ text: "hi" }));
+  const stream = createTranscriptStream({
+    url: LOCAL,
+    send: sendChunk,
+    fetch: fetchImpl,
+    limits: { ...STREAM_LIMITS, maxEvents: 0 },
+  });
+  stream.cancel("limit-test");
+  const ev = await stream.next();
+  assert.equal(ev.type, "cancelled");
+  assert.equal(ev.reason, "limit-test");
+});
+
+test("transcribeStream paces backpressure deterministically without spinning when maxQueue is 0", async () => {
+  let releaseFirst;
+  const gate = new Promise((resolve) => { releaseFirst = resolve; });
+  const { fetchImpl, calls } = fakeEndpoint(async (call) => {
+    const idx = call.headers["x-quasnooze-frame"];
+    if (idx === "0") await gate;
+    return { text: `chunk-${idx}` };
+  });
+
+  const runPromise = transcribeStream({
+    url: LOCAL,
+    frames: [frame(0), frame(1), frame(2)],
+    fetch: fetchImpl,
+    limits: { ...STREAM_LIMITS, maxQueue: 1 },
+  });
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(calls.length, 1, "only one frame should be in flight at maxQueue=1");
+  releaseFirst();
+  const result = await runPromise;
+  assert.equal(calls.length, 3);
+  assert.equal(result.text, "chunk-2");
+  assert.equal(result.failure, null);
+
+  const zeroResult = await transcribeStream({
+    url: LOCAL,
+    frames: [frame(0)],
+    fetch: fetchImpl,
+    limits: { ...STREAM_LIMITS, maxQueue: 0 },
+  });
+  assert.equal(zeroResult.text, null);
+  assert.equal(zeroResult.cancelled, false);
 });

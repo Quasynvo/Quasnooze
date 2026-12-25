@@ -21,10 +21,10 @@ import { checkVoice } from "../src/voice.js";
 import { createInterface } from "node:readline/promises";
 import { stdin, stdout } from "node:process";
 import { randomBytes } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync, copyFileSync, mkdirSync, renameSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, copyFileSync, mkdirSync, renameSync, chmodSync, unlinkSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { networkInterfaces } from "node:os";
-import { join, dirname } from "node:path";
+import { join, dirname, basename } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -453,8 +453,14 @@ async function setup() {
       // Write-then-rename: the file you already have is either the old one or
       // the new one, never a half-written mixture (same trick store.js uses).
       const tmp = `${existingProfile}.${process.pid}.tmp`;
-      writeFileSync(tmp, profileLines.join("\n") + "\n", { mode: 0o600 });
-      renameSync(tmp, existingProfile);
+      try {
+        writeFileSync(tmp, profileLines.join("\n") + "\n", { mode: 0o600 });
+        try { chmodSync(tmp, 0o600); } catch { /* Windows ACLs handle ownership */ }
+        renameSync(tmp, existingProfile);
+      } catch (err) {
+        try { unlinkSync(tmp); } catch { /* best-effort tmp cleanup */ }
+        throw err;
+      }
       ok(`saved ${profileLines.length} fact(s) to data/profile.md`);
     } catch (err) {
       warn(`could not write the profile: ${err.message}`);
@@ -497,12 +503,21 @@ async function setup() {
   try {
     const backup = `${ENV_PATH}.backup-${Date.now()}`;
     copyFileSync(ENV_PATH, backup);
-    hint(`previous .env copied to ${backup.split("/").pop()}`);
+    try { chmodSync(backup, 0o600); } catch { /* Windows ACLs handle ownership */ }
+    hint(`previous .env copied to ${basename(backup)}`);
   } catch (err) {
     if (err.code !== "ENOENT") hint(`could not back up the old .env: ${err.message}`);
   }
   mkdirSync(dirname(ENV_PATH), { recursive: true, mode: 0o700 });
-  writeFileSync(ENV_PATH, renderEnv(values), { mode: 0o600 });
+  const envTmp = `${ENV_PATH}.${process.pid}.tmp`;
+  try {
+    writeFileSync(envTmp, renderEnv(values), { mode: 0o600 });
+    try { chmodSync(envTmp, 0o600); } catch { /* Windows ACLs handle ownership */ }
+    renameSync(envTmp, ENV_PATH);
+  } catch (err) {
+    try { unlinkSync(envTmp); } catch { /* best-effort tmp cleanup */ }
+    throw err;
+  }
   console.log(`\n  ${C.green("✔")} wrote ${C.bold(".env")} (permissions: keep this file private)\n`);
 
   /* ── verify ──────────────────────────────────────────────────────────── */
