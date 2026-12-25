@@ -1,0 +1,24 @@
+Quasnooze Windows Alpha — Unsigned Development Build Notice
+
+1. Publisher & Signing Status
+   This installer is an UNSIGNED Alpha development build created for testing
+   and evaluation. Windows SmartScreen may display an "Unknown publisher"
+   warning. Do not bypass SmartScreen unless you verified the SHA-256 checksum
+   from the official Quasynvo/Quasnooze GitHub Actions build artifact.
+
+2. Local-First Privacy
+   Quasnooze runs locally on your PC using a bundled Node.js runtime.
+   No telemetry or analytics are collected. Conversations, memories, tasks,
+   reminders, and voice calibration settings are stored separately from program
+   files under:
+     %LOCALAPPDATA%\Quasnooze\data
+
+3. Upgrading & Uninstalling
+   Installing a newer version over an existing installation preserves all data
+   under %LOCALAPPDATA%\Quasnooze\data. When uninstalling, Quasnooze asks
+   before deleting your personal data and defaults to keeping it.
+
+4. No Manual Developer Setup Required
+   This package bundles Node.js and the Quasnooze launcher. You do not need
+   Git, npm, or PowerShell for normal everyday use. Ollama is optional and
+   needed only for local open-ended AI reasoning.

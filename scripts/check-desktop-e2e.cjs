@@ -280,6 +280,87 @@ function readJsonFile(filePath, fallback) {
     await voicePage.close();
     passed.push('Phase 3.5: Prior browser consent in /voice.html cannot override local-only mode');
 
+    // Phase 4 Step 1: Behavioral check on /index.html — mic & wake blocked under localOnly: true
+    const idxPrivacyPage = await context.newPage();
+    await idxPrivacyPage.addInitScript(() => {
+      window.__srStarts = 0;
+      window.__confirms = 0;
+      window.__ttsSpeaks = 0;
+      window.confirm = () => { window.__confirms++; return true; };
+      const FakeSR = class {
+        constructor() { this.lang = 'en-IN'; }
+        start() { window.__srStarts++; }
+        stop() {}
+        abort() {}
+      };
+      window.SpeechRecognition = FakeSR;
+      window.webkitSpeechRecognition = FakeSR;
+      if (window.speechSynthesis) {
+        const origSpeak = window.speechSynthesis.speak.bind(window.speechSynthesis);
+        window.speechSynthesis.speak = (u) => { window.__ttsSpeaks++; return origSpeak(u); };
+        window.speechSynthesis.getVoices = () => [{ name: 'Cloud Only', lang: 'en-US', localService: false }];
+      }
+    });
+    await idxPrivacyPage.goto(`${base}/index.html`);
+    await idxPrivacyPage.waitForTimeout(300);
+    await idxPrivacyPage.locator('#mic').click();
+    await idxPrivacyPage.waitForTimeout(200);
+    await idxPrivacyPage.locator('#wakeToggle').click();
+    await idxPrivacyPage.waitForTimeout(200);
+    const mainGuards = await idxPrivacyPage.evaluate(() => ({
+      srStarts: window.__srStarts,
+      confirms: window.__confirms,
+    }));
+    assert.equal(mainGuards.srStarts, 0, 'index.html must not start browser SpeechRecognition under localOnly');
+    assert.equal(mainGuards.confirms, 0, 'index.html wake mode must not prompt/start under localOnly');
+    await idxPrivacyPage.close();
+    passed.push('Phase 4 Step 1: /index.html blocks browser SR and wake mode under localOnly: true');
+
+    // Phase 4 Step 1: Behavioral check on /voice-setup.html — blocks unverified default TTS under localOnly
+    const ttsGuardPage = await context.newPage();
+    await ttsGuardPage.addInitScript(() => {
+      window.__ttsSpeaks = 0;
+      if (window.speechSynthesis) {
+        window.speechSynthesis.speak = () => { window.__ttsSpeaks++; };
+        window.speechSynthesis.getVoices = () => [{ name: 'Cloud Only', lang: 'en-US', localService: false }];
+      }
+    });
+    await ttsGuardPage.goto(`${base}/voice-setup.html`);
+    await ttsGuardPage.locator('.step-tab[data-step="4"]').click();
+    await ttsGuardPage.locator('#testSpeakBtn').click();
+    await ttsGuardPage.waitForTimeout(200);
+    const speakCount = await ttsGuardPage.evaluate(() => window.__ttsSpeaks);
+    assert.equal(speakCount, 0, 'voice-setup.html must block unverified default/non-local TTS under localOnly');
+    const feedbackText = await ttsGuardPage.locator('#speakFeedback').innerText();
+    assert.match(feedbackText, /blocked|local/i);
+    await ttsGuardPage.close();
+    passed.push('Phase 4 Step 1: /voice-setup.html blocks unverified default TTS under localOnly: true');
+
+    // Phase 4 Step 4: Connected 8-screen /onboarding.html wizard + live API persistence
+    const onbPage = await context.newPage();
+    activePage = onbPage;
+    await onbPage.goto(`${base}/onboarding.html`);
+    await onbPage.getByRole('heading', { name: 'Welcome to Quasnooze' }).waitFor();
+    if (screenshotDir) await onbPage.screenshot({ path: path.join(screenshotDir, 'e2e-onboarding-welcome.png'), fullPage: true });
+    await onbPage.locator('#beginBtn').click();
+    await onbPage.getByRole('heading', { name: /Privacy/ }).waitFor();
+    await onbPage.locator('#nextBtn').click();
+    await onbPage.getByRole('heading', { name: 'System diagnostics' }).waitFor();
+    await onbPage.waitForFunction(() => document.getElementById('diagNote')?.textContent?.includes('READY'));
+    // Jump to Step 7 (First real interaction) and execute real task creation
+    await onbPage.locator('.step-pill').nth(6).click();
+    await onbPage.getByRole('heading', { name: 'Try your first real interaction' }).waitFor();
+    await onbPage.locator('#tryTaskBtn').click();
+    await onbPage.locator('#tryVerified').waitFor({ state: 'visible' });
+    const onbTasks = await (await fetch(`${base}/api/tasks`)).json();
+    assert.ok(onbTasks.some((t) => /Explore Quasnooze/i.test(t.title)), 'Onboarding Step 7 must persist a real task');
+    await onbPage.locator('.step-pill').nth(7).click();
+    await onbPage.getByRole('heading', { name: /You’re ready to use Quasnooze/ }).waitFor();
+    if (screenshotDir) await onbPage.screenshot({ path: path.join(screenshotDir, 'e2e-onboarding-complete.png'), fullPage: true });
+    await onbPage.close();
+    activePage = chat;
+    passed.push('Phase 4 Step 4: 8-screen /onboarding.html runs live diagnostics & persists real Step 7 task');
+
     // Journey 13: FULL SERVER RESTART & persisted state recovery!
     await stopBackend(backend);
     backend = startBackend({ port, dataDir, workspaceDir });

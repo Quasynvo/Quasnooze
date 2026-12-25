@@ -60,37 +60,58 @@ let sentThisUtterance = false;
 // what the recogniser reported. sendMessage reads it once and clears it.
 let speechOriginConfidence;
 let lastAssistantText = "";
-// Default fail-closed to restrictive local-only until saved preferences finish loading.
+// Shared browser speech privacy policy (fail-closed, strict local TTS, cross-tab sync).
+const privacyLib = globalThis.QuasnoozeSpeechPrivacy || null;
 let calibrationPrefs = { localOnly: true };
 let prefsLoaded = false;
 
+function handlePrivacyUpdate(next) {
+  calibrationPrefs = { ...next, localOnly: next?.localOnly !== false };
+  prefsLoaded = Boolean(next?.prefsLoaded);
+  if (hasDom && $("continue") && typeof calibrationPrefs.continuousMode === "boolean") {
+    $("continue").checked = calibrationPrefs.continuousMode && calibrationPrefs.localOnly === false;
+  }
+  if (calibrationPrefs.localOnly !== false) {
+    if (listening && recognition) {
+      try { recognition.abort(); } catch {}
+      setListening(false);
+      setStatus("Listening stopped: Local-only mode is enabled.", "error");
+    }
+    if (hasDom && window.speechSynthesis?.speaking) {
+      try { window.speechSynthesis.cancel(); } catch {}
+    }
+  }
+}
+
+const privacyCtrl = hasDom && privacyLib
+  ? privacyLib.createPrivacyController({
+      getHeaders: () => apiHeaders(false),
+      onChange: handlePrivacyUpdate,
+    })
+  : null;
+
 async function loadCalibrationPrefs() {
+  if (privacyCtrl) {
+    const st = await privacyCtrl.refresh();
+    handlePrivacyUpdate(st);
+    return;
+  }
   try {
     const res = await fetch("/api/voice/calibration", { headers: apiHeaders() });
     if (res.ok) {
       const data = await res.json();
       if (data?.profile) {
-        calibrationPrefs = { ...data.profile, localOnly: data.profile.localOnly !== false };
-        if (hasDom && $("continue") && typeof calibrationPrefs.continuousMode === "boolean") {
-          $("continue").checked = calibrationPrefs.continuousMode;
-        }
+        handlePrivacyUpdate({ ...data.profile, localOnly: data.profile.localOnly !== false, prefsLoaded: true });
+        return;
       }
     }
-  } catch {
-    // Fail-closed: remain localOnly: true if preferences cannot be loaded.
-    calibrationPrefs = { localOnly: true };
-  } finally {
-    prefsLoaded = true;
-    if (calibrationPrefs.localOnly && listening && recognition) {
-      try { recognition.stop(); } catch {}
-      setListening(false);
-    }
-  }
+  } catch { /* fail-closed */ }
+  handlePrivacyUpdate({ localOnly: true, prefsLoaded: true });
 }
-const calibrationPrefsReady = hasDom ? loadCalibrationPrefs() : Promise.resolve();
-if (hasDom) {
+const calibrationPrefsReady = privacyCtrl ? privacyCtrl.ready : (hasDom ? loadCalibrationPrefs() : Promise.resolve());
+if (hasDom && !privacyCtrl) {
   window.addEventListener("storage", (e) => {
-    if (e.key === "quasnooze.voice.calibration") loadCalibrationPrefs();
+    if (e.key === "quasnooze.voice.calibration") void loadCalibrationPrefs();
   });
 }
 
@@ -121,25 +142,48 @@ function localVoice() {
   if (!("speechSynthesis" in window) || !window.SpeechSynthesisUtterance) return null;
   const voices = window.speechSynthesis.getVoices();
   const effectiveLocalOnly = prefsLoaded ? calibrationPrefs?.localOnly !== false : true;
+  const preferredLang = calibrationPrefs?.language || $("message").lang || navigator.language || "en";
+  if (privacyLib) {
+    return privacyLib.pickPermittedVoice(voices, {
+      localOnly: effectiveLocalOnly,
+      prefsLoaded,
+      preferredName: calibrationPrefs?.voiceName || "",
+      preferredLang,
+    });
+  }
   if (calibrationPrefs?.voiceName) {
     const chosen = voices.find((v) => v.name === calibrationPrefs.voiceName);
     if (chosen && (chosen.localService === true || !effectiveLocalOnly)) return chosen;
+    if (chosen && effectiveLocalOnly) return null;
   }
-  const preferredLang = calibrationPrefs?.language || $("message").lang || navigator.language || "en";
   return voices.find((voice) => voice.localService === true && voice.lang?.toLowerCase().startsWith(preferredLang.toLowerCase()))
     || voices.find((voice) => voice.localService === true) || null;
 }
 function speak(text) {
   if (!$("speak").checked || !text || !window.speechSynthesis) return;
   const voice = localVoice();
-  if (!voice) { setStatus("No permitted speech voice available; reply remains on screen", "error"); return; }
+  if (privacyLib) {
+    const outCheck = privacyLib.evaluateSpeechOutput({
+      localOnly: calibrationPrefs?.localOnly !== false,
+      prefsLoaded,
+      voice,
+      selectedName: calibrationPrefs?.voiceName || "",
+    });
+    if (!outCheck.allowed) {
+      setStatus(outCheck.reason, "error");
+      return;
+    }
+  } else if (!voice || (calibrationPrefs?.localOnly !== false && voice.localService !== true)) {
+    setStatus("No verified local speech voice available; reply remains on screen", "error");
+    return;
+  }
   window.speechSynthesis.cancel();
   const utterance = new SpeechSynthesisUtterance(text.slice(0, 2000));
-  utterance.voice = voice;
+  if (voice) utterance.voice = voice;
   if (typeof calibrationPrefs?.speechRate === "number") utterance.rate = calibrationPrefs.speechRate;
   if (typeof calibrationPrefs?.speechVolume === "number") utterance.volume = calibrationPrefs.speechVolume;
   if (calibrationPrefs?.language) utterance.lang = calibrationPrefs.language;
-  const providerLabel = voice.localService === true
+  const providerLabel = voice?.localService === true
     ? "Speaking · local device voice (OS default speaker)"
     : "Speaking · external/browser voice (explicit consent, OS default speaker)";
   utterance.onstart = () => setStatus(providerLabel, "ready");
@@ -276,7 +320,7 @@ async function sendMessage(text) {
     lastAssistantText = answer;
     speak(answer);
     if (!$("speak").checked || !window.speechSynthesis || !localVoice()) {
-      if ($("continue").checked) startListening(); else setStatus("Ready · connected to local assistant", "ready");
+      if ($("continue").checked && calibrationPrefs?.localOnly === false) startListening(); else setStatus("Ready · connected to local assistant", "ready");
     }
   } catch (error) {
     pending.remove();

@@ -2,6 +2,14 @@ import { desktop } from "./desktop.js";
 import { AUDIO_MAX_BYTES, AUDIO_TYPES, transcribeAudio } from "./voice.js";
 import { resolveStream, describeFallback, transcribeStream, VoiceStreamError, STREAM_LIMITS } from "./voice/stream.js";
 import { CALIBRATION_PHRASES, validateCalibrationProfile, buildCalibrationSummary } from "./voice/calibration.js";
+import {
+  ONBOARDING_STEPS,
+  defaultOnboardingState,
+  validateOnboardingPatch,
+  detectVoiceProviders,
+  collectSystemDiagnostics,
+} from "./onboarding.js";
+import { ROOT } from "./config.js";
 /**
  * server.js — Quasnooze's local HTTP surface: web panel, REST API, SSE stream.
  *
@@ -23,6 +31,7 @@ import {
   listSessions, loadSession, deleteSession, loadTasks, saveTask, deleteTask,
   loadReminders, pendingReminders, addReminder, updateReminder, removeReminder,
   loadVoiceCalibration, saveVoiceCalibration,
+  loadOnboardingState, saveOnboardingState,
 } from "./store.js";
 import { registerSender } from "./outbound.js";
 import { normalizeStages, stats as turnStats } from "./telemetry.js";
@@ -728,6 +737,112 @@ async function handleApi(req, res, url) {
       if (err instanceof HTTPError) throw err;
       return json(res, 400, { error: err.message });
     }
+  }
+
+  if (path === "/api/voice/providers" && req.method === "GET") {
+    return json(res, 200, detectVoiceProviders({
+      config,
+      calibration: loadVoiceCalibration(),
+      rootDir: ROOT,
+    }));
+  }
+
+  if (path === "/api/system/diagnostics" && req.method === "GET") {
+    const diagnostics = await collectSystemDiagnostics({
+      config,
+      calibration: loadVoiceCalibration(),
+      rootDir: ROOT,
+    });
+    return json(res, 200, diagnostics);
+  }
+
+  if (path === "/api/onboarding") {
+    if (req.method === "GET") {
+      const state = loadOnboardingState() || defaultOnboardingState();
+      return json(res, 200, { steps: ONBOARDING_STEPS, state });
+    }
+    if (req.method === "POST") {
+      const body = await readBody(req, 16_000);
+      try {
+        const existing = loadOnboardingState() || defaultOnboardingState();
+        const next = validateOnboardingPatch(body, existing);
+        saveOnboardingState(next);
+        // Keep voice calibration localOnly synced when user sets privacy preference.
+        if (body && body.privacy && typeof body.privacy.localOnly === "boolean") {
+          const cal = loadVoiceCalibration();
+          saveVoiceCalibration(validateCalibrationProfile({
+            ...(cal || {}),
+            localOnly: body.privacy.localOnly,
+          }));
+        }
+        return json(res, 200, { steps: ONBOARDING_STEPS, state: next });
+      } catch (err) {
+        return json(res, 400, { error: err.message });
+      }
+    }
+    return json(res, 405, { error: "Use GET or POST." });
+  }
+
+  if (path === "/api/onboarding/ollama/pull" && req.method === "POST") {
+    const body = await readBody(req, 4_000);
+    if (!body || body.consent !== true) {
+      return json(res, 400, { error: "Explicit user consent (consent: true) is required before downloading a model." });
+    }
+    const model = typeof body.model === "string" ? body.model.trim() : "";
+    if (!model || !/^[a-zA-Z0-9][a-zA-Z0-9._:/@+-]{0,199}$/.test(model)) {
+      return json(res, 400, { error: "Invalid model name." });
+    }
+    const ollamaBase = String(config.ollamaUrl || "http://127.0.0.1:11434").replace(/\/+$/, "");
+    let parsed;
+    try { parsed = new URL(ollamaBase); } catch { return json(res, 400, { error: "Invalid OLLAMA_HOST URL." }); }
+    if (!["127.0.0.1", "localhost", "::1"].includes(parsed.hostname)) {
+      return json(res, 403, { error: "Model pull only targets loopback Ollama instances." });
+    }
+    const stream = sse(res);
+    const ac = new AbortController();
+    req.on("close", () => ac.abort());
+    try {
+      const upstream = await fetch(`${ollamaBase}/api/pull`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ model, stream: true }),
+        signal: ac.signal,
+      });
+      if (!upstream.ok || !upstream.body) {
+        stream.send("error", { message: `Ollama returned HTTP ${upstream.status}. Ensure Ollama is installed and running.` });
+        stream.close();
+        return;
+      }
+      const reader = upstream.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = "";
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        let nl;
+        while ((nl = buf.indexOf("\n")) !== -1) {
+          const line = buf.slice(0, nl).trim();
+          buf = buf.slice(nl + 1);
+          if (!line) continue;
+          try {
+            const evt = JSON.parse(line);
+            const pct = evt.total ? Math.round((Number(evt.completed || 0) / evt.total) * 100) : null;
+            stream.send("progress", { status: evt.status || "pulling", completed: evt.completed || 0, total: evt.total || 0, percent: pct });
+          } catch { /* skip malformed line */ }
+        }
+      }
+      stream.send("done", { model, status: "ready" });
+    } catch (err) {
+      if (err.name === "AbortError") {
+        stream.send("cancelled", { model });
+      } else {
+        stream.send("error", { message: "Could not reach local Ollama. Install/start Ollama and retry." });
+      }
+    } finally {
+      stream.close();
+    }
+    return;
   }
 
   if (path === "/api/voice/calibration") {
