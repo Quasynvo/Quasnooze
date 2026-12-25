@@ -126,3 +126,17 @@ test("UI hygiene guards: desktop button types, browser locale clock, index drawe
   assert.match(indexHtml, /aria-label="Send message"/);
   assert.match(indexHtml, /loadTasksAndReminders\(\)/);
 });
+
+test("desktop UI mock contract stays aligned with desktop.js and server.js ({ text } payload)", () => {
+  const deckJs = readFileSync("public/desktop.js", "utf8");
+  const serverJs = readFileSync("src/server.js", "utf8");
+  const uiScript = readFileSync("scripts/check-desktop-ui.cjs", "utf8");
+
+  assert.match(deckJs, /api\('\/api\/desktop',\s*\{\s*text\s*\}\)/, "desktop.js must POST { text }");
+  assert.match(serverJs, /Object\.hasOwn\(body,\s*"text"\)/, "server.js must handle { text }");
+  assert.match(uiScript, /Object\.hasOwn\(body,\s*'text'\)/, "check-desktop-ui.cjs mock must handle { text } (regression for PR #259 timeout)");
+  assert.doesNotMatch(uiScript, /if\s*\(\s*body\.command\s*\)/, "check-desktop-ui.cjs must not check stale body.command key");
+  assert.match(uiScript, /ollama:\s*\{\s*ok:\s*false,\s*models:\s*\[\]/, "check-desktop-ui.cjs /api/models mock must match real server shape");
+  assert.match(uiScript, /\/api\/session\//, "check-desktop-ui.cjs must match singular /api/session/ route");
+});
+
