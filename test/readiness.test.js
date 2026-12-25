@@ -5,13 +5,14 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { runDoctor } from "../src/doctor.js";
+import { runDoctor, renderDoctor, renderJson } from "../src/doctor.js";
 import { READINESS, deriveReadiness } from "../src/readiness.js";
 import { planFor } from "../src/failure.js";
+import * as telemetry from "../src/telemetry.js";
 
 /** A minimal doctor-shaped report; each test overrides the checks it is about. */
 function reportWith(checks, { provider = "ollama", model = "local:7b" } = {}) {
@@ -219,4 +220,93 @@ test("runDoctor with the network off reports not-verified, and a passed companio
 
   const absent = await doctor({ companion: { available: false, phase: "not-running", mic: false } });
   assert.equal(absent.readiness.surfaces.voice.state, READINESS.COMPANION_UNAVAILABLE);
+});
+
+/* ─── issue #173: the per-stage latency waterfall ─────────────────────────── */
+
+test("the committed stage baseline is the reference waterfall over the rolling window", () => {
+  const records = readFileSync(new URL("../test-fixtures/latency/v1/reference-turns.ndjson", import.meta.url), "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+  const baseline = JSON.parse(
+    readFileSync(new URL("../test-fixtures/latency/v1/stages-baseline.json", import.meta.url), "utf8"),
+  );
+  assert.equal(baseline.kind, "quasnooze-stage-baseline");
+  assert.equal(baseline.window, telemetry.STAGE_WINDOW, "the baseline states the window it was taken over");
+  // The same pipeline the health command runs: window first, then percentiles.
+  const computed = telemetry.stageStats(records.slice(-telemetry.STAGE_WINDOW));
+  for (const stage of telemetry.STAGES) {
+    const { p50, p95, samples } = computed[stage];
+    assert.deepEqual({ p50, p95, samples }, baseline.stages[stage], `${stage} drifted from the committed baseline`);
+  }
+  const verdict = telemetry.evaluateStageCheck({ current: computed, baseline: baseline.stages });
+  assert.equal(verdict.status, "ok", "the healthy pair must pass its own gate");
+  assert.ok(verdict.checked.includes("firstTokenMs"), "stages with 50 samples on both sides are checked");
+});
+
+test("a stage regression above 20% against the baseline fails the check; 19% and a thin sample do not", () => {
+  const baseline = {
+    firstTokenMs: { p50: 500, p95: 700, samples: 60 },
+    endpointMs: { p50: 200, p95: 260, samples: 60 },
+    firstAudioMs: { p50: 900, p95: 1100, samples: 60 },
+  };
+  const stage = (p50, samples = 60) => ({ p50, p95: p50 + 200, samples });
+
+  // +19% is inside the tolerance; exactly +20% is not "above 20%".
+  assert.equal(
+    telemetry.evaluateStageCheck({
+      current: { ...baseline, firstTokenMs: stage(595), endpointMs: stage(238) },
+      baseline,
+    }).status,
+    "ok",
+  );
+  assert.equal(
+    telemetry.evaluateStageCheck({ current: { ...baseline, firstTokenMs: stage(600) }, baseline }).status,
+    "ok",
+    "the gate is strict: exactly 20% passes, above it fails",
+  );
+
+  const regressed = telemetry.evaluateStageCheck({
+    current: { ...baseline, firstTokenMs: stage(610) },
+    baseline,
+  });
+  assert.equal(regressed.status, "regressed", "a 22% slower stage must fail loudly");
+  assert.deepEqual(regressed.regressions.map((row) => row.stage), ["firstTokenMs"]);
+  assert.equal(regressed.regressions[0].baselineP50, 500);
+  assert.equal(regressed.regressions[0].currentP50, 610);
+
+  // Fewer than the minimum samples on either side is an honest skip, never a
+  // guess: a p50 over four turns is four turns.
+  const thin = { firstTokenMs: stage(9999, 49), endpointMs: stage(9999, 49), firstAudioMs: stage(9999, 49) };
+  assert.equal(telemetry.evaluateStageCheck({ current: thin, baseline }).status, "insufficient");
+  assert.equal(telemetry.evaluateStageCheck({ current: baseline, baseline: null }).status, "no-baseline");
+});
+
+test("npm run health prints the waterfall with sample counts and the slowest stage", () => {
+  const stages = Object.fromEntries(
+    telemetry.STAGES.map((stage) => [stage, { samples: 40, p50: 100, p95: 150, targetMs: 300, overTarget: 0, from: "a", to: "b" }]),
+  );
+  stages.firstTokenMs = { samples: 48, p50: 712, p95: 980, targetMs: 700, overTarget: 12, from: "request", to: "token" };
+  const report = {
+    version: "1.0.0",
+    node: process.version,
+    routing: { plan: [{ provider: "mock", model: "mock" }], resilient: false },
+    checks: [],
+    latency: { window: 50, turns: 50, marked: 48, stages, slowest: { stage: "firstTokenMs", p50: 712, samples: 48 } },
+    summary: { ok: 4, warn: 0, fail: 0, skip: 1 },
+    ok: true,
+  };
+  const text = renderDoctor(report);
+  assert.match(text, /latency waterfall {2}last 50 turns \(48 with marks\)/, "the waterfall names its window");
+  assert.match(text, /n=48/, "every percentile carries its sample count");
+  assert.match(text, /slowest: firstTokenMs — p50 712 ms over 48 turns/, "the slowest stage is named, with its count");
+  assert.match(text, /endpointMs/, "the rows run in pipeline order");
+  const json = JSON.parse(renderJson(report));
+  assert.equal(json.latency.slowest.stage, "firstTokenMs");
+  assert.equal(json.latency.window, 50);
+
+  // No turns yet is an answer, not a zero: the empty waterfall says so.
+  const empty = renderDoctor({ ...report, latency: { window: 50, turns: 0, marked: 0, stages: {}, slowest: null } });
+  assert.match(empty, /no turns recorded yet/);
 });
