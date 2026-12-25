@@ -629,7 +629,7 @@ export function createFileOrganizer({
     const byFamily = new Map();
     for (const f of files) {
       const vf = versionFamilyOf(f.name);
-      if (!vf || !vf.family || !vf.isVersioned) continue;
+      if (!vf.family || !vf.isVersioned) continue;
       if (!byFamily.has(vf.family)) byFamily.set(vf.family, []);
       byFamily.get(vf.family).push(f);
     }
