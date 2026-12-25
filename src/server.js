@@ -9,6 +9,7 @@ import {
   detectVoiceProviders,
   collectSystemDiagnostics,
 } from "./onboarding.js";
+import { createDocumentLibrary } from "./document-library.js";
 import { ROOT } from "./config.js";
 /**
  * server.js — Quasnooze's local HTTP surface: web panel, REST API, SSE stream.
@@ -32,7 +33,13 @@ import {
   loadReminders, pendingReminders, addReminder, updateReminder, removeReminder,
   loadVoiceCalibration, saveVoiceCalibration,
   loadOnboardingState, saveOnboardingState,
+  loadDocumentLibrary, saveDocumentLibrary,
 } from "./store.js";
+
+const docLibrary = createDocumentLibrary({
+  loadState: loadDocumentLibrary,
+  saveState: saveDocumentLibrary,
+});
 import { registerSender } from "./outbound.js";
 import { normalizeStages, stats as turnStats } from "./telemetry.js";
 import { costSummary, costLedger, spendState } from "./cost.js";
@@ -843,6 +850,104 @@ async function handleApi(req, res, url) {
       stream.close();
     }
     return;
+  }
+
+  if (path === "/api/documents/library" && req.method === "GET") {
+    return json(res, 200, docLibrary.snapshot());
+  }
+
+  if (path === "/api/documents/folders") {
+    if (req.method === "POST") {
+      const body = await readBody(req, 8_000);
+      try {
+        const folder = docLibrary.addFolder(body || {});
+        const state = await docLibrary.reindex();
+        return json(res, 201, { folder, library: state });
+      } catch (err) {
+        return json(res, 400, { error: err.message });
+      }
+    }
+    if (req.method === "DELETE") {
+      const id = url.searchParams.get("id") || "";
+      if (!id) return json(res, 400, { error: "Provide folder id." });
+      const result = docLibrary.removeFolder(id);
+      return json(res, 200, { ...result, library: docLibrary.snapshot() });
+    }
+    return json(res, 405, { error: "Use POST or DELETE." });
+  }
+
+  if (path === "/api/documents/control" && req.method === "POST") {
+    const body = await readBody(req, 4_000);
+    const action = String(body?.action || "");
+    if (action === "pause") {
+      docLibrary.setPaused(true);
+      return json(res, 200, docLibrary.snapshot());
+    }
+    if (action === "resume") {
+      docLibrary.setPaused(false);
+      return json(res, 200, await docLibrary.reindex());
+    }
+    if (action === "reindex") {
+      return json(res, 200, await docLibrary.reindex({ force: Boolean(body?.force) }));
+    }
+    return json(res, 400, { error: "Unknown action. Use pause, resume, or reindex." });
+  }
+
+  if (path === "/api/documents/search" && req.method === "GET") {
+    try {
+      const result = await docLibrary.search({
+        query: url.searchParams.get("q") || "",
+        ext: url.searchParams.get("ext") || "",
+        days: Number(url.searchParams.get("days") || 0),
+        folderId: url.searchParams.get("folderId") || "",
+        limit: Number(url.searchParams.get("limit") || 8),
+      });
+      return json(res, 200, result);
+    } catch (err) {
+      return json(res, 400, { error: err.message });
+    }
+  }
+
+  if (path === "/api/documents/ask" && req.method === "POST") {
+    const body = await readBody(req, 8_000);
+    try {
+      const result = await docLibrary.ask({
+        question: String(body?.question || ""),
+        ext: String(body?.ext || ""),
+        days: Number(body?.days || 0),
+        folderId: String(body?.folderId || ""),
+      });
+      return json(res, 200, result);
+    } catch (err) {
+      return json(res, 400, { error: err.message });
+    }
+  }
+
+  if (path === "/api/documents/preview" && req.method === "GET") {
+    try {
+      const target = url.searchParams.get("path") || "";
+      const result = await docLibrary.preview({
+        path: target,
+        start: Number(url.searchParams.get("start") || 1),
+        end: Number(url.searchParams.get("end") || 80),
+      });
+      return json(res, result.deleted ? 404 : 200, result);
+    } catch (err) {
+      return json(res, 403, { error: err.message });
+    }
+  }
+
+  if (path === "/api/documents/compare" && req.method === "POST") {
+    const body = await readBody(req, 8_000);
+    try {
+      const result = await docLibrary.compare({
+        leftPath: String(body?.leftPath || ""),
+        rightPath: String(body?.rightPath || ""),
+      });
+      return json(res, 200, result);
+    } catch (err) {
+      return json(res, 400, { error: err.message });
+    }
   }
 
   if (path === "/api/voice/calibration") {

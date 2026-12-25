@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#080d19">
+  <title>Quasnooze · Private Document Intelligence</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <style>
+    :root{
+      color-scheme:dark;
+      --bg:#080d19;--panel:#111d30;--card:#142239;--line:#29364d;
+      --text:#edf4ff;--muted:#a8bbce;--cyan:#6ee7f9;--violet:#a78bfa;
+      --ok:#4dd6c1;--amber:#ffbf69;--red:#fb7185;
+    }
+    *{box-sizing:border-box}
+    body{
+      margin:0;min-height:100vh;
+      background:radial-gradient(900px 520px at 50% -15%,#1f3557 0,transparent 70%),var(--bg);
+      color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;
+    }
+    header{
+      display:flex;align-items:center;gap:12px;padding:16px 22px;
+      border-bottom:1px solid var(--line);background:#0c1424;flex-wrap:wrap;
+    }
+    .brand{font-weight:750;font-size:1.15rem}
+    .sub{font-size:.82rem;color:var(--muted)}
+    .spacer{flex:1}
+    a.link,button{
+      border:1px solid var(--line);background:#16233a;color:var(--text);
+      border-radius:10px;padding:8px 13px;font:inherit;font-size:.88rem;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:6px
+    }
+    button:hover,a.link:hover{border-color:var(--cyan)}
+    button:disabled{opacity:.45;cursor:not-allowed}
+    button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+    .primary{background:linear-gradient(135deg,var(--cyan),var(--violet));border:0;color:#08111f;font-weight:700}
+    .layout{display:grid;grid-template-columns:310px minmax(0,1fr);gap:18px;padding:20px 22px;max-width:1380px;margin:0 auto}
+    .panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:12px}
+    h2,h3{margin:0;font-size:.98rem}
+    p{margin:0;color:var(--muted);font-size:.86rem}
+    input[type=text],input[type=search],select{
+      border:1px solid var(--line);background:#0e1728;color:var(--text);
+      border-radius:10px;padding:9px 12px;font:inherit;width:100%;
+    }
+    .search-row{display:flex;gap:8px;flex-wrap:wrap}
+    .search-row input[type=search]{flex:1;min-width:220px}
+    .filters{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+    .filters select{width:auto;min-width:140px}
+    .chips{display:flex;gap:7px;flex-wrap:wrap}
+    .chip{font-size:.78rem;padding:5px 10px;border-radius:999px;border:1px solid var(--line);background:#101b2f;color:var(--muted);cursor:pointer}
+    .chip:hover{border-color:var(--cyan);color:var(--text)}
+    .folder-item{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:4px}
+    .folder-top{display:flex;align-items:center;gap:8px}
+    .folder-name{font-weight:650;font-size:.9rem;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .folder-path{font-size:.75rem;color:var(--muted);overflow-wrap:anywhere}
+    .stat-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+    .stat{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+    .stat .k{font-size:.7rem;text-transform:uppercase;color:var(--muted)}
+    .stat .v{font-size:1.05rem;font-weight:700}
+    .notice{border:1px solid #2e486f;background:#102038;border-radius:12px;padding:10px 12px;color:#cce6ff;font-size:.82rem}
+    .notice.warn{border-color:#6b5128;background:#211b13;color:#ffe0ad}
+    .notice.ok{border-color:#265b55;background:#0d2724;color:#a8f7ea}
+    .notice.err{border-color:#733646;background:#2a141c;color:#ffc1cd}
+    .answer-box{background:var(--card);border:1px solid #2e486f;border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:8px}
+    .answer-text{white-space:pre-wrap;font-size:.92rem}
+    .hit-card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:13px;display:flex;flex-direction:column;gap:8px}
+    .hit-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+    .hit-title{font-weight:650;color:var(--cyan);font-size:.94rem}
+    .badge{font-size:.72rem;padding:2px 8px;border-radius:999px;border:1px solid var(--line);color:var(--muted);background:#0f1829}
+    .badge.warn{border-color:#6b5128;color:#ffe0ad;background:#211b13}
+    .badge.ok{border-color:#265b55;color:#8ff3e5;background:#0d2724}
+    .snippet{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.8rem;color:#d6e4f7;background:#0b1220;border:1px solid var(--line);border-radius:10px;padding:10px;white-space:pre-wrap;max-height:170px;overflow:auto}
+    .preview-pane{background:#0b1220;border:1px solid var(--line);border-radius:12px;padding:12px;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.8rem;white-space:pre-wrap;max-height:360px;overflow:auto;color:#e5eefb}
+    .diff-add{color:#8ff3e5}
+    .diff-rem{color:#ffc1cd}
+    .recent-item{font-size:.8rem;color:var(--cyan);background:none;border:0;padding:2px 0;text-align:left;cursor:pointer}
+    @media(max-width:900px){.layout{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+<header>
+  <img src="/brand/voice-engine.svg" width="34" height="34" alt="">
+  <div>
+    <div class="brand">Documents</div>
+    <div class="sub">Private, citation-verified search across your approved local folders</div>
+  </div>
+  <span class="spacer"></span>
+  <a class="link" href="/desktop.html">Command Deck</a>
+  <a class="link" href="/index.html">Chat</a>
+  <a class="link" href="/onboarding.html">Setup</a>
+</header>
+
+<div class="layout">
+  <!-- LEFT SIDEBAR -->
+  <aside class="panel" aria-label="Document library controls">
+    <h2>Approved folders</h2>
+    <p>Quasnooze only reads folders you explicitly add below. Removing a folder immediately purges its index.</p>
+    <form id="addFolderForm" style="display:flex;flex-direction:column;gap:8px">
+      <input type="text" id="folderPath" placeholder="Full folder path (e.g. C:\Users\You\Documents)" aria-label="Folder path">
+      <input type="text" id="folderLabel" placeholder="Friendly label (optional)" aria-label="Folder label">
+      <button type="submit" class="primary" id="addFolderBtn">+ Add approved folder</button>
+    </form>
+    <div id="folderFeedback" class="notice" hidden role="status"></div>
+    <div id="foldersList" style="display:flex;flex-direction:column;gap:8px"></div>
+
+    <h3>Indexing status</h3>
+    <div class="stat-grid" id="statsGrid">
+      <div class="stat"><div class="k">Indexed</div><div class="v" id="statFiles">0</div></div>
+      <div class="stat"><div class="k">Passages</div><div class="v" id="statChunks">0</div></div>
+      <div class="stat"><div class="k">Duplicates</div><div class="v" id="statDupes">0</div></div>
+      <div class="stat"><div class="k">Versions</div><div class="v" id="statVersions">0</div></div>
+    </div>
+    <p id="statMeta">Not indexed yet.</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button type="button" id="reindexBtn">Re-index</button>
+      <button type="button" id="pauseBtn">Pause</button>
+    </div>
+
+    <h3>Recent sources</h3>
+    <div id="recentList" style="display:flex;flex-direction:column;gap:4px"><p>None yet.</p></div>
+
+    <div class="notice ok">
+      <strong>Local-first privacy:</strong> Zero files leave this machine. No embedding model is downloaded without consent. Embedded document instructions are never executed.
+    </div>
+  </aside>
+
+  <!-- MAIN WORKSPACE -->
+  <main style="display:flex;flex-direction:column;gap:16px">
+    <section class="panel">
+      <form id="searchForm" class="search-row">
+        <input type="search" id="queryInput" placeholder="Ask a question or search your documents (e.g. invoice amount, latest resume, project decisions)…" aria-label="Search or ask your documents">
+        <button type="submit" class="primary" id="askBtn">Ask with citations</button>
+        <button type="button" id="searchOnlyBtn">Search</button>
+      </form>
+      <div class="filters">
+        <select id="extFilter" aria-label="File type filter">
+          <option value="">All formats</option>
+          <option value=".md">Markdown (.md)</option>
+          <option value=".txt">Text (.txt)</option>
+          <option value=".pdf">PDF (.pdf)</option>
+          <option value=".docx">Word (.docx)</option>
+          <option value=".xlsx">Excel (.xlsx)</option>
+          <option value=".csv">CSV (.csv)</option>
+          <option value=".html">HTML (.html)</option>
+          <option value=".js">JavaScript (.js)</option>
+          <option value=".py">Python (.py)</option>
+        </select>
+        <select id="daysFilter" aria-label="Modified date filter">
+          <option value="0">Any date</option>
+          <option value="7">Modified last 7 days</option>
+          <option value="30">Modified last 30 days</option>
+          <option value="90">Modified last 90 days</option>
+        </select>
+        <select id="folderFilter" aria-label="Folder filter">
+          <option value="">All approved folders</option>
+        </select>
+      </div>
+      <div class="chips" aria-label="Example searches">
+        <button type="button" class="chip" data-q="latest resume">Latest resume</button>
+        <button type="button" class="chip" data-q="invoice amount">Invoice amount</button>
+        <button type="button" class="chip" data-q="decisions meeting notes">Meeting decisions</button>
+        <button type="button" class="chip" data-days="7">Modified this week</button>
+      </div>
+    </section>
+
+    <section class="answer-box" id="answerBox" hidden aria-live="polite">
+      <div style="display:flex;align-items:center;gap:8px">
+        <strong id="answerTitle">Evidence-backed answer</strong>
+        <span class="badge ok" id="answerBadge">Grounded</span>
+        <span class="spacer"></span>
+        <span class="sub" id="answerTiming"></span>
+      </div>
+      <div id="answerWarnings"></div>
+      <div class="answer-text" id="answerText"></div>
+      <div id="answerCitations" style="display:flex;gap:8px;flex-wrap:wrap"></div>
+    </section>
+
+    <section class="panel" id="resultsPanel">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <h2>Results</h2>
+        <span class="sub" id="resultsMeta">Add an approved folder and search to inspect passages.</span>
+        <span class="spacer"></span>
+        <button type="button" id="compareSelectedBtn" disabled>Compare selected (0/2)</button>
+      </div>
+      <div id="resultsList" style="display:flex;flex-direction:column;gap:10px"></div>
+    </section>
+
+    <section class="panel" id="previewPanel" hidden>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <h2 id="previewTitle">Source preview</h2>
+        <span id="previewBadge" class="badge ok">Fresh</span>
+        <span class="spacer"></span>
+        <button type="button" id="closePreviewBtn">Close</button>
+      </div>
+      <div class="sub" id="previewMeta"></div>
+      <div id="previewWarnings"></div>
+      <div class="preview-pane" id="previewContent"></div>
+    </section>
+
+    <section class="panel" id="comparePanel" hidden>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <h2>Version comparison</h2>
+        <span class="badge" id="compareBadge">Diff</span>
+        <span class="spacer"></span>
+        <button type="button" id="closeCompareBtn">Close</button>
+      </div>
+      <div id="compareMeta" class="sub"></div>
+      <div id="compareNumbers" class="notice" hidden></div>
+      <div class="preview-pane" id="compareBody"></div>
+    </section>
+  </main>
+</div>
+
+<script type="module" src="/documents.js"></script>
+</body>
+</html>
