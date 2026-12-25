@@ -12,7 +12,7 @@
  * re-reads; writes are still synchronous and still atomic, because a debounced
  * write trades durability for a millisecond and this is someone's chat history.
  */
-import { mkdirSync, readFileSync, writeFileSync, renameSync, existsSync, readdirSync, unlinkSync, openSync, fsyncSync, closeSync, lstatSync, realpathSync, fstatSync, readSync, copyFileSync, chmodSync, constants } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync, renameSync, existsSync, readdirSync, unlinkSync, openSync, fchmodSync, fsyncSync, closeSync, lstatSync, realpathSync, fstatSync, readSync, copyFileSync, chmodSync, constants } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { config } from "./config.js";
 import { MEMORY_VERSION, memoryScope, migrateMemory, validFact, createFact } from "./memory/provenance.js";
@@ -49,20 +49,16 @@ function atomicWrite(path, text) {
   mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
   const tmp = `${target}.${process.pid}.tmp`;
   try {
-    writeFileSync(tmp, text, { encoding: "utf8", mode: 0o600 });
-    try { chmodSync(tmp, 0o600); } catch { /* Windows ACLs handle user ownership */ }
-    // Without the fsync, a power cut between write and rename can leave a
-    // zero-length file where a conversation used to be: the rename is durable,
-    // the data behind it is not.
+    const fd = openSync(tmp, "w", 0o600);
     try {
-      const fd = openSync(tmp, "r");
-      try {
-        fsyncSync(fd);
-      } finally {
-        closeSync(fd);
-      }
-    } catch {
-      /* some filesystems refuse to fsync; the rename is still atomic */
+      try { fchmodSync(fd, 0o600); } catch { /* Windows ACLs handle user ownership */ }
+      writeFileSync(fd, text, "utf8");
+      // Without the fsync, a power cut between write and rename can leave a
+      // zero-length file where a conversation used to be: the rename is durable,
+      // the data behind it is not.
+      try { fsyncSync(fd); } catch { /* some filesystems refuse to fsync; the rename is still atomic */ }
+    } finally {
+      closeSync(fd);
     }
     renameSync(tmp, target);
   } catch (err) {

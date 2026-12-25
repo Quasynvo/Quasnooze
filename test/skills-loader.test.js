@@ -744,3 +744,28 @@ test("a backup can never carry an approval: the instruction registry is not in t
   const payloadKeys = source.slice(source.indexOf("const payload = {"), source.indexOf("if (includeTelemetry)"));
   assert.equal(/instruction|skillsDir|enabled/i.test(payloadKeys), false, "the backup payload mentions instruction skills");
 });
+
+test("enableSkill writes skills-enabled.json atomically and refuses a symlinked enablement file", async (t) => {
+  const { symlinkSync, readdirSync, statSync, readFileSync: rf, writeFileSync: wf } = await import("node:fs");
+  const { ENABLED_FILE } = await import("../src/skills/loader.js");
+  const dir = registry(t);
+  writeSkill(dir, manifest({ id: "atomic-skill", version: "1.0.0" }));
+  enableSkill("atomic-skill", { dir });
+  const files = readdirSync(dir);
+  assert.ok(files.includes(ENABLED_FILE));
+  assert.ok(!files.some((f) => f.endsWith(".tmp")), "no leftover tmp files");
+  if (process.platform !== "win32") {
+    assert.equal(statSync(join(dir, ENABLED_FILE)).mode & 0o777, 0o600);
+  }
+
+  const linkDir = registry(t);
+  writeSkill(linkDir, manifest({ id: "linked-skill", version: "1.0.0" }));
+  const target = join(linkDir, "decoy.txt");
+  wf(target, "keep");
+  symlinkSync(target, join(linkDir, ENABLED_FILE));
+  assert.throws(
+    () => enableSkill("linked-skill", { dir: linkDir }),
+    (err) => err instanceof InstructionSkillError && /symbolic link/i.test(err.message),
+  );
+  assert.equal(rf(target, "utf8"), "keep");
+});

@@ -16,7 +16,7 @@
  *     means, and including it by default makes the archive bigger and stranger.
  *   - It does not upload anything or write outside the path you name.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync } from "node:fs";
+import { closeSync, existsSync, fchmodSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { config, ROOT } from "./config.js";
 import { loadPersonas, exportMemory, loadReminders, loadSchedules, listSessions, loadSession } from "./store.js";
@@ -100,8 +100,27 @@ export function writeExport({ path, includeTelemetry = false } = {}) {
   const json = `${JSON.stringify(doc, null, 2)}\n`;
   if (path) {
     const abs = resolve(path);
-    mkdirSync(dirname(abs), { recursive: true });
-    writeFileSync(abs, json, { mode: 0o600 });
+    try {
+      if (lstatSync(abs).isSymbolicLink()) throw new Error(`refusing to overwrite symbolic link: ${abs}`);
+    } catch (err) {
+      if (err?.code !== "ENOENT") throw err;
+    }
+    mkdirSync(dirname(abs), { recursive: true, mode: 0o700 });
+    const tmp = `${abs}.${process.pid}.tmp`;
+    try {
+      const fd = openSync(tmp, "w", 0o600);
+      try {
+        try { fchmodSync(fd, 0o600); } catch { /* Windows ACLs handle user ownership */ }
+        writeFileSync(fd, json, "utf8");
+        try { fsyncSync(fd); } catch { /* some filesystems refuse fsync */ }
+      } finally {
+        closeSync(fd);
+      }
+      renameSync(tmp, abs);
+    } catch (err) {
+      try { unlinkSync(tmp); } catch { /* best-effort tmp cleanup */ }
+      throw err;
+    }
     return { path: abs, bytes: Buffer.byteLength(json), counts: doc.counts };
   }
   return { path: null, bytes: Buffer.byteLength(json), counts: doc.counts, json };

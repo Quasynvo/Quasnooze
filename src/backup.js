@@ -27,7 +27,7 @@
  * test/cost-ledger.test.js proves it stays that way.
  */
 import { createHash } from "node:crypto";
-import { closeSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, writeFileSync, existsSync } from "node:fs";
+import { closeSync, fchmodSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync, existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { config } from "./config.js";
 import {
@@ -130,13 +130,32 @@ export function buildBackup({ includeTelemetry = false } = {}) {
   };
 }
 
+function atomicWriteOwnerFile(abs, content, what = "file") {
+  assertNoSymlink(abs, what);
+  mkdirSync(dirname(abs), { recursive: true, mode: 0o700 });
+  const tmp = `${abs}.${process.pid}.tmp`;
+  try {
+    const fd = openSync(tmp, "w", 0o600);
+    try {
+      try { fchmodSync(fd, 0o600); } catch { /* Windows ACLs handle user ownership */ }
+      writeFileSync(fd, content, "utf8");
+      try { fsyncSync(fd); } catch { /* some filesystems refuse fsync */ }
+    } finally {
+      closeSync(fd);
+    }
+    renameSync(tmp, abs);
+  } catch (err) {
+    try { unlinkSync(tmp); } catch { /* best-effort tmp cleanup */ }
+    throw err;
+  }
+}
+
 /** Write the backup. Returns a summary, not the document. */
 export function writeBackup({ path, includeTelemetry = false } = {}) {
   const doc = buildBackup({ includeTelemetry });
   const json = `${JSON.stringify(doc, null, 2)}\n`;
   const abs = resolve(path);
-  mkdirSync(dirname(abs), { recursive: true });
-  writeFileSync(abs, json, { mode: 0o600 });
+  atomicWriteOwnerFile(abs, json, "backup destination");
   return {
     path: abs,
     bytes: Buffer.byteLength(json),
@@ -274,15 +293,7 @@ function assertNoSymlink(path, what) {
 /** Atomic, contained write for whole-collection replaces. */
 function writeCollection(name, rows) {
   const target = join(config.dataDir, name);
-  assertNoSymlink(target, name);
-  mkdirSync(config.dataDir, { recursive: true, mode: 0o700 });
-  const tmp = `${target}.${process.pid}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify(rows, null, 2)}\n`, { mode: 0o600 });
-  try {
-    const fd = openSync(tmp, "r");
-    try { fsyncSync(fd); } finally { closeSync(fd); }
-  } catch { /* some filesystems refuse fsync */ }
-  renameSync(tmp, target);
+  atomicWriteOwnerFile(target, `${JSON.stringify(rows, null, 2)}\n`, name);
   invalidate(target);
 }
 
@@ -346,7 +357,7 @@ export function restoreBackup(backup, { mode = "merge", pre = true } = {}) {
 
   if (pre) {
     const prePath = join(config.dataDir, `pre-restore-${stamp()}.json`);
-    writeFileSync(prePath, `${JSON.stringify(buildBackup(), null, 2)}\n`, { mode: 0o600 });
+    atomicWriteOwnerFile(prePath, `${JSON.stringify(buildBackup(), null, 2)}\n`, "pre-restore backup");
     result.preRestore = prePath;
   }
 

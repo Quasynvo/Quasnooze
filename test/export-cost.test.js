@@ -188,4 +188,20 @@ test("the report is readable and never claims a precise number it cannot know", 
   assert.equal(json.days, 30);
 });
 
+test("writeExport refuses symbolic link destination and leaves no tmp files", async () => {
+  const { symlinkSync, readdirSync, unlinkSync } = await import("node:fs");
+  const target = join(dataDir, "export-target.json");
+  const link = join(dataDir, "export-link.json");
+  writeFileSync(target, "keep");
+  symlinkSync(target, link);
+  try {
+    assert.throws(() => writeExport({ path: link }), /symbolic link/i);
+    assert.equal(readFileSync(target, "utf8"), "keep");
+    assert.ok(!readdirSync(dataDir).some((f) => f.endsWith(".tmp")));
+  } finally {
+    try { unlinkSync(link); } catch {}
+    try { unlinkSync(target); } catch {}
+  }
+});
+
 process.on("exit", () => rmSync(dataDir, { recursive: true, force: true }));

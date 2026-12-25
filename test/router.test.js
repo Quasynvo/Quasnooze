@@ -144,6 +144,29 @@ test("the plan is the ordered list of what would be tried", () => {
   assert.deepEqual(router.plan, ["ollama", "openai"]);
 });
 
+test("caller onDelta errors propagate without blaming the backend or retrying fallback", async () => {
+  const callbackError = new TypeError("ui render crashed");
+  const attempts = [];
+  const primary = fake("ollama", (messages, options) => {
+    options.onDelta("partial");
+    return { content: "partial", provider: "ollama", toolCalls: [] };
+  });
+  const secondary = fake("openai", okWith("openai", "should not run"));
+  const router = new ResilientRouter([primary, secondary], {
+    now: ticks(),
+    onAttempt: (record) => attempts.push(record),
+  });
+
+  await assert.rejects(
+    router.run([{ role: "user", content: "hi" }], {
+      onDelta: () => { throw callbackError; },
+    }),
+    (err) => err === callbackError,
+  );
+  assert.equal(secondary.calls, 0);
+  assert.equal(attempts.length, 0);
+});
+
 /* ───────────────────────── classification ───────────────────────── */
 
 test("HTTP statuses become the codes that describe them", () => {
