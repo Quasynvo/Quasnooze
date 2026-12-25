@@ -288,6 +288,43 @@ the visualiser draws. There is no model and no dependency:
   it authenticates nobody. Background listening still needs the Windows voice host,
   and the gate is off by default.
 
+### The semantic layer (issue #177)
+
+Silence is a bad proxy for "finished": people pause mid-sentence, and they also
+stop talking without pausing. A fixed silence window picks one failure and lives
+with it. `createSemanticEndpointer()` composes a small on-device classifier on
+top of the detector above, so the endpoint is decided by **two layers**:
+
+1. **The VAD detector** (`createEndpointer`) still owns onset, the max-utterance
+   cap and the min-speech discard. It segments the utterance and, with no
+   semantic signal at all, falls back to the exact 300 ms silence window above.
+2. **The semantic classifier** (`createSemanticTurnDetector`) reads the same
+   local features the pipeline already has — trailing-silence length, recent
+   speech rate, whether the partial transcript ends in a conjunction,
+   preposition or article, and the pitch drop from the analyser's bands — and
+   returns **two outputs, `likelyDone` and `confidence`**. The UI renders the
+   listening state from them, so a person can see it is still waiting.
+
+The safety rule is the whole design: **a wrong endpoint is worse than a slow
+one.** When the classifier is confident the turn is done, it ends the turn
+*early*, inside the silence window; when it is uncertain it **waits** rather than
+guessing. A **hard ceiling of ~1.5 s** means the classifier can never hold a
+turn open indefinitely — even when it is uncertain, the endpoint fires by then.
+With no semantic signal (no transcript word, no pitch), the layer does not guess
+at all and behaves exactly like the fixed-window detector. Passing
+`enabled: false` restores `voice-02` behaviour bit-for-bit.
+
+**This is a heuristic, not comprehension.** It pattern-matches local cues; it
+does not understand language or intention, and it is not a speech classifier. A
+noisy room or an unusual voice can still fool it, which is why confidence gates
+every early end and the ceiling bounds every wait. The labelled-corpus contract
+(`node scripts/evaluate-semantic-turn.js`, also in `doctor --json`) publishes
+cut-off and false-end rates side by side: false end-of-turn under 8%, median
+endpoint latency at or under 250 ms, and cut-off not regressed versus the
+fixed-window baseline. The corpus is hand-authored frame scripts, so those
+numbers measure the fixture and the shipped endpointers — not a real microphone
+in a real room.
+
 ## Wake gating: a trigger, not a lock
 
 There is an optional "Hey Quasnooze" gate on the browser path
@@ -539,7 +576,10 @@ flattering direction, and a reader who can open the code, run the test and hear 
 - Not a cross-device latency benchmark. The budget table above is measured on one machine, and
   `firstAudioMs` is recorded only when a caller can supply it — in the browser it is null, never 0.
 - Not a noise-robust endpointing model. The local detector thresholds loudness with hysteresis;
-  a noisy room makes it worse, and `docs/VOICE.md` says so rather than claiming clean segments.
+  a noisy room makes it worse, and `docs/VOICE.md` says so rather than claiming clean segments. The
+  semantic layer on top (issue #177) is a heuristic over local cues, not comprehension: it can
+  still be fooled, which is why confidence gates every early end and a ~1.5 s ceiling bounds every
+  wait.
 - Not a local streaming pipeline by default. `harness-13`'s adapter is opt-in (`QUASNOOZE_VOICE_STREAM=on`)
   and loopback-only; with it off, dictation is buffered and the streaming partials do not exist. The
   optional Whisper adapter remains request/response, and nothing here turns it into a stream.

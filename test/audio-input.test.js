@@ -130,6 +130,138 @@ test('endpointing: reset forgets the utterance, so a stopped session cannot leak
   assert.equal(endpoint.length, 0, 'a reset endpointer endpointed silence that was never speech');
 });
 
+/* ── semantic end-of-turn detection (issue #177): a classifier, not a timer ──
+   The layer reads local features only — trailing silence, speech rate, the last
+   word of the partial transcript, and the analyser's pitch drop — and returns
+   two numbers. A wrong endpoint is worse than a slow one, so it waits when it
+   is uncertain and a hard ceiling keeps a turn from hanging open forever.     */
+
+import {
+  createSemanticEndpointer, createSemanticTurnDetector, SEMANTIC_TURN_DEFAULTS,
+  CONTINUATION_WORDS, lastWordOf,
+} from '../public/audio-input.js';
+
+/** Frames carrying the local features the classifier reads, no microphone. */
+function semFrames(script, { frameMs = 60 } = {}) {
+  let at = 0;
+  return script.flatMap(([level, ms, pitch, transcript]) => {
+    const count = Math.max(1, Math.round(ms / frameMs));
+    return Array.from({ length: count }, () => ({ level, at: (at += frameMs), pitch, transcript }));
+  });
+}
+
+function semEndpointOf(script, options = {}) {
+  const endpointer = createSemanticEndpointer(options);
+  const events = [];
+  for (const frame of semFrames(script)) {
+    const event = endpointer.push(frame.level, frame.at, frame);
+    if (event) events.push(event);
+  }
+  return { events, endpointer };
+}
+
+test('the classifier returns two outputs, likelyDone and confidence, from local features', () => {
+  const detector = createSemanticTurnDetector();
+  const verdict = detector.push({ trailingSilenceMs: 200, speechMs: 800, transcript: 'open the garage', pitch: 120, at: 1000 });
+  assert.equal(typeof verdict.likelyDone, 'boolean');
+  assert.equal(typeof verdict.confidence, 'number');
+  assert.ok(verdict.confidence >= 0 && verdict.confidence <= 1);
+  assert.equal(verdict.hasSignal, true);
+  // A word-final transcript plus trailing silence is a confident "done".
+  assert.equal(verdict.likelyDone, true);
+  assert.ok(verdict.confidence >= SEMANTIC_TURN_DEFAULTS.confidenceThreshold);
+});
+
+test('a continuation word holds the turn open: the classifier does not guess done', () => {
+  for (const word of ['and', 'the', 'of', 'to', 'but']) {
+    assert.ok(CONTINUATION_WORDS.has(word), `${word} should be a continuation word`);
+  }
+  const detector = createSemanticTurnDetector();
+  // Pitch drop and silence are present, but the phrase ends mid-thought.
+  const verdict = detector.push({ trailingSilenceMs: 400, speechMs: 900, transcript: 'open the garage and', pitch: 100, at: 1300 });
+  assert.equal(verdict.likelyDone, false, 'a phrase ending in "and" was declared done');
+  assert.ok(verdict.confidence < SEMANTIC_TURN_DEFAULTS.confidenceThreshold);
+});
+
+test('the classifier uses only local features: it never reaches for the network', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync('public/audio-input.js', 'utf8');
+  // The semantic module must not fetch, open a socket, or reference a remote.
+  assert.doesNotMatch(source, /fetch\s*\(|XMLHttpRequest|WebSocket|navigator\.sendBeacon/,
+    'the classifier reaches for the network');
+  // …and its inputs are the local features named in the issue, nothing else.
+  const detector = createSemanticTurnDetector();
+  const original = globalThis.fetch;
+  globalThis.fetch = () => { throw new Error('must not fetch'); };
+  try {
+    detector.push({ trailingSilenceMs: 100, speechMs: 500, transcript: 'hello', pitch: 100, at: 600 });
+  } finally { globalThis.fetch = original; }
+});
+
+test('lastWordOf lowercases, strips punctuation, and takes the final word', () => {
+  assert.equal(lastWordOf('Open the Garage.'), 'garage');
+  assert.equal(lastWordOf('  hello, world!  '), 'world');
+  assert.equal(lastWordOf(''), '');
+  assert.equal(lastWordOf(undefined), '');
+});
+
+test('no semantic signal falls back to the exact voice-02 silence window', () => {
+  // Speech then silence, with no pitch and no transcript: the layer must not
+  // hold the turn open, and must end on the fixed silence window, not a guess.
+  const { events } = semEndpointOf([[0.2, 600], [0.01, 1200]]);
+  const endpoint = events.find((e) => e.type === 'endpoint');
+  assert.equal(endpoint.reason, 'silence');
+  assert.ok(endpoint.endpointMs >= ENDPOINTER_DEFAULTS.silenceMs);
+  assert.ok(endpoint.endpointMs <= ENDPOINTER_DEFAULTS.silenceMs + 60);
+});
+
+test('a confident sentence-final cue ends the turn early, before the silence window', () => {
+  // Pitch drops from 200 to 100 Hz and the transcript ends in a content word,
+  // so the classifier is confident well inside the 300 ms silence window.
+  const { events } = semEndpointOf([
+    [0.3, 300, 200, 'open the garage'],
+    [0.3, 200, 100, 'open the garage'],
+    [0.01, 600, 0, null],
+  ]);
+  const endpoint = events.find((e) => e.type === 'endpoint');
+  assert.equal(endpoint.reason, 'semantic');
+  assert.ok(endpoint.endpointMs < ENDPOINTER_DEFAULTS.silenceMs, `fired after ${endpoint.endpointMs} ms, no earlier than the silence window`);
+  assert.equal(endpoint.discarded, false);
+  assert.ok(endpoint.confidence >= SEMANTIC_TURN_DEFAULTS.confidenceThreshold);
+});
+
+test('the hard ceiling holds even when the classifier is uncertain', () => {
+  // The transcript ends in a continuation word: signal is present but the
+  // classifier is not confident, so it holds — until the ceiling forces an end.
+  const { events } = semEndpointOf([
+    [0.3, 400, 200, 'open the garage and'],
+    [0.3, 200, 100, 'open the garage and'],
+    [0.01, 2000, 0, 'open the garage and'],
+  ]);
+  const endpoint = events.find((e) => e.type === 'endpoint');
+  assert.equal(endpoint.reason, 'ceiling');
+  assert.ok(endpoint.endpointMs >= SEMANTIC_TURN_DEFAULTS.ceilingMs, `ceiling fired after ${endpoint.endpointMs} ms`);
+  assert.ok(endpoint.endpointMs <= SEMANTIC_TURN_DEFAULTS.ceilingMs + 60, `ceiling fired after ${endpoint.endpointMs} ms, past the window`);
+});
+
+test('disabling the classifier restores exact voice-02 behaviour', () => {
+  const script = [[0.2, 300], [0.05, 400], [0.2, 300], [0.01, 1200]];
+  const disabled = createSemanticEndpointer({ enabled: false });
+  const base = createEndpointer();
+  const run = (endpointer) => semFrames(script).map((f) => endpointer.push(f.level, f.at, f)).filter(Boolean);
+  assert.deepEqual(run(disabled), run(base), 'a disabled semantic endpointer diverged from voice-02');
+});
+
+test('the semantic endpointer keeps the voice-02 interface and discard rule', () => {
+  const { events } = semEndpointOf([[0.2, 120], [0.01, 1200]]);
+  const endpoint = events.find((e) => e.type === 'endpoint');
+  assert.equal(endpoint.discarded, true, 'a blip was not discarded');
+  assert.ok(endpoint.speechMs < ENDPOINTER_DEFAULTS.minSpeechMs);
+  // The max-utterance cap still applies on top of the semantic layer.
+  const capped = semEndpointOf([[0.2, 2000]], { maxUtteranceMs: 900 });
+  assert.equal(capped.events.find((e) => e.type === 'endpoint').reason, 'max-length');
+});
+
 /* ─────────── partials are provisional; only the final is a message ──────── */
 
 test('partials replace each other and never become the committed text', () => {
