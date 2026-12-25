@@ -1,5 +1,6 @@
 param(
     [string]$NodeVersion = "22.22.0",
+    [string]$AppVersion = "",
     [string]$OutDir = "dist",
     [string]$StageDir = "build\win-stage",
     [switch]$SkipInstaller
@@ -8,8 +9,14 @@ $ErrorActionPreference = 'Stop'
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $pkg = Get-Content (Join-Path $repoRoot 'package.json') -Raw | ConvertFrom-Json
-$appVersion = [string]$pkg.version
+$appVersion = if (-not [string]::IsNullOrWhiteSpace($AppVersion)) { $AppVersion.Trim() } else { [string]$pkg.version }
 if ([string]::IsNullOrWhiteSpace($appVersion)) { throw 'Could not read version from package.json.' }
+$gitSha = ""
+if ($env:GITHUB_SHA) {
+    $gitSha = $env:GITHUB_SHA.Trim()
+} else {
+    try { $gitSha = (git -C $repoRoot rev-parse HEAD 2>$null | Out-String).Trim() } catch {}
+}
 
 $stageAbs = if ([IO.Path]::IsPathRooted($StageDir)) { $StageDir } else { Join-Path $repoRoot $StageDir }
 $outAbs = if ([IO.Path]::IsPathRooted($OutDir)) { $OutDir } else { Join-Path $repoRoot $OutDir }
@@ -168,10 +175,13 @@ if (-not $SkipInstaller) {
 $manifest = [ordered]@{
     product = "Quasnooze"
     version = $appVersion
+    appVersion = $appVersion
+    gitCommitSha = $gitSha
     channel = "alpha"
     signed = $false
     signingNote = "Unsigned development Alpha build; no publisher certificate configured."
     builtAt = (Get-Date).ToUniversalTime().ToString("o")
+    osVersion = [System.Environment]::OSVersion.VersionString
     bundledNodeVersion = $bundledNodeVersion.Trim()
     bundledNodeVerifiedFromOfficialSha = $downloadedNode
     stagedFileCount = $stageFiles.Count

@@ -907,6 +907,19 @@ export function saveOnboardingState(state) {
   return state;
 }
 
+/* ───────────────────────── document library state ───────────────────────── */
+
+const DOCUMENT_LIBRARY_FILE = join(DATA, "documents-library.json");
+
+export function loadDocumentLibrary() {
+  return readJson(DOCUMENT_LIBRARY_FILE, null);
+}
+
+export function saveDocumentLibrary(state) {
+  atomicWrite(DOCUMENT_LIBRARY_FILE, JSON.stringify(state, null, 2));
+  return state;
+}
+
 /* ─────────────────── file-action journal (the undo record) ────────────── */
 
 /**

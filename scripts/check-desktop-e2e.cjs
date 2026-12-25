@@ -361,6 +361,37 @@ function readJsonFile(filePath, fallback) {
     activePage = chat;
     passed.push('Phase 4 Step 4: 8-screen /onboarding.html runs live diagnostics & persists real Step 7 task');
 
+    // Phase 5A: Private Document Intelligence real-backend Chromium E2E
+    const docFolder = path.join(workspaceDir, 'sample-docs');
+    const fsModule = require('node:fs');
+    fsModule.mkdirSync(docFolder, { recursive: true });
+    fsModule.writeFileSync(path.join(docFolder, 'roadmap-v1.md'), 'Project Aurora target budget: $1,200 USD.\nDraft milestone.');
+    fsModule.writeFileSync(path.join(docFolder, 'roadmap-v2.md'), 'Project Aurora target budget: $1,750 USD.\nConfirmed local-first launch.');
+
+    const docPage = await context.newPage();
+    activePage = docPage;
+    await docPage.goto(`${base}/documents.html`);
+    await docPage.locator('#folderPath').fill(docFolder);
+    await docPage.locator('#folderLabel').fill('Sample Docs');
+    await docPage.locator('#addFolderBtn').click();
+    await docPage.locator('#folderFeedback').getByText(/Added & indexed/i).waitFor();
+    assert.equal(await docPage.locator('#statFiles').innerText(), '2');
+    await docPage.locator('#queryInput').fill('Project Aurora budget');
+    await docPage.locator('#askBtn').click();
+    await docPage.locator('#answerBadge').getByText(/Grounded/i).waitFor();
+    await docPage.locator('#answerWarnings').getByText(/Conflicting numeric/i).waitFor();
+    // Click citation to verify freshness preview
+    await docPage.locator('#answerCitations button').first().click();
+    await docPage.locator('#previewBadge').getByText('Fresh').waitFor();
+    if (screenshotDir) await docPage.screenshot({ path: path.join(screenshotDir, 'e2e-documents.png'), fullPage: true });
+    // Revoke folder and confirm purge
+    await docPage.getByRole('button', { name: 'Revoke' }).click();
+    await docPage.locator('#folderFeedback').getByText(/revoked/i).waitFor();
+    assert.equal(await docPage.locator('#statFiles').innerText(), '0');
+    await docPage.close();
+    activePage = chat;
+    passed.push('Phase 5A: /documents.html indexes folder, answers with verified citations, detects conflict, previews fresh file & revokes');
+
     // Journey 13: FULL SERVER RESTART & persisted state recovery!
     await stopBackend(backend);
     backend = startBackend({ port, dataDir, workspaceDir });

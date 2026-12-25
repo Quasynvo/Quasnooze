@@ -47,17 +47,74 @@ function hasPlaywright() {
   return probe.status === 0;
 }
 
-function loadInstallerReport() {
-  if (!installerReportPath || !existsSync(installerReportPath)) return null;
+function currentGitSha() {
+  const r = spawnSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" });
+  return r.status === 0 ? r.stdout.trim() : "";
+}
+
+function currentAppVersion() {
   try {
-    return JSON.parse(readFileSync(installerReportPath, "utf8"));
+    return String(JSON.parse(readFileSync("package.json", "utf8")).version || "");
   } catch {
-    return null;
+    return "";
+  }
+}
+
+const REQUIRED_REPORT_FIELDS = [
+  "gitCommitSha",
+  "appVersion",
+  "installerFile",
+  "installerSha256",
+  "generatedAt",
+  "osVersion",
+  "testEnvironment",
+  "classifications",
+];
+
+function validateInstallerReport(raw, { expectedSha, expectedVersion, allowStale = false }) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { valid: false, reason: "Installer report is malformed or not a JSON object." };
+  }
+  const missing = REQUIRED_REPORT_FIELDS.filter((k) => !raw[k]);
+  if (missing.length) {
+    return { valid: false, reason: `Installer report missing required provenance fields: ${missing.join(", ")}.` };
+  }
+  if (!/^[a-f0-9]{64}$/i.test(String(raw.installerSha256))) {
+    return { valid: false, reason: "Installer report contains an invalid installerSha256." };
+  }
+  if (expectedVersion && String(raw.appVersion) !== String(expectedVersion)) {
+    return { valid: false, reason: `Installer report version (${raw.appVersion}) does not match current package.json (${expectedVersion}).` };
+  }
+  if (!allowStale && expectedSha && String(raw.gitCommitSha).toLowerCase() !== expectedSha.toLowerCase()) {
+    return {
+      valid: false,
+      reason: `Installer report commit (${String(raw.gitCommitSha).slice(0, 7)}) does not match evaluated HEAD (${expectedSha.slice(0, 7)}). Re-run Windows installer CI on this commit.`,
+    };
+  }
+  return { valid: true, report: raw };
+}
+
+function loadInstallerReport() {
+  if (!installerReportPath) return { provided: false, valid: false, report: null, reason: "" };
+  if (!existsSync(installerReportPath)) {
+    return { provided: true, valid: false, report: null, reason: `Report file not found: ${installerReportPath}` };
+  }
+  try {
+    const parsed = JSON.parse(readFileSync(installerReportPath, "utf8"));
+    const check = validateInstallerReport(parsed, {
+      expectedSha: currentGitSha(),
+      expectedVersion: currentAppVersion(),
+      allowStale: argv.includes("--allow-stale-report"),
+    });
+    return { provided: true, ...check };
+  } catch (err) {
+    return { provided: true, valid: false, report: null, reason: `Failed to parse installer report JSON: ${err.message}` };
   }
 }
 
 const rec = recommendOllamaModel({ totalMemBytes: os.totalmem() });
-const instReport = loadInstallerReport();
+const instEvidence = loadInstallerReport();
+const instReport = instEvidence.valid ? instEvidence.report : null;
 
 // Core deterministic checks
 const testsRes = runStep(process.execPath, ["--test"]);
@@ -99,26 +156,34 @@ const installerFilesExist = existsSync("installer/windows/Quasnooze.iss")
 
 const winPackStatus = instReport?.classifications?.installer === "INSTALLER GENERATED"
   ? "PASS"
-  : installerFilesExist ? "PARTIAL" : "FAIL";
+  : instEvidence.provided && !instEvidence.valid
+    ? "FAIL"
+    : installerFilesExist ? "PARTIAL" : "FAIL";
 const winPackSummary = instReport?.classifications?.installer === "INSTALLER GENERATED"
-  ? `${instReport.installerFile} generated (${instReport.installerSizeMb} MB, unsigned dev build).`
-  : installerFilesExist
-    ? "Packaging scripts, launcher, icon, and Inno Setup definition present; pass --installer-report from Windows CI run."
-    : "Windows installer files missing.";
+  ? `${instReport.installerFile} generated (${instReport.installerSizeMb} MB, commit ${String(instReport.gitCommitSha).slice(0, 7)}, unsigned dev build).`
+  : instEvidence.provided && !instEvidence.valid
+    ? `REJECTED installer report: ${instEvidence.reason}`
+    : installerFilesExist
+      ? "Packaging scripts, launcher, icon, and Inno Setup definition present; pass --installer-report from matching Windows CI run."
+      : "Windows installer files missing.";
 
 const winInstallStatus = instReport?.classifications?.installation === "INSTALLATION PASSED"
   ? "PASS"
-  : "NOT_RUN";
+  : instEvidence.provided && !instEvidence.valid ? "FAIL" : "NOT_RUN";
 const winInstallSummary = instReport?.classifications?.installation === "INSTALLATION PASSED"
-  ? "Isolated silent install, upgrade/repair data preservation, and clean uninstall passed on windows-latest."
-  : "Requires Windows installer CI artifact report or Windows 10/11 install test.";
+  ? "Isolated silent install, genuine upgrade/repair checks, and clean uninstall passed on windows-latest."
+  : instEvidence.provided && !instEvidence.valid
+    ? `REJECTED installer report: ${instEvidence.reason}`
+    : "Requires build-matched Windows installer CI artifact report or Windows 10/11 install test.";
 
 const startupStatus = instReport?.classifications?.launch === "APPLICATION LAUNCH PASSED"
   ? "PASS"
-  : "NOT_RUN";
+  : instEvidence.provided && !instEvidence.valid ? "FAIL" : "NOT_RUN";
 const startupSummary = instReport?.classifications?.launch === "APPLICATION LAUNCH PASSED"
   ? `Installed Quasnooze.exe started in ${instReport.metrics?.coldStartupToHealthMs ?? "?"} ms.`
-  : "Not yet exercised against the packaged Windows executable in this environment.";
+  : instEvidence.provided && !instEvidence.valid
+    ? `REJECTED installer report: ${instEvidence.reason}`
+    : "Not yet exercised against the packaged Windows executable in this environment.";
 
 let realAiStatus = "NOT_RUN";
 let realAiSummary = "Opt-in: run with --real-model when Ollama and a local model (e.g. qwen3:4b) are installed.";
@@ -155,7 +220,7 @@ const categories = [
   { id: "reminders", label: "Reminder management & scheduling", mandatory: true, status: apiDomainRes.ok ? "PASS" : "FAIL", summary: "Create, edit, cancel, scheduler fire, and persistence verified." },
   { id: "flagship_workflows", label: "Flagship workflows (5A/5B/5C)", mandatory: true, status: "PARTIAL", summary: "Core undo/journal & tools exist; end-to-end consumer workflows scheduled for Phase 5A/5B/5C." },
   { id: "accessibility", label: "Keyboard & dialog accessibility", mandatory: true, status: a11yStatus, summary: a11ySummary },
-  { id: "recovery", label: "Crash/restart & upgrade recovery", mandatory: true, status: instReport?.classifications?.upgradeRepair?.startsWith("PASSED") ? "PASS" : "PARTIAL", summary: instReport?.classifications?.upgradeRepair || "Atomic writes + stop/restart handling implemented; full Windows upgrade test runs in windows-installer CI." },
+  { id: "recovery", label: "Crash/restart, upgrade & repair recovery", mandatory: true, status: (instReport?.classifications?.upgradeFromPreviousVersion?.startsWith("PASSED") && instReport?.classifications?.sameVersionRepair?.startsWith("PASSED")) ? "PASS" : (instEvidence.provided && !instEvidence.valid ? "FAIL" : "PARTIAL"), summary: instReport?.classifications?.upgradeFromPreviousVersion ? `${instReport.classifications.upgradeFromPreviousVersion}; repair: ${instReport.classifications.sameVersionRepair}` : (instEvidence.provided && !instEvidence.valid ? `REJECTED: ${instEvidence.reason}` : "Atomic writes + stop/restart handling implemented; genuine 0.9.0->current upgrade + missing-file repair run in windows-installer CI.") },
   { id: "user_testing", label: "Independent user acceptance testing", mandatory: true, status: "NOT_RUN", summary: "Pending independent Windows laptop users (Phase 8)." },
 ];
 
