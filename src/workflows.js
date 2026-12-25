@@ -15,7 +15,7 @@
  *   - Imported workflows remain disabled until reviewed.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { closeSync, fsyncSync, fstatSync, mkdirSync, openSync, readSync, unlinkSync, writeSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { isProtectedPath, isSensitiveEnvFile, isWithin } from "./path-containment.js";
 import { DAYS, parseCadence } from "./schedules.js";
@@ -385,12 +385,15 @@ export function parseWorkflowRequest(rawText) {
   };
 }
 
+const MAX_TRIGGER_RECORDS = 2000;
+
 function defaultState() {
   return {
-    version: 1,
+    version: 2,
     schedulesPaused: false,
     workflows: [],
     executions: [],
+    triggerRecords: {},
     updatedAt: null,
   };
 }
@@ -450,7 +453,7 @@ export function createWorkflowEngine({
 } = {}) {
   let teachingSession = null;
   const activeRuns = new Map(); // executionId -> { abortController, pauseRequested }
-  const recentTriggerKeys = new Set();
+  const activeTriggerKeys = new Set(); // in-process concurrent trigger lock
 
   function getState() {
     const raw = loadState?.();
@@ -460,14 +463,63 @@ export function createWorkflowEngine({
       ...raw,
       workflows: Array.isArray(raw.workflows) ? raw.workflows : [],
       executions: Array.isArray(raw.executions) ? raw.executions : [],
+      triggerRecords: raw.triggerRecords && typeof raw.triggerRecords === "object" && !Array.isArray(raw.triggerRecords)
+        ? { ...raw.triggerRecords }
+        : {},
     };
+  }
+
+  function pruneTriggerRecords(records) {
+    const entries = Object.entries(records || {});
+    if (entries.length <= MAX_TRIGGER_RECORDS) return records;
+    // Never evict in_flight or recovery_required records; evict oldest completed/failed first.
+    const protectedEntries = entries.filter(([, v]) => v?.status === "in_flight" || v?.status === "recovery_required");
+    const evictable = entries
+      .filter(([, v]) => v?.status !== "in_flight" && v?.status !== "recovery_required")
+      .sort((a, b) => String(a[1]?.finishedAt || a[1]?.startedAt || "").localeCompare(String(b[1]?.finishedAt || b[1]?.startedAt || "")));
+    const keepEvictableCount = Math.max(0, MAX_TRIGGER_RECORDS - protectedEntries.length);
+    const kept = [...protectedEntries, ...evictable.slice(-keepEvictableCount)];
+    return Object.fromEntries(kept);
   }
 
   function persist(state) {
     state.updatedAt = new Date().toISOString();
     state.executions = state.executions.slice(-MAX_EXECUTIONS);
+    state.triggerRecords = pruneTriggerRecords(state.triggerRecords);
     saveState(state);
     return state;
+  }
+
+  function reconcileInterruptedExecutions(state = null) {
+    const target = state || getState();
+    let changed = false;
+    const now = new Date().toISOString();
+    for (const exec of target.executions) {
+      if (exec.status === "RUNNING" && !activeRuns.has(exec.executionId)) {
+        exec.status = "RECOVERY_REQUIRED";
+        exec.verified = false;
+        exec.finishedAt = now;
+        const stepLabel = exec.checkpoint?.inFlightStep?.action || "unknown step";
+        exec.recoveryOptions = [
+          `Previous run was interrupted during "${stepLabel}" — inspect side effects before resuming.`,
+          "Do NOT automatically repeat uncertain consequential actions.",
+        ];
+        if (exec.triggerKey && target.triggerRecords[exec.triggerKey]) {
+          target.triggerRecords[exec.triggerKey].status = "recovery_required";
+          target.triggerRecords[exec.triggerKey].finishedAt = now;
+        }
+        changed = true;
+      }
+    }
+    for (const [, rec] of Object.entries(target.triggerRecords)) {
+      if (rec?.status === "in_flight" && !activeRuns.has(rec.executionId)) {
+        rec.status = "recovery_required";
+        rec.finishedAt = now;
+        changed = true;
+      }
+    }
+    if (changed) persist(target);
+    return changed;
   }
 
   function createWorkflow(input, { imported = false } = {}) {
@@ -828,25 +880,81 @@ export function createWorkflowEngine({
         return { ok: true, verified: true, evidence: `Built summary (${text.length} chars, ${citations.length} source citation(s)).`, summary: `${text.length} char summary`, data: { text, citations } };
       }
       case "report.save": {
-        const folder = resolve(String(args.folder || ""));
+        const rawFolder = String(args.folder || "").trim();
         const fileName = String(args.fileName || "workflow-report.md").replace(/[<>:"/\\|?*\x00-\x1f]/g, "-");
-        if (!args.folder) return { ok: true, verified: true, skipped: true, evidence: "No report folder supplied; skipped saving.", summary: "Skipped" };
+        if (!rawFolder) {
+          if (step.required) {
+            return { ok: false, verified: false, error: "Required report folder is missing." };
+          }
+          return {
+            ok: true,
+            verified: false,
+            skipped: true,
+            evidence: "Optional report folder not supplied; step skipped (not counted as verified).",
+            summary: "Skipped (optional)",
+          };
+        }
+        const folder = resolve(rawFolder);
         if (services.isApprovedFolder && !services.isApprovedFolder(folder)) {
           return { ok: false, verified: false, error: "Report folder is not inside an approved directory." };
         }
         const target = resolve(join(folder, fileName));
         if (!isWithin(folder, target)) return { ok: false, verified: false, error: "Report filename escaped target folder." };
         mkdirSync(dirname(target), { recursive: true });
+        const expectedBuf = Buffer.from(ctx.lastSummary || "No summary generated.", "utf8");
+        const expectedSha256 = createHash("sha256").update(expectedBuf).digest("hex");
+        let fd = null;
+        let created = false;
+        let actualBuf = null;
         try {
-          writeFileSync(target, ctx.lastSummary || "No summary generated.", { flag: "wx", encoding: "utf8" });
+          fd = openSync(target, "wx+", 0o600);
+          created = true;
+          writeSync(fd, expectedBuf, 0, expectedBuf.byteLength);
+          fsyncSync(fd);
+          // Independent read-back verification on the exact same open file descriptor (no TOCTOU race).
+          const st = fstatSync(fd);
+          actualBuf = Buffer.alloc(st.size);
+          let offset = 0;
+          while (offset < st.size) {
+            const n = readSync(fd, actualBuf, offset, st.size - offset, offset);
+            if (n <= 0) break;
+            offset += n;
+          }
+          actualBuf = actualBuf.subarray(0, offset);
+          closeSync(fd);
+          fd = null;
         } catch (err) {
+          if (fd !== null) {
+            try { closeSync(fd); } catch { /* ignore */ }
+          }
           if (err?.code === "EEXIST") {
             return { ok: false, verified: false, error: "Report file already exists; refusing to silently overwrite." };
           }
-          return { ok: false, verified: false, error: `Failed to write report: ${err.message}` };
+          if (created) {
+            try { unlinkSync(target); } catch { /* surface error below */ }
+          }
+          return { ok: false, verified: false, error: `Interrupted or failed report write: ${err.message}` };
         }
-        const readBack = existsSync(target);
-        return { ok: readBack, verified: readBack, evidence: readBack ? `Verified report written to ${fileName}.` : "Report read-back failed.", summary: `Saved ${fileName}`, data: { path: target } };
+        const actualSha256 = createHash("sha256").update(actualBuf).digest("hex");
+        const intact = isWithin(folder, resolve(target))
+          && actualBuf.byteLength === expectedBuf.byteLength
+          && actualSha256 === expectedSha256
+          && actualBuf.equals(expectedBuf);
+        if (!intact) {
+          return {
+            ok: false,
+            verified: false,
+            error: `Report content integrity mismatch after write (expected sha256:${expectedSha256.slice(0, 12)}, got sha256:${actualSha256.slice(0, 12)}).`,
+            data: { path: target, expectedSha256, actualSha256 },
+          };
+        }
+        return {
+          ok: true,
+          verified: true,
+          evidence: `Independently verified report (${actualBuf.byteLength} bytes, sha256:${actualSha256.slice(0, 12)}, fsynced) at ${fileName}.`,
+          summary: `Verified ${fileName}`,
+          data: { path: target, bytes: actualBuf.byteLength, sha256: actualSha256, fsynced: true },
+        };
       }
       default:
         return { ok: false, verified: false, error: `Unsupported action "${step.action}".` };
@@ -861,20 +969,41 @@ export function createWorkflowEngine({
     triggerSource = "manual",
     resumeExecutionId = null,
     idempotencyKey = "",
+    executionId: requestedExecutionId = "",
   }) {
     const state = getState();
+    reconcileInterruptedExecutions(state);
     const wf = state.workflows.find((w) => w.id === workflowId);
     if (!wf) throw new Error("Workflow not found.");
     if (triggerSource === "schedule" && (state.schedulesPaused || !wf.enabled)) {
       return { skipped: true, reason: "Schedule is disabled or paused." };
     }
-    if (idempotencyKey && recentTriggerKeys.has(idempotencyKey)) {
-      return { skipped: true, reason: "Duplicate trigger ignored (idempotency guard)." };
+
+    const triggerKey = String(idempotencyKey || (requestedExecutionId ? `exec:${requestedExecutionId}` : "")).trim();
+    if (triggerKey && !resumeExecutionId) {
+      if (activeTriggerKeys.has(triggerKey)) {
+        return {
+          skipped: true,
+          duplicate: true,
+          reason: "Duplicate concurrent trigger ignored (persistent idempotency guard).",
+        };
+      }
+      const prior = state.triggerRecords[triggerKey];
+      if (prior && ["in_flight", "completed", "recovery_required"].includes(prior.status)) {
+        return {
+          skipped: true,
+          duplicate: true,
+          priorExecutionId: prior.executionId,
+          priorStatus: prior.status,
+          priorWorkflowVersion: prior.workflowVersion,
+          reason: prior.status === "recovery_required"
+            ? "Previous trigger outcome is uncertain (recovery required); refusing automatic replay."
+            : "Duplicate trigger ignored (durable idempotency record).",
+        };
+      }
+      activeTriggerKeys.add(triggerKey);
     }
-    if (idempotencyKey) {
-      recentTriggerKeys.add(idempotencyKey);
-      if (recentTriggerKeys.size > 500) recentTriggerKeys.delete(recentTriggerKeys.values().next().value);
-    }
+    try {
 
     // Resolve and validate typed parameters
     const resolvedParams = {};
@@ -931,7 +1060,16 @@ export function createWorkflowEngine({
       ? state.executions.find((e) => e.executionId === resumeExecutionId && e.workflowId === wf.id)
       : null;
 
-    const executionId = existingExec ? existingExec.executionId : `exec-${Date.now().toString(36)}-${randomBytes(3).toString("hex")}`;
+    if (existingExec && existingExec.workflowVersion !== wf.version) {
+      throw new Error(`Cannot resume execution ${existingExec.executionId}: workflow changed from v${existingExec.workflowVersion} to v${wf.version}. Start a fresh preview instead.`);
+    }
+    if (existingExec && existingExec.status === "RECOVERY_REQUIRED") {
+      throw new Error(`Execution ${existingExec.executionId} requires manual recovery before continuing.`);
+    }
+
+    const executionId = existingExec
+      ? existingExec.executionId
+      : (requestedExecutionId ? String(requestedExecutionId).trim() : `exec-${Date.now().toString(36)}-${randomBytes(3).toString("hex")}`);
     const startIndex = existingExec ? existingExec.stepResults.filter((r) => r.status === "completed" || r.status === "skipped").length : 0;
 
     const exec = existingExec || {
@@ -940,6 +1078,7 @@ export function createWorkflowEngine({
       workflowName: wf.name,
       workflowVersion: wf.version,
       triggerSource,
+      triggerKey: triggerKey || "",
       status: "RUNNING",
       startedAt: new Date().toISOString(),
       finishedAt: null,
@@ -955,6 +1094,17 @@ export function createWorkflowEngine({
     }
     exec.status = "RUNNING";
     if (!existingExec) state.executions.push(exec);
+    if (triggerKey && !existingExec) {
+      state.triggerRecords[triggerKey] = {
+        triggerKey,
+        executionId,
+        workflowId: wf.id,
+        workflowVersion: wf.version,
+        status: "in_flight",
+        startedAt: exec.startedAt,
+        finishedAt: null,
+      };
+    }
     persist(state);
 
     const abortController = new AbortController();
@@ -988,9 +1138,19 @@ export function createWorkflowEngine({
           break;
         }
         if (!evalCondition(step.when, ctx)) {
-          exec.stepResults.push({ stepId: step.id, action: step.action, label: step.label, status: "skipped", reason: `Condition "${step.when}" not met.` });
+          exec.stepResults.push({ stepId: step.id, action: step.action, label: step.label, status: "skipped", verified: false, reason: `Condition "${step.when}" not met.` });
+          if (step.required) allRequiredVerified = false;
           continue;
         }
+
+        // Durable pre-side-effect checkpoint before executing any step
+        exec.checkpoint = {
+          nextIndex: i,
+          inFlightStep: { stepId: step.id, action: step.action, startedAt: new Date().toISOString() },
+          lastPlan: ctx.lastPlan,
+          lastSummary: ctx.lastSummary,
+        };
+        persist(state);
 
         let attempt = 0;
         let out = null;
@@ -1006,7 +1166,7 @@ export function createWorkflowEngine({
 
         if (out?.pauseForApproval) {
           exec.stepResults.push({ stepId: step.id, action: step.action, label: step.label, status: "awaiting_approval", message: out.message || "Approval required." });
-          exec.checkpoint = { nextIndex: i, lastPlan: ctx.lastPlan, lastSummary: ctx.lastSummary };
+          exec.checkpoint = { nextIndex: i, inFlightStep: null, lastPlan: ctx.lastPlan, lastSummary: ctx.lastSummary };
           exec.recoveryOptions = ["Approve and resume from this checkpoint", "Cancel execution without modifying files"];
           finalStatus = "AWAITING_APPROVAL";
           allRequiredVerified = false;
@@ -1014,7 +1174,7 @@ export function createWorkflowEngine({
         }
 
         if (out?.ok) {
-          if (step.required && !out.verified) allRequiredVerified = false;
+          if (step.required && (!out.verified || out.skipped)) allRequiredVerified = false;
           ctx.stepOutputs[step.id] = { ok: true, label: step.label, summary: out.summary, data: out.data };
           if (ctx.lastBatch?.batchId) exec.undoBatchId = ctx.lastBatch.batchId;
           exec.stepResults.push({
@@ -1022,14 +1182,14 @@ export function createWorkflowEngine({
             action: step.action,
             label: step.label,
             status: out.skipped ? "skipped" : "completed",
-            verified: Boolean(out.verified),
+            verified: Boolean(out.verified) && !out.skipped,
             evidence: out.evidence || "",
             summary: out.summary || "",
             attempts: attempt,
             data: step.action === "summary.build" ? { text: out.data?.text } : undefined,
           });
           // Durable checkpoint after every step
-          exec.checkpoint = { nextIndex: i + 1, lastPlan: ctx.lastPlan, lastSummary: ctx.lastSummary };
+          exec.checkpoint = { nextIndex: i + 1, inFlightStep: null, lastPlan: ctx.lastPlan, lastSummary: ctx.lastSummary };
           persist(state);
         } else {
           exec.stepResults.push({
@@ -1041,6 +1201,7 @@ export function createWorkflowEngine({
             error: out?.error || "Step failed.",
             attempts: attempt,
           });
+          exec.checkpoint = { nextIndex: i, inFlightStep: null, lastPlan: ctx.lastPlan, lastSummary: ctx.lastSummary };
           if (step.required) {
             finalStatus = exec.stepResults.some((r) => r.status === "completed") ? "PARTIALLY_COMPLETED" : "FAILED";
             allRequiredVerified = false;
@@ -1060,6 +1221,13 @@ export function createWorkflowEngine({
     exec.status = finalStatus;
     exec.verified = finalStatus === "VERIFIED";
     exec.finishedAt = new Date().toISOString();
+    if (exec.triggerKey && state.triggerRecords[exec.triggerKey]) {
+      const recStatus = finalStatus === "RECOVERY_REQUIRED"
+        ? "recovery_required"
+        : (finalStatus === "FAILED" || finalStatus === "CANCELLED" ? "failed" : "completed");
+      state.triggerRecords[exec.triggerKey].status = recStatus;
+      state.triggerRecords[exec.triggerKey].finishedAt = exec.finishedAt;
+    }
     wf.lastExecution = { executionId: exec.executionId, status: exec.status, at: exec.finishedAt, verified: exec.verified };
     wf.status = finalStatus === "VERIFIED" ? "READY" : finalStatus;
     if (triggerSource === "schedule") {
@@ -1068,6 +1236,9 @@ export function createWorkflowEngine({
     }
     persist(state);
     return exec;
+    } finally {
+      if (triggerKey && !resumeExecutionId) activeTriggerKeys.delete(triggerKey);
+    }
   }
 
   function controlRun(executionId, action) {
@@ -1086,6 +1257,7 @@ export function createWorkflowEngine({
 
   function getOverview() {
     const state = getState();
+    reconcileInterruptedExecutions(state);
     return {
       schedulesPaused: state.schedulesPaused,
       actions: ACTION_CATALOG,
@@ -1098,6 +1270,7 @@ export function createWorkflowEngine({
         nextRunAt: w.enabled && !state.schedulesPaused ? computeNextRun(w.trigger, { enabled: true, skipOnce: w.skipNextRun }) : null,
       })),
       executions: [...state.executions].reverse().slice(0, 60),
+      triggerRecordCount: Object.keys(state.triggerRecords || {}).length,
     };
   }
 
@@ -1118,6 +1291,7 @@ export function createWorkflowEngine({
     checkDrift,
     executeWorkflow,
     controlRun,
+    reconcileInterruptedExecutions,
     parseWorkflowRequest,
   };
 }
