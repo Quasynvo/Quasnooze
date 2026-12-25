@@ -214,6 +214,8 @@ jobs:
           if ($docHtml -notmatch "Documents") { throw "documents.html missing expected content." }
           $orgHtml = (Invoke-WebRequest -Uri "http://127.0.0.1:$port/organize.html" -UseBasicParsing).Content
           if ($orgHtml -notmatch "Organize") { throw "organize.html missing expected content." }
+          $wfHtml = (Invoke-WebRequest -Uri "http://127.0.0.1:$port/workflows.html" -UseBasicParsing).Content
+          if ($wfHtml -notmatch "Workflow Studio") { throw "workflows.html missing expected content." }
           $diag = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/system/diagnostics"
           Write-Host "SAME-SOURCE VERSION TRANSITION SIMULATION 0.9.0 -> $($manifest.appVersion) PASSED (all 6 data stores preserved; historical binary upgrade PENDING)"
 

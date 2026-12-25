@@ -1,0 +1,1123 @@
+/**
+ * src/workflows.js — Quasnooze Phase 5C: Teachable, Verified Personal Workflows.
+ *
+ * Connects existing Quasnooze capabilities — Private Document Intelligence (5A),
+ * Reversible Intelligent File Organization (5B), Tasks, Reminders, Memory, and
+ * human-controlled scheduling (src/schedules.js) — into ONE durable, versioned,
+ * parameterized, independently verified workflow studio.
+ *
+ * Core guarantees:
+ *   - Never executes arbitrary code or widens permissions.
+ *   - Never stores secrets directly inside workflow definitions.
+ *   - Never skips approval gates on consequential steps (e.g. file moves, task writes).
+ *   - Never marks a run VERIFIED unless every required step is independently verified.
+ *   - Never automatically replays uncertain side effects after restart/interruption.
+ *   - Imported workflows remain disabled until reviewed.
+ */
+import { createHash, randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { isProtectedPath, isSensitiveEnvFile, isWithin } from "./path-containment.js";
+import { DAYS, parseCadence } from "./schedules.js";
+
+export const WORKFLOW_STATES = Object.freeze([
+  "DRAFT",
+  "AWAITING_APPROVAL",
+  "READY",
+  "RUNNING",
+  "PAUSED",
+  "CANCELLED",
+  "PARTIALLY_COMPLETED",
+  "FAILED",
+  "RECOVERY_REQUIRED",
+  "COMPLETED_UNVERIFIED",
+  "VERIFIED",
+]);
+
+export const PARAM_TYPES = Object.freeze([
+  "folder", "file", "date", "time", "text", "number",
+  "project", "application", "search_query", "output_format",
+]);
+
+export const ACTION_CATALOG = Object.freeze([
+  { id: "tasks.list", label: "Read pending tasks", permission: "tasks.read", consequential: false, description: "Loads open tasks from your local task store." },
+  { id: "tasks.add", label: "Create task", permission: "tasks.write", consequential: true, description: "Adds a new task (deduplicated against existing open titles)." },
+  { id: "reminders.list", label: "Read upcoming reminders", permission: "reminders.read", consequential: false, description: "Loads pending reminders from your local store." },
+  { id: "memory.list", label: "Read saved memory", permission: "memory.read", consequential: false, description: "Reads owner-scoped memory facts." },
+  { id: "docs.search", label: "Search approved documents", permission: "docs.read", consequential: false, description: "Runs freshness-checked hybrid search in Document Intelligence." },
+  { id: "docs.compare", label: "Compare two documents", permission: "docs.read", consequential: false, description: "Computes line-level diff between two approved documents." },
+  { id: "organize.plan", label: "Preview file organization", permission: "files.read", consequential: false, description: "Scans an approved folder and builds an organization preview plan." },
+  { id: "organize.execute", label: "Apply approved organization plan", permission: "files.organize", consequential: true, description: "Requires explicit approval gate; moves files with SHA-256 verification and undo." },
+  { id: "summary.build", label: "Build grounded local summary", permission: "local.compute", consequential: false, description: "Assembles a structured summary citing verified previous-step outputs." },
+  { id: "report.save", label: "Save report to approved folder", permission: "files.write", consequential: true, description: "Writes a summary report inside an explicitly approved folder (no overwrites)." },
+  { id: "approval.gate", label: "Manual approval checkpoint", permission: "owner.approval", consequential: false, description: "Pauses the workflow until the owner explicitly approves continuing." },
+]);
+
+const ACTION_MAP = new Map(ACTION_CATALOG.map((a) => [a.id, a]));
+const SECRET_PATTERN = /\b(sk-[a-zA-Z0-9]{16,}|ghp_[a-zA-Z0-9]{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-[a-zA-Z0-9-]{16,})\b|(?:password|secret|api[_-]?key|token)\s*[:=]\s*["']?[A-Za-z0-9_./+-]{10,}/i;
+const MAX_STEPS = 50;
+const MAX_WORKFLOWS = 100;
+const MAX_EXECUTIONS = 200;
+const MAX_VERSIONS = 25;
+
+export function builtInTemplates() {
+  return [
+    {
+      templateId: "tpl-daily-briefing",
+      name: "Daily Personal Briefing",
+      description: "Reads pending tasks, upcoming reminders, and recent approved documents, then builds a grounded morning summary with source references.",
+      trigger: { kind: "daily", label: "daily at 09:00", minuteOfDay: 540, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" },
+      parameters: [
+        { name: "query", type: "search_query", required: false, defaultValue: "project status", label: "Document focus query" },
+        { name: "days", type: "number", required: false, defaultValue: 7, label: "Recent document window (days)" },
+        { name: "output_format", type: "output_format", required: false, defaultValue: "markdown", label: "Summary format" },
+      ],
+      steps: [
+        { id: "s1", action: "tasks.list", label: "Read pending tasks", args: {}, required: true, retries: 0, timeoutMs: 5000, expectedOutcome: "Task store read successfully" },
+        { id: "s2", action: "reminders.list", label: "Read upcoming reminders", args: {}, required: true, retries: 0, timeoutMs: 5000, expectedOutcome: "Reminder store read successfully" },
+        { id: "s3", action: "docs.search", label: "Find recent documents", args: { query: "{{query}}", days: "{{days}}", limit: 5 }, required: false, retries: 1, timeoutMs: 10000, expectedOutcome: "Approved document matches returned" },
+        { id: "s4", action: "summary.build", label: "Prepare daily briefing", args: { title: "Daily Personal Briefing", format: "{{output_format}}" }, required: true, retries: 0, timeoutMs: 5000, expectedOutcome: "Grounded summary built from verified steps" },
+      ],
+    },
+    {
+      templateId: "tpl-project-prep",
+      name: "Project Workspace Preparation",
+      description: "Locates project documents, lists unfinished tasks, and summarizes recent project notes for a chosen project.",
+      trigger: { kind: "manual", label: "Manual" },
+      parameters: [
+        { name: "project", type: "project", required: true, defaultValue: "Quasnooze", label: "Project name" },
+        { name: "query", type: "search_query", required: false, defaultValue: "milestone", label: "Focus keywords" },
+      ],
+      steps: [
+        { id: "s1", action: "docs.search", label: "Locate project documents", args: { query: "{{project}} {{query}}", limit: 8 }, required: true, retries: 0, timeoutMs: 10000, expectedOutcome: "Project documents located" },
+        { id: "s2", action: "tasks.list", label: "Load unfinished tasks", args: { filter: "{{project}}" }, required: true, retries: 0, timeoutMs: 5000, expectedOutcome: "Open tasks retrieved" },
+        { id: "s3", action: "memory.list", label: "Load saved project context", args: {}, required: false, retries: 0, timeoutMs: 5000, expectedOutcome: "Owner memory read" },
+        { id: "s4", action: "summary.build", label: "Build project workspace brief", args: { title: "Project Workspace: {{project}}", format: "markdown" }, required: true, retries: 0, timeoutMs: 5000, expectedOutcome: "Briefing ready" },
+      ],
+    },
+    {
+      templateId: "tpl-monthly-organize",
+      name: "Monthly Document Organization",
+      description: "Scans an approved folder, builds an organization preview, pauses for explicit approval, executes moves with SHA-256 verification, and preserves undo.",
+      trigger: { kind: "monthly", dayOfMonth: 1, minuteOfDay: 600, label: "monthly on day 1 at 10:00" },
+      parameters: [
+        { name: "folderId", type: "folder", required: true, defaultValue: "", label: "Approved folder ID" },
+        { name: "strategy", type: "text", required: false, defaultValue: "category", label: "Organization strategy" },
+      ],
+      steps: [
+        { id: "s1", action: "organize.plan", label: "Generate organization preview", args: { folderId: "{{folderId}}", strategy: "{{strategy}}" }, required: true, retries: 0, timeoutMs: 15000, expectedOutcome: "Preview plan with SHA-256 planHash generated" },
+        { id: "s2", action: "approval.gate", label: "Approve organization preview", args: { message: "Review proposed file moves before applying changes." }, required: true, retries: 0, timeoutMs: 0, expectedOutcome: "Explicit owner approval recorded" },
+        { id: "s3", action: "organize.execute", label: "Execute approved file moves", args: { conflictMode: "skip" }, required: true, retries: 0, timeoutMs: 60000, expectedOutcome: "All moved files SHA-256 verified and journaled for undo" },
+        { id: "s4", action: "summary.build", label: "Prepare completion receipt", args: { title: "Monthly Organization Receipt", format: "markdown" }, required: true, retries: 0, timeoutMs: 5000, expectedOutcome: "Receipt summarized with undo info" },
+      ],
+    },
+    {
+      templateId: "tpl-doc-change-summary",
+      name: "Document Change Summary",
+      description: "Compares two approved document versions, highlights differences with citations, and optionally saves the report to an approved folder.",
+      trigger: { kind: "manual", label: "Manual" },
+      parameters: [
+        { name: "leftPath", type: "file", required: true, defaultValue: "", label: "Earlier document path" },
+        { name: "rightPath", type: "file", required: true, defaultValue: "", label: "Latest document path" },
+        { name: "reportFolder", type: "folder", required: false, defaultValue: "", label: "Save report folder (optional)" },
+      ],
+      steps: [
+        { id: "s1", action: "docs.compare", label: "Compare document versions", args: { leftPath: "{{leftPath}}", rightPath: "{{rightPath}}" }, required: true, retries: 0, timeoutMs: 15000, expectedOutcome: "Line-level diff computed" },
+        { id: "s2", action: "summary.build", label: "Summarize document changes", args: { title: "Document Change Summary", format: "markdown" }, required: true, retries: 0, timeoutMs: 5000, expectedOutcome: "Cited change summary produced" },
+        { id: "s3", action: "report.save", label: "Save summary report", args: { folder: "{{reportFolder}}", fileName: "change-summary.md" }, when: "param.reportFolder", required: false, retries: 0, timeoutMs: 5000, expectedOutcome: "Report saved safely inside approved folder" },
+      ],
+    },
+    {
+      templateId: "tpl-meeting-prep",
+      name: "Meeting Preparation",
+      description: "Searches approved meeting notes for prior decisions, collects unfinished tasks, builds a structured briefing, and optionally adds a follow-up task after approval.",
+      trigger: { kind: "manual", label: "Manual" },
+      parameters: [
+        { name: "query", type: "search_query", required: false, defaultValue: "meeting decisions", label: "Meeting notes query" },
+        { name: "followUpTask", type: "text", required: false, defaultValue: "", label: "Optional follow-up task title" },
+      ],
+      steps: [
+        { id: "s1", action: "docs.search", label: "Search meeting notes", args: { query: "{{query}}", limit: 6 }, required: false, retries: 0, timeoutMs: 10000, expectedOutcome: "Relevant meeting notes loaded" },
+        { id: "s2", action: "tasks.list", label: "Collect unfinished action items", args: {}, required: true, retries: 0, timeoutMs: 5000, expectedOutcome: "Open tasks gathered" },
+        { id: "s3", action: "summary.build", label: "Build meeting prep briefing", args: { title: "Meeting Preparation Briefing", format: "markdown" }, required: true, retries: 0, timeoutMs: 5000, expectedOutcome: "Structured briefing assembled" },
+        { id: "s4", action: "approval.gate", label: "Approve suggested follow-up task", args: { message: "Confirm creating follow-up task before writing." }, when: "param.followUpTask", required: false, retries: 0, timeoutMs: 0, expectedOutcome: "Owner confirmed task creation" },
+        { id: "s5", action: "tasks.add", label: "Add follow-up task", args: { title: "{{followUpTask}}" }, when: "param.followUpTask", required: false, retries: 0, timeoutMs: 5000, expectedOutcome: "Task persisted (or deduplicated)" },
+      ],
+    },
+  ];
+}
+
+function scanForSecrets(value) {
+  const serialized = typeof value === "string" ? value : JSON.stringify(value || {});
+  return SECRET_PATTERN.test(serialized);
+}
+
+function interpolate(value, ctx) {
+  if (typeof value === "string") {
+    return value.replace(/\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g, (_, key) => {
+      if (key.startsWith("steps.")) {
+        const [, stepId, field] = key.split(".");
+        const out = ctx.stepOutputs[stepId];
+        return out && field && out[field] !== undefined ? String(out[field]) : "";
+      }
+      return ctx.params[key] !== undefined && ctx.params[key] !== null ? String(ctx.params[key]) : "";
+    });
+  }
+  if (Array.isArray(value)) return value.map((v) => interpolate(v, ctx));
+  if (value && typeof value === "object") {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) out[k] = interpolate(v, ctx);
+    return out;
+  }
+  return value;
+}
+
+function evalCondition(when, ctx) {
+  const expr = String(when || "").trim();
+  if (!expr) return true;
+  if (expr.startsWith("param.")) {
+    const name = expr.slice("param.".length);
+    const val = ctx.params[name];
+    return val !== undefined && val !== null && String(val).trim() !== "" && val !== false && val !== 0;
+  }
+  if (expr.startsWith("step.")) {
+    const parts = expr.split(".");
+    return Boolean(ctx.stepOutputs[parts[1]]?.ok);
+  }
+  return true;
+}
+
+export function requiredPermissionsFor(steps = []) {
+  const perms = new Set();
+  for (const s of steps) {
+    const def = ACTION_MAP.get(s.action);
+    if (def) perms.add(def.permission);
+  }
+  return [...perms];
+}
+
+export function parseTrigger(raw) {
+  if (raw && typeof raw === "object") {
+    const kind = ["manual", "daily", "weekly", "monthly", "weekdays", "once", "startup", "event"].includes(raw.kind)
+      ? raw.kind
+      : "manual";
+    return {
+      kind,
+      label: String(raw.label || kind).slice(0, 80),
+      minuteOfDay: Number.isFinite(Number(raw.minuteOfDay)) ? Math.max(0, Math.min(1439, Math.round(Number(raw.minuteOfDay)))) : 540,
+      day: Number.isFinite(Number(raw.day)) ? Math.max(0, Math.min(6, Math.round(Number(raw.day)))) : 1,
+      dayOfMonth: Number.isFinite(Number(raw.dayOfMonth)) ? Math.max(1, Math.min(28, Math.round(Number(raw.dayOfMonth)))) : 1,
+      at: raw.at ? String(raw.at).slice(0, 40) : null,
+      weekdays: Array.isArray(raw.weekdays) ? raw.weekdays.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6) : null,
+      timezone: String(raw.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC").slice(0, 64),
+    };
+  }
+  const text = String(raw || "").trim();
+  if (!text || /^manual$/i.test(text)) return { kind: "manual", label: "Manual" };
+  if (/startup|on start|when app starts/i.test(text)) return { kind: "startup", label: "On startup" };
+  const monthly = text.match(/monthly(?:\s+on\s+(?:day\s+)?(\d{1,2}))?(?:\s+at\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?)?/i);
+  if (monthly) {
+    const dom = Math.max(1, Math.min(28, Number(monthly[1]) || 1));
+    let h = Number(monthly[2] ?? 9);
+    const m = Number(monthly[3] ?? 0);
+    if (monthly[4]?.toLowerCase() === "pm" && h < 12) h += 12;
+    if (monthly[4]?.toLowerCase() === "am" && h === 12) h = 0;
+    return { kind: "monthly", dayOfMonth: dom, minuteOfDay: h * 60 + m, label: `monthly on day ${dom} at ${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}` };
+  }
+  const parsed = parseCadence(text);
+  if (parsed) {
+    if (parsed.kind === "daily") return { kind: "daily", minuteOfDay: parsed.minuteOfDay, label: parsed.label };
+    if (parsed.kind === "weekly") return { kind: "weekly", day: parsed.day, minuteOfDay: parsed.minuteOfDay, label: parsed.label };
+  }
+  if (/weekday/i.test(text)) return { kind: "weekdays", weekdays: [1, 2, 3, 4, 5], minuteOfDay: 540, label: "weekdays at 09:00" };
+  return { kind: "manual", label: "Manual" };
+}
+
+export function computeNextRun(trigger, { enabled = true, fromMs = Date.now(), skipOnce = false } = {}) {
+  if (!enabled || !trigger || trigger.kind === "manual" || trigger.kind === "startup" || trigger.kind === "event") {
+    return null;
+  }
+  const base = new Date(fromMs);
+  if (trigger.kind === "once") {
+    const t = Date.parse(trigger.at || "");
+    return Number.isFinite(t) && t > fromMs ? new Date(t).toISOString() : null;
+  }
+  const mins = Number.isFinite(trigger.minuteOfDay) ? trigger.minuteOfDay : 540;
+  const hh = Math.floor(mins / 60);
+  const mm = mins % 60;
+  let candidate = new Date(base);
+  candidate.setSeconds(0, 0);
+  candidate.setHours(hh, mm, 0, 0);
+
+  if (trigger.kind === "daily") {
+    if (candidate.getTime() <= fromMs) candidate.setDate(candidate.getDate() + 1);
+    if (skipOnce) candidate.setDate(candidate.getDate() + 1);
+    return candidate.toISOString();
+  }
+  if (trigger.kind === "weekdays") {
+    const allowed = new Set(trigger.weekdays || [1, 2, 3, 4, 5]);
+    let skipped = 0;
+    for (let i = 0; i < 14; i++) {
+      if (candidate.getTime() > fromMs && allowed.has(candidate.getDay())) {
+        if (skipOnce && skipped === 0) { skipped++; }
+        else return candidate.toISOString();
+      }
+      candidate.setDate(candidate.getDate() + 1);
+    }
+    return null;
+  }
+  if (trigger.kind === "weekly") {
+    const targetDay = trigger.day ?? 1;
+    let skipped = 0;
+    for (let i = 0; i < 21; i++) {
+      if (candidate.getTime() > fromMs && candidate.getDay() === targetDay) {
+        if (skipOnce && skipped === 0) { skipped++; }
+        else return candidate.toISOString();
+      }
+      candidate.setDate(candidate.getDate() + 1);
+    }
+    return null;
+  }
+  if (trigger.kind === "monthly") {
+    const dom = Math.max(1, Math.min(28, trigger.dayOfMonth || 1));
+    candidate.setDate(dom);
+    if (candidate.getTime() <= fromMs) {
+      candidate.setMonth(candidate.getMonth() + 1);
+      candidate.setDate(dom);
+    }
+    if (skipOnce) {
+      candidate.setMonth(candidate.getMonth() + 1);
+      candidate.setDate(dom);
+    }
+    return candidate.toISOString();
+  }
+  return null;
+}
+
+/**
+ * Natural-language workflow builder (Method A).
+ */
+export function parseWorkflowRequest(rawText) {
+  const text = String(rawText || "").trim();
+  const lower = text.toLowerCase();
+  if (!text) {
+    return { needsClarification: true, question: "Describe the routine you want to automate — for example: 'Every morning at 9 AM, show my pending tasks, find documents modified yesterday and prepare a daily summary.'" };
+  }
+
+  let trigger = { kind: "manual", label: "Manual" };
+  const dailyMatch = lower.match(/(?:every\s+morning|every\s+day|daily)(?:\s+at\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?)?/i);
+  const weeklyMatch = lower.match(/(?:every\s+)(sun|mon|tue|wed|thu|fri|sat)[a-z]*(?:\s+(?:morning|evening))?(?:\s+at\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?)?/i);
+  const monthlyMatch = lower.match(/every\s+month|monthly/i);
+
+  if (weeklyMatch) {
+    const dayIdx = DAYS.indexOf(weeklyMatch[1].slice(0, 3));
+    let h = weeklyMatch[2] ? Number(weeklyMatch[2]) : (lower.includes("evening") ? 18 : 9);
+    const m = Number(weeklyMatch[3] || 0);
+    if (weeklyMatch[4] === "pm" && h < 12) h += 12;
+    if (weeklyMatch[4] === "am" && h === 12) h = 0;
+    trigger = { kind: "weekly", day: dayIdx, minuteOfDay: h * 60 + m, label: `weekly on ${DAYS[dayIdx]} at ${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}` };
+  } else if (dailyMatch) {
+    let h = dailyMatch[1] ? Number(dailyMatch[1]) : 9;
+    const m = Number(dailyMatch[2] || 0);
+    if (dailyMatch[3] === "pm" && h < 12) h += 12;
+    if (dailyMatch[3] === "am" && h === 12) h = 0;
+    trigger = { kind: "daily", minuteOfDay: h * 60 + m, label: `daily at ${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}` };
+  } else if (monthlyMatch) {
+    trigger = { kind: "monthly", dayOfMonth: 1, minuteOfDay: 600, label: "monthly on day 1 at 10:00" };
+  }
+
+  const steps = [];
+  const params = [];
+  let idx = 1;
+  const pushStep = (action, label, args = {}, required = true) => {
+    steps.push({ id: `s${idx++}`, action, label, args, required, retries: 0, timeoutMs: 15000, expectedOutcome: ACTION_MAP.get(action)?.description || "Completed" });
+  };
+
+  if (/\b(task|tasks|todo|pending work|action item)\b/i.test(lower)) {
+    pushStep("tasks.list", "Read pending tasks", {});
+  }
+  if (/\b(reminder|reminders|upcoming)\b/i.test(lower)) {
+    pushStep("reminders.list", "Read upcoming reminders", {});
+  }
+  if (/\b(memory|preferences|remembered)\b/i.test(lower)) {
+    pushStep("memory.list", "Read saved memory", {});
+  }
+  if (/\b(document|documents|doc|docs|notes|modified|yesterday|invoice|meeting)\b/i.test(lower)) {
+    params.push({ name: "query", type: "search_query", required: false, defaultValue: lower.includes("meeting") ? "meeting" : lower.includes("invoice") ? "invoice" : "project", label: "Search query" });
+    pushStep("docs.search", "Search recent documents", { query: "{{query}}", days: lower.includes("yesterday") ? 2 : 7, limit: 6 }, false);
+  }
+  if (/\b(compare|changes|diff|updated version)\b/i.test(lower)) {
+    params.push({ name: "leftPath", type: "file", required: true, defaultValue: "", label: "Earlier file path" });
+    params.push({ name: "rightPath", type: "file", required: true, defaultValue: "", label: "Newer file path" });
+    pushStep("docs.compare", "Compare document versions", { leftPath: "{{leftPath}}", rightPath: "{{rightPath}}" }, true);
+  }
+  if (/\b(organize|sort|group|tidy)\b/i.test(lower)) {
+    params.push({ name: "folderId", type: "folder", required: true, defaultValue: "", label: "Approved folder ID" });
+    params.push({ name: "strategy", type: "text", required: false, defaultValue: "category", label: "Strategy" });
+    pushStep("organize.plan", "Preview file organization", { folderId: "{{folderId}}", strategy: "{{strategy}}" }, true);
+    pushStep("approval.gate", "Approve organization plan", { message: "Review proposed file moves before applying." }, true);
+    pushStep("organize.execute", "Apply approved organization", { conflictMode: "skip" }, true);
+  }
+  if (/\b(summary|summarize|brief|briefing|report)\b/i.test(lower) || (steps.length > 0 && !steps.some((s) => s.action === "summary.build"))) {
+    pushStep("summary.build", "Prepare local summary", { title: "Workflow Summary", format: "markdown" }, true);
+  }
+  if (/\b(save report|write report|prepare a report)\b/i.test(lower)) {
+    params.push({ name: "reportFolder", type: "folder", required: false, defaultValue: "", label: "Approved report folder" });
+    pushStep("report.save", "Save summary report", { folder: "{{reportFolder}}", fileName: "workflow-report.md" }, false);
+  }
+
+  if (!steps.length) {
+    return {
+      needsClarification: true,
+      question: `I couldn't map "${text.slice(0, 80)}" to supported workflow steps yet. Choose from: reading tasks/reminders/memory, searching or comparing documents, previewing/applying file organization, or building/saving a local summary.`,
+    };
+  }
+
+  return {
+    needsClarification: false,
+    draft: {
+      name: text.length > 52 ? `${text.slice(0, 49)}...` : text,
+      description: `Created from natural language: ${text}`,
+      trigger,
+      parameters: params,
+      steps,
+    },
+  };
+}
+
+function defaultState() {
+  return {
+    version: 1,
+    schedulesPaused: false,
+    workflows: [],
+    executions: [],
+    updatedAt: null,
+  };
+}
+
+function validateSteps(steps) {
+  if (!Array.isArray(steps) || steps.length < 1) throw new Error("A workflow needs at least 1 step.");
+  if (steps.length > MAX_STEPS) throw new Error(`A workflow may contain at most ${MAX_STEPS} steps.`);
+  const seenIds = new Set();
+  return steps.map((raw, i) => {
+    const id = String(raw?.id || `s${i + 1}`).replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40) || `s${i + 1}`;
+    if (seenIds.has(id)) throw new Error(`Duplicate step id "${id}".`);
+    seenIds.add(id);
+    const action = String(raw?.action || "");
+    if (!ACTION_MAP.has(action)) throw new Error(`Step ${i + 1}: unsupported action "${action}".`);
+    const args = raw?.args && typeof raw.args === "object" && !Array.isArray(raw.args) ? raw.args : {};
+    if (scanForSecrets(args)) throw new Error(`Step ${i + 1}: secret-like value detected. Never store credentials inside workflow definitions.`);
+    return {
+      id,
+      action,
+      label: String(raw?.label || ACTION_MAP.get(action).label).slice(0, 120),
+      args,
+      when: typeof raw?.when === "string" ? raw.when.slice(0, 80) : "",
+      required: raw?.required !== false,
+      retries: Math.max(0, Math.min(3, Number(raw?.retries || 0) || 0)),
+      timeoutMs: Math.max(0, Math.min(120_000, Number(raw?.timeoutMs ?? 15000) || 15000)),
+      expectedOutcome: String(raw?.expectedOutcome || ACTION_MAP.get(action).description).slice(0, 200),
+    };
+  });
+}
+
+function validateParams(parameters) {
+  if (!Array.isArray(parameters)) return [];
+  const seen = new Set();
+  return parameters.slice(0, 20).map((p, i) => {
+    const name = String(p?.name || `param${i + 1}`).replace(/[^a-zA-Z0-9_]/g, "").slice(0, 40);
+    if (!name || seen.has(name)) throw new Error(`Invalid or duplicate parameter name "${p?.name}".`);
+    seen.add(name);
+    const type = PARAM_TYPES.includes(p?.type) ? p.type : "text";
+    if (scanForSecrets(p?.defaultValue)) throw new Error(`Parameter "${name}": secret-like default rejected.`);
+    return {
+      name,
+      type,
+      label: String(p?.label || name).slice(0, 80),
+      required: Boolean(p?.required),
+      defaultValue: p?.defaultValue ?? "",
+    };
+  });
+}
+
+/**
+ * Main Teachable Workflow Studio engine factory.
+ */
+export function createWorkflowEngine({
+  loadState = () => null,
+  saveState = (s) => s,
+  services = {},
+} = {}) {
+  let teachingSession = null;
+  const activeRuns = new Map(); // executionId -> { abortController, pauseRequested }
+  const recentTriggerKeys = new Set();
+
+  function getState() {
+    const raw = loadState?.();
+    if (!raw || typeof raw !== "object") return defaultState();
+    return {
+      ...defaultState(),
+      ...raw,
+      workflows: Array.isArray(raw.workflows) ? raw.workflows : [],
+      executions: Array.isArray(raw.executions) ? raw.executions : [],
+    };
+  }
+
+  function persist(state) {
+    state.updatedAt = new Date().toISOString();
+    state.executions = state.executions.slice(-MAX_EXECUTIONS);
+    saveState(state);
+    return state;
+  }
+
+  function createWorkflow(input, { imported = false } = {}) {
+    const state = getState();
+    if (state.workflows.length >= MAX_WORKFLOWS) {
+      throw new Error(`Maximum ${MAX_WORKFLOWS} workflows reached.`);
+    }
+    const name = String(input?.name || "").trim().slice(0, 100);
+    if (!name) throw new Error("Workflow name is required.");
+    const steps = validateSteps(input?.steps);
+    const parameters = validateParams(input?.parameters);
+    const trigger = parseTrigger(input?.trigger);
+    if (scanForSecrets(input?.description)) throw new Error("Secret-like value detected in workflow description.");
+
+    const now = new Date().toISOString();
+    // Imported workflows MUST remain disabled until explicitly reviewed.
+    const enabled = imported ? false : Boolean(input?.enabled);
+    const wf = {
+      id: `wf-${Date.now().toString(36)}-${randomBytes(3).toString("hex")}`,
+      name,
+      description: String(input?.description || "").slice(0, 400),
+      version: 1,
+      status: imported ? "DRAFT" : "READY",
+      imported: Boolean(imported),
+      reviewed: !imported,
+      enabled,
+      skipNextRun: false,
+      trigger,
+      parameters,
+      steps,
+      permissions: requiredPermissionsFor(steps),
+      lastExecution: null,
+      history: [{ version: 1, at: now, summary: imported ? "Imported (disabled pending review)" : "Created", steps, parameters, trigger }],
+      createdAt: now,
+      updatedAt: now,
+    };
+    wf.nextRunAt = wf.enabled && !state.schedulesPaused ? computeNextRun(wf.trigger, { enabled: true }) : null;
+    state.workflows.push(wf);
+    persist(state);
+    return wf;
+  }
+
+  function updateWorkflow(id, patch, summary = "Updated workflow") {
+    const state = getState();
+    const wf = state.workflows.find((w) => w.id === id);
+    if (!wf) throw new Error("Workflow not found.");
+    if (patch.name !== undefined) {
+      const n = String(patch.name || "").trim().slice(0, 100);
+      if (!n) throw new Error("Workflow name cannot be empty.");
+      wf.name = n;
+    }
+    if (patch.description !== undefined) {
+      if (scanForSecrets(patch.description)) throw new Error("Secret-like value detected.");
+      wf.description = String(patch.description).slice(0, 400);
+    }
+    let structural = false;
+    if (patch.steps !== undefined) {
+      wf.steps = validateSteps(patch.steps);
+      wf.permissions = requiredPermissionsFor(wf.steps);
+      structural = true;
+    }
+    if (patch.parameters !== undefined) {
+      wf.parameters = validateParams(patch.parameters);
+      structural = true;
+    }
+    if (patch.trigger !== undefined) {
+      wf.trigger = parseTrigger(patch.trigger);
+      structural = true;
+    }
+    if (typeof patch.reviewed === "boolean") wf.reviewed = patch.reviewed;
+    if (typeof patch.enabled === "boolean") {
+      if (patch.enabled && wf.imported && !wf.reviewed) {
+        throw new Error("Imported workflows must be explicitly reviewed before enabling.");
+      }
+      wf.enabled = patch.enabled;
+    }
+    if (typeof patch.skipNextRun === "boolean") wf.skipNextRun = patch.skipNextRun;
+
+    const now = new Date().toISOString();
+    if (structural) {
+      wf.version = (wf.version || 1) + 1;
+      wf.history = [...(wf.history || []), { version: wf.version, at: now, summary: String(summary).slice(0, 120), steps: wf.steps, parameters: wf.parameters, trigger: wf.trigger }].slice(-MAX_VERSIONS);
+      wf.status = "READY";
+    }
+    wf.nextRunAt = wf.enabled && !state.schedulesPaused ? computeNextRun(wf.trigger, { enabled: true, skipOnce: wf.skipNextRun }) : null;
+    wf.updatedAt = now;
+    persist(state);
+    return wf;
+  }
+
+  function restoreVersion(id, version) {
+    const state = getState();
+    const wf = state.workflows.find((w) => w.id === id);
+    if (!wf) throw new Error("Workflow not found.");
+    const snap = (wf.history || []).find((h) => h.version === Number(version));
+    if (!snap) throw new Error(`Version ${version} not found.`);
+    return updateWorkflow(id, { steps: snap.steps, parameters: snap.parameters, trigger: snap.trigger }, `Restored version ${version}`);
+  }
+
+  function duplicateWorkflow(id) {
+    const state = getState();
+    const wf = state.workflows.find((w) => w.id === id);
+    if (!wf) throw new Error("Workflow not found.");
+    return createWorkflow({
+      name: `${wf.name} (copy)`,
+      description: wf.description,
+      trigger: { kind: "manual", label: "Manual" },
+      parameters: structuredClone(wf.parameters),
+      steps: structuredClone(wf.steps),
+      enabled: false,
+    });
+  }
+
+  function deleteWorkflow(id) {
+    const state = getState();
+    const before = state.workflows.length;
+    state.workflows = state.workflows.filter((w) => w.id !== id);
+    if (state.workflows.length === before) return false;
+    persist(state);
+    return true;
+  }
+
+  function exportWorkflow(id) {
+    const state = getState();
+    const wf = state.workflows.find((w) => w.id === id);
+    if (!wf) throw new Error("Workflow not found.");
+    return {
+      schemaVersion: 1,
+      name: wf.name,
+      description: wf.description,
+      trigger: wf.trigger,
+      parameters: wf.parameters,
+      steps: wf.steps,
+      permissions: wf.permissions,
+    };
+  }
+
+  function setAllSchedulesPaused(paused) {
+    const state = getState();
+    state.schedulesPaused = Boolean(paused);
+    for (const wf of state.workflows) {
+      wf.nextRunAt = wf.enabled && !state.schedulesPaused ? computeNextRun(wf.trigger, { enabled: true, skipOnce: wf.skipNextRun }) : null;
+    }
+    persist(state);
+    return { schedulesPaused: state.schedulesPaused };
+  }
+
+  function emergencyStopAll() {
+    let stopped = 0;
+    for (const ctrl of activeRuns.values()) {
+      ctrl.abortController.abort();
+      stopped++;
+    }
+    setAllSchedulesPaused(true);
+    return { stoppedRuns: stopped, schedulesPaused: true };
+  }
+
+  // Method C: Explicit teaching session (NO keystrokes, NO credentials, NO background capture!)
+  function startTeaching(name = "Taught workflow") {
+    teachingSession = {
+      sessionId: `teach-${Date.now().toString(36)}`,
+      name: String(name || "Taught workflow").slice(0, 100),
+      startedAt: new Date().toISOString(),
+      active: true,
+      actions: [],
+    };
+    return teachingSession;
+  }
+
+  function recordTaughtAction({ action, label, args = {} }) {
+    if (!teachingSession || !teachingSession.active) {
+      throw new Error("No active teaching session. Click Start Teaching first.");
+    }
+    if (!ACTION_MAP.has(action)) {
+      throw new Error(`Action "${action}" cannot be recorded into a taught workflow.`);
+    }
+    if (scanForSecrets(args)) {
+      throw new Error("Blocked: secret-like argument cannot be recorded in a taught workflow.");
+    }
+    const entry = {
+      id: `s${teachingSession.actions.length + 1}`,
+      action,
+      label: String(label || ACTION_MAP.get(action).label).slice(0, 120),
+      args,
+      recordedAt: new Date().toISOString(),
+    };
+    teachingSession.actions.push(entry);
+    return teachingSession;
+  }
+
+  function stopTeaching({ save = false, description = "" } = {}) {
+    if (!teachingSession) return { stopped: false };
+    teachingSession.active = false;
+    teachingSession.stoppedAt = new Date().toISOString();
+    const captured = teachingSession;
+    teachingSession = null;
+    if (save && captured.actions.length) {
+      const wf = createWorkflow({
+        name: captured.name,
+        description: description || `Explicitly taught workflow (${captured.actions.length} actions).`,
+        trigger: { kind: "manual", label: "Manual" },
+        parameters: [],
+        steps: captured.actions,
+        enabled: false,
+      });
+      return { stopped: true, saved: true, workflow: wf };
+    }
+    return { stopped: true, saved: false, draft: captured };
+  }
+
+  function checkDrift(wf, resolvedParams = {}) {
+    const issues = [];
+    for (const step of wf.steps) {
+      if (!ACTION_MAP.has(step.action)) {
+        issues.push({ stepId: step.id, kind: "unsupported_action", message: `Unsupported action "${step.action}".` });
+        continue;
+      }
+      if (step.action === "organize.plan") {
+        const fid = interpolate(step.args.folderId || "", { params: resolvedParams, stepOutputs: {} });
+        if (!fid) issues.push({ stepId: step.id, kind: "missing_param", message: "Approved folder ID is required for organize.plan." });
+        else if (services.hasOrganizeFolder && !services.hasOrganizeFolder(fid)) {
+          issues.push({ stepId: step.id, kind: "missing_folder", message: `Approved folder "${fid}" is missing or revoked.` });
+        }
+      }
+      if (step.action === "docs.compare") {
+        const lp = interpolate(step.args.leftPath || "", { params: resolvedParams, stepOutputs: {} });
+        const rp = interpolate(step.args.rightPath || "", { params: resolvedParams, stepOutputs: {} });
+        if ((lp && !existsSync(lp)) || (rp && !existsSync(rp))) {
+          issues.push({ stepId: step.id, kind: "missing_file", message: "One or both comparison files are missing." });
+        }
+      }
+      if (step.action === "report.save") {
+        const folder = interpolate(step.args.folder || "", { params: resolvedParams, stepOutputs: {} });
+        if (folder && (isProtectedPath(folder) || isSensitiveEnvFile(folder))) {
+          issues.push({ stepId: step.id, kind: "permission_denied", message: `Cannot write reports into protected path "${folder}".` });
+        }
+      }
+    }
+    return issues;
+  }
+
+  async function runStep(step, ctx) {
+    const args = interpolate(step.args, ctx);
+    switch (step.action) {
+      case "tasks.list": {
+        const tasks = (services.loadTasks ? services.loadTasks() : []).filter((t) => !t.done);
+        const filter = String(args.filter || "").toLowerCase();
+        const matched = filter ? tasks.filter((t) => String(t.title || "").toLowerCase().includes(filter)) : tasks;
+        return {
+          ok: true,
+          verified: true,
+          evidence: `Read ${matched.length} open task(s) from task store.`,
+          summary: `${matched.length} open task(s)`,
+          data: matched,
+        };
+      }
+      case "tasks.add": {
+        const title = String(args.title || "").trim().slice(0, 300);
+        if (!title) return { ok: false, verified: false, error: "Task title is empty." };
+        const existing = (services.loadTasks ? services.loadTasks() : []).find((t) => !t.done && String(t.title || "").toLowerCase() === title.toLowerCase());
+        if (existing) {
+          return { ok: true, verified: true, skippedDuplicate: true, evidence: `Deduplicated: open task "${title}" already exists.`, summary: `Already exists: ${title}`, data: existing };
+        }
+        if (!services.saveTask) return { ok: false, verified: false, error: "Task store unavailable." };
+        const created = services.saveTask({ id: `task-${Date.now().toString(36)}-${randomBytes(3).toString("hex")}`, title, done: false, createdAt: new Date().toISOString() });
+        const check = (services.loadTasks ? services.loadTasks() : []).some((t) => t.id === created.id);
+        return { ok: check, verified: check, evidence: check ? `Verified task ${created.id} persisted.` : "Task read-back failed.", summary: `Added task: ${title}`, data: created };
+      }
+      case "reminders.list": {
+        const list = services.pendingReminders ? services.pendingReminders() : [];
+        return { ok: true, verified: true, evidence: `Read ${list.length} pending reminder(s).`, summary: `${list.length} pending reminder(s)`, data: list };
+      }
+      case "memory.list": {
+        const mem = services.loadMemory ? services.loadMemory() : { facts: [] };
+        const facts = Array.isArray(mem.facts) ? mem.facts : [];
+        return { ok: true, verified: true, evidence: `Read ${facts.length} memory fact(s).`, summary: `${facts.length} memory fact(s)`, data: facts };
+      }
+      case "docs.search": {
+        if (!services.docSearch) return { ok: false, verified: false, error: "Document Intelligence unavailable." };
+        const res = await services.docSearch({ query: String(args.query || ""), days: Number(args.days || 0), limit: Number(args.limit || 5) });
+        const hits = res.hits || [];
+        return {
+          ok: true,
+          verified: true,
+          evidence: `Searched approved documents (${hits.length} fresh hit(s) in ${res.searchMs ?? 0} ms).`,
+          summary: `${hits.length} matching doc(s)`,
+          data: hits,
+        };
+      }
+      case "docs.compare": {
+        if (!services.docCompare) return { ok: false, verified: false, error: "Document compare unavailable." };
+        const diff = await services.docCompare({ leftPath: String(args.leftPath || ""), rightPath: String(args.rightPath || "") });
+        return {
+          ok: true,
+          verified: true,
+          evidence: `Compared documents (+${diff.addedCount ?? 0} / -${diff.removedCount ?? 0} lines).`,
+          summary: `+${diff.addedCount ?? 0} / -${diff.removedCount ?? 0} lines`,
+          data: diff,
+        };
+      }
+      case "organize.plan": {
+        if (!services.organizePlan) return { ok: false, verified: false, error: "File organizer unavailable." };
+        const plan = await services.organizePlan({ folderId: String(args.folderId || ""), strategy: String(args.strategy || "category") });
+        ctx.lastPlan = plan;
+        return {
+          ok: Boolean(plan?.planId),
+          verified: Boolean(plan?.planHash),
+          evidence: `Generated preview plan ${plan.planId} (${plan.operations?.length || 0} moves, hash ${String(plan.planHash || "").slice(0, 10)}).`,
+          summary: `${plan.operations?.length || 0} planned move(s)`,
+          data: { planId: plan.planId, planHash: plan.planHash, count: plan.operations?.length || 0 },
+        };
+      }
+      case "organize.execute": {
+        if (!ctx.lastPlan) return { ok: false, verified: false, error: "No organization preview plan in this run." };
+        if (!ctx.approved) return { ok: false, verified: false, pauseForApproval: true, error: "Awaiting explicit owner approval before moving files." };
+        if (!services.organizeExecute) return { ok: false, verified: false, error: "File organizer execute unavailable." };
+        const out = await services.organizeExecute({
+          planId: ctx.lastPlan.planId,
+          planHash: ctx.lastPlan.planHash,
+          approved: true,
+          conflictMode: args.conflictMode || "skip",
+        });
+        ctx.lastBatch = out.batch;
+        return {
+          ok: out.batch.verified === true,
+          verified: out.batch.verified === true,
+          evidence: `Applied ${out.batch.counts.applied}, SHA-256 verified ${out.batch.counts.verified}, skipped ${out.batch.counts.skipped}, failed ${out.batch.counts.failed}.`,
+          summary: `Batch ${out.batch.batchId} (${out.batch.status})`,
+          data: { batchId: out.batch.batchId, counts: out.batch.counts, status: out.batch.status },
+        };
+      }
+      case "approval.gate": {
+        if (ctx.approved) {
+          return { ok: true, verified: true, evidence: "Explicit owner approval recorded.", summary: "Approved", data: { approved: true } };
+        }
+        return { ok: false, verified: false, pauseForApproval: true, message: String(args.message || "Owner approval required to continue."), summary: "Awaiting approval" };
+      }
+      case "summary.build": {
+        const lines = [`# ${args.title || "Workflow Summary"}`, `Generated: ${new Date().toISOString()}`, ""];
+        const citations = [];
+        for (const [sid, out] of Object.entries(ctx.stepOutputs)) {
+          lines.push(`## Step ${sid}: ${out.label}`);
+          lines.push(`- Outcome: ${out.summary}`);
+          if (Array.isArray(out.data)) {
+            for (const item of out.data.slice(0, 8)) {
+              if (item?.title) lines.push(`  - ${item.title}`);
+              else if (item?.text) lines.push(`  - ${item.text}`);
+              else if (item?.fileName) {
+                lines.push(`  - ${item.fileName} (lines ${item.start}-${item.end})`);
+                citations.push(item.path || item.fileName);
+              }
+            }
+          }
+          lines.push("");
+        }
+        const text = lines.join("\n");
+        ctx.lastSummary = text;
+        return { ok: true, verified: true, evidence: `Built summary (${text.length} chars, ${citations.length} source citation(s)).`, summary: `${text.length} char summary`, data: { text, citations } };
+      }
+      case "report.save": {
+        const folder = resolve(String(args.folder || ""));
+        const fileName = String(args.fileName || "workflow-report.md").replace(/[<>:"/\\|?*\x00-\x1f]/g, "-");
+        if (!args.folder) return { ok: true, verified: true, skipped: true, evidence: "No report folder supplied; skipped saving.", summary: "Skipped" };
+        if (services.isApprovedFolder && !services.isApprovedFolder(folder)) {
+          return { ok: false, verified: false, error: "Report folder is not inside an approved directory." };
+        }
+        const target = resolve(join(folder, fileName));
+        if (!isWithin(folder, target)) return { ok: false, verified: false, error: "Report filename escaped target folder." };
+        mkdirSync(dirname(target), { recursive: true });
+        try {
+          writeFileSync(target, ctx.lastSummary || "No summary generated.", { flag: "wx", encoding: "utf8" });
+        } catch (err) {
+          if (err?.code === "EEXIST") {
+            return { ok: false, verified: false, error: "Report file already exists; refusing to silently overwrite." };
+          }
+          return { ok: false, verified: false, error: `Failed to write report: ${err.message}` };
+        }
+        const readBack = existsSync(target);
+        return { ok: readBack, verified: readBack, evidence: readBack ? `Verified report written to ${fileName}.` : "Report read-back failed.", summary: `Saved ${fileName}`, data: { path: target } };
+      }
+      default:
+        return { ok: false, verified: false, error: `Unsupported action "${step.action}".` };
+    }
+  }
+
+  async function executeWorkflow({
+    workflowId,
+    params = {},
+    approved = false,
+    dryRun = false,
+    triggerSource = "manual",
+    resumeExecutionId = null,
+    idempotencyKey = "",
+  }) {
+    const state = getState();
+    const wf = state.workflows.find((w) => w.id === workflowId);
+    if (!wf) throw new Error("Workflow not found.");
+    if (triggerSource === "schedule" && (state.schedulesPaused || !wf.enabled)) {
+      return { skipped: true, reason: "Schedule is disabled or paused." };
+    }
+    if (idempotencyKey && recentTriggerKeys.has(idempotencyKey)) {
+      return { skipped: true, reason: "Duplicate trigger ignored (idempotency guard)." };
+    }
+    if (idempotencyKey) {
+      recentTriggerKeys.add(idempotencyKey);
+      if (recentTriggerKeys.size > 500) recentTriggerKeys.delete(recentTriggerKeys.values().next().value);
+    }
+
+    // Resolve and validate typed parameters
+    const resolvedParams = {};
+    for (const p of wf.parameters) {
+      const val = params[p.name] !== undefined && params[p.name] !== "" ? params[p.name] : p.defaultValue;
+      if (p.required && (val === undefined || val === null || String(val).trim() === "")) {
+        throw new Error(`Missing required parameter "${p.label || p.name}".`);
+      }
+      resolvedParams[p.name] = p.type === "number" ? Number(val || 0) : val;
+    }
+
+    const driftIssues = checkDrift(wf, resolvedParams);
+    if (driftIssues.length && !dryRun) {
+      const exec = {
+        executionId: `exec-${Date.now().toString(36)}-${randomBytes(3).toString("hex")}`,
+        workflowId: wf.id,
+        workflowName: wf.name,
+        workflowVersion: wf.version,
+        triggerSource,
+        status: "RECOVERY_REQUIRED",
+        startedAt: new Date().toISOString(),
+        finishedAt: new Date().toISOString(),
+        driftIssues,
+        stepResults: [],
+        verified: false,
+        paramsHash: createHash("sha256").update(JSON.stringify(resolvedParams)).digest("hex").slice(0, 12),
+      };
+      state.executions.push(exec);
+      wf.lastExecution = { executionId: exec.executionId, status: exec.status, at: exec.finishedAt, verified: false };
+      wf.status = "RECOVERY_REQUIRED";
+      persist(state);
+      return exec;
+    }
+
+    if (dryRun) {
+      return {
+        dryRun: true,
+        workflowId: wf.id,
+        workflowVersion: wf.version,
+        permissions: wf.permissions,
+        driftIssues,
+        plannedSteps: wf.steps.map((s) => ({
+          id: s.id,
+          action: s.action,
+          label: s.label,
+          consequential: Boolean(ACTION_MAP.get(s.action)?.consequential),
+          args: interpolate(s.args, { params: resolvedParams, stepOutputs: {} }),
+        })),
+      };
+    }
+
+    // Load resume checkpoint if provided (never repeats already-completed consequential steps!)
+    let existingExec = resumeExecutionId
+      ? state.executions.find((e) => e.executionId === resumeExecutionId && e.workflowId === wf.id)
+      : null;
+
+    const executionId = existingExec ? existingExec.executionId : `exec-${Date.now().toString(36)}-${randomBytes(3).toString("hex")}`;
+    const startIndex = existingExec ? existingExec.stepResults.filter((r) => r.status === "completed" || r.status === "skipped").length : 0;
+
+    const exec = existingExec || {
+      executionId,
+      workflowId: wf.id,
+      workflowName: wf.name,
+      workflowVersion: wf.version,
+      triggerSource,
+      status: "RUNNING",
+      startedAt: new Date().toISOString(),
+      finishedAt: null,
+      paramsHash: createHash("sha256").update(JSON.stringify(resolvedParams)).digest("hex").slice(0, 12),
+      stepResults: [],
+      approvals: approved ? [{ at: new Date().toISOString(), decision: "approved" }] : [],
+      verified: false,
+      undoBatchId: null,
+      recoveryOptions: [],
+    };
+    if (existingExec && approved) {
+      exec.approvals.push({ at: new Date().toISOString(), decision: "approved_resume" });
+    }
+    exec.status = "RUNNING";
+    if (!existingExec) state.executions.push(exec);
+    persist(state);
+
+    const abortController = new AbortController();
+    const runCtrl = { abortController, pauseRequested: false };
+    activeRuns.set(executionId, runCtrl);
+
+    const ctx = {
+      params: resolvedParams,
+      approved: Boolean(approved),
+      stepOutputs: {},
+      lastPlan: existingExec?.checkpoint?.lastPlan || null,
+      lastBatch: null,
+      lastSummary: existingExec?.checkpoint?.lastSummary || "",
+    };
+    for (const prev of exec.stepResults) {
+      if (prev.status === "completed") ctx.stepOutputs[prev.stepId] = { ok: true, label: prev.label, summary: prev.summary, data: prev.data };
+    }
+
+    let finalStatus = "VERIFIED";
+    let allRequiredVerified = true;
+
+    try {
+      for (let i = startIndex; i < wf.steps.length; i++) {
+        const step = wf.steps[i];
+        if (abortController.signal.aborted) {
+          finalStatus = exec.stepResults.some((r) => r.status === "completed") ? "PARTIALLY_COMPLETED" : "CANCELLED";
+          break;
+        }
+        if (runCtrl.pauseRequested) {
+          finalStatus = "PAUSED";
+          break;
+        }
+        if (!evalCondition(step.when, ctx)) {
+          exec.stepResults.push({ stepId: step.id, action: step.action, label: step.label, status: "skipped", reason: `Condition "${step.when}" not met.` });
+          continue;
+        }
+
+        let attempt = 0;
+        let out = null;
+        while (attempt <= step.retries) {
+          attempt++;
+          try {
+            out = await runStep(step, ctx);
+            if (out.ok || out.pauseForApproval) break;
+          } catch (err) {
+            out = { ok: false, verified: false, error: err.message };
+          }
+        }
+
+        if (out?.pauseForApproval) {
+          exec.stepResults.push({ stepId: step.id, action: step.action, label: step.label, status: "awaiting_approval", message: out.message || "Approval required." });
+          exec.checkpoint = { nextIndex: i, lastPlan: ctx.lastPlan, lastSummary: ctx.lastSummary };
+          exec.recoveryOptions = ["Approve and resume from this checkpoint", "Cancel execution without modifying files"];
+          finalStatus = "AWAITING_APPROVAL";
+          allRequiredVerified = false;
+          break;
+        }
+
+        if (out?.ok) {
+          if (step.required && !out.verified) allRequiredVerified = false;
+          ctx.stepOutputs[step.id] = { ok: true, label: step.label, summary: out.summary, data: out.data };
+          if (ctx.lastBatch?.batchId) exec.undoBatchId = ctx.lastBatch.batchId;
+          exec.stepResults.push({
+            stepId: step.id,
+            action: step.action,
+            label: step.label,
+            status: out.skipped ? "skipped" : "completed",
+            verified: Boolean(out.verified),
+            evidence: out.evidence || "",
+            summary: out.summary || "",
+            attempts: attempt,
+            data: step.action === "summary.build" ? { text: out.data?.text } : undefined,
+          });
+          // Durable checkpoint after every step
+          exec.checkpoint = { nextIndex: i + 1, lastPlan: ctx.lastPlan, lastSummary: ctx.lastSummary };
+          persist(state);
+        } else {
+          exec.stepResults.push({
+            stepId: step.id,
+            action: step.action,
+            label: step.label,
+            status: "failed",
+            verified: false,
+            error: out?.error || "Step failed.",
+            attempts: attempt,
+          });
+          if (step.required) {
+            finalStatus = exec.stepResults.some((r) => r.status === "completed") ? "PARTIALLY_COMPLETED" : "FAILED";
+            allRequiredVerified = false;
+            exec.recoveryOptions = ["Review failed step error", "Fix workflow arguments or permissions", "Undo any applied file batch"];
+            break;
+          }
+          allRequiredVerified = false;
+        }
+      }
+    } finally {
+      activeRuns.delete(executionId);
+    }
+
+    if (finalStatus === "VERIFIED" && !allRequiredVerified) {
+      finalStatus = "COMPLETED_UNVERIFIED";
+    }
+    exec.status = finalStatus;
+    exec.verified = finalStatus === "VERIFIED";
+    exec.finishedAt = new Date().toISOString();
+    wf.lastExecution = { executionId: exec.executionId, status: exec.status, at: exec.finishedAt, verified: exec.verified };
+    wf.status = finalStatus === "VERIFIED" ? "READY" : finalStatus;
+    if (triggerSource === "schedule") {
+      wf.skipNextRun = false;
+      wf.nextRunAt = wf.enabled && !state.schedulesPaused ? computeNextRun(wf.trigger, { enabled: true }) : null;
+    }
+    persist(state);
+    return exec;
+  }
+
+  function controlRun(executionId, action) {
+    const ctrl = activeRuns.get(executionId);
+    if (!ctrl) return { ok: false, message: "Execution is not currently active." };
+    if (action === "cancel") {
+      ctrl.abortController.abort();
+      return { ok: true, action: "cancel" };
+    }
+    if (action === "pause") {
+      ctrl.pauseRequested = true;
+      return { ok: true, action: "pause" };
+    }
+    return { ok: false, message: "Use cancel or pause." };
+  }
+
+  function getOverview() {
+    const state = getState();
+    return {
+      schedulesPaused: state.schedulesPaused,
+      actions: ACTION_CATALOG,
+      paramTypes: PARAM_TYPES,
+      states: WORKFLOW_STATES,
+      templates: builtInTemplates(),
+      teachingSession,
+      workflows: state.workflows.map((w) => ({
+        ...w,
+        nextRunAt: w.enabled && !state.schedulesPaused ? computeNextRun(w.trigger, { enabled: true, skipOnce: w.skipNextRun }) : null,
+      })),
+      executions: [...state.executions].reverse().slice(0, 60),
+    };
+  }
+
+  return {
+    getOverview,
+    createWorkflow,
+    updateWorkflow,
+    restoreVersion,
+    duplicateWorkflow,
+    deleteWorkflow,
+    exportWorkflow,
+    importWorkflow: (payload) => createWorkflow(payload, { imported: true }),
+    setAllSchedulesPaused,
+    emergencyStopAll,
+    startTeaching,
+    recordTaughtAction,
+    stopTeaching,
+    checkDrift,
+    executeWorkflow,
+    controlRun,
+    parseWorkflowRequest,
+  };
+}

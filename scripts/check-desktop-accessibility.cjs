@@ -58,6 +58,7 @@ catch { ({ chromium } = require('playwright-core')); }
     await page.keyboard.press('Tab'); assert.equal(await active(), '/voice-setup.html');
     await page.keyboard.press('Tab'); assert.equal(await active(), '/documents.html');
     await page.keyboard.press('Tab'); assert.equal(await active(), '/organize.html');
+    await page.keyboard.press('Tab'); assert.equal(await active(), '/workflows.html');
     await page.keyboard.press('Tab'); assert.equal(await active(), '#activity');
     await page.keyboard.press('Tab'); assert.equal(await active(), 'settingsNav');
     passed.push('natural Tab order reaches navigation (including Documents and Organize Files) and settings'); noMicPosts();

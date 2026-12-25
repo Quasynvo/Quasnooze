@@ -8,6 +8,7 @@ import { resolveStatePaths, assertNoLegacyState } from "./state-paths.js";
 import { resolveProvider } from "./providers.js";
 import { normalizeBrandEnv } from "./brand-config.js";
 import { readFileSync, existsSync } from "node:fs";
+import { DEFAULT_OLLAMA_MODEL } from "./model-choice.js";
 import { randomBytes } from "node:crypto";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -97,7 +98,7 @@ export const config = Object.freeze({
     presetLabel: resolved.label,
     presetLocal: resolved.local,
     ollamaUrl: resolved.transport === "ollama" ? resolved.baseUrl : (env.OLLAMA_URL || "http://127.0.0.1:11434").replace(/\/$/, ""),
-    ollamaModel: env.OLLAMA_MODEL || "qwen2.5-coder:7b",
+    ollamaModel: env.OLLAMA_MODEL || DEFAULT_OLLAMA_MODEL,
     // Optional local-only route for image turns. Never used as a provider
     // fallback; an image turn must not silently cross the local/cloud boundary.
     visionModel: String(env.VISION_MODEL || "").trim(),

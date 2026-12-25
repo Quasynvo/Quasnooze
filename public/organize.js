@@ -131,10 +131,14 @@
     const list = $('recoveryList');
     list.replaceChildren();
     for (const item of issues) {
+      const tone = item.status === 'confirmed_applied' || item.status === 'confirmed_restored'
+        ? 'ok'
+        : (item.status === 'verification_failed' || item.status === 'conflicting_filesystem_state' ? 'bad' : 'warn');
       list.append(el('div', { class: 'dup-card' }, [
-        el('div', { class: 'badge warn', text: item.status }),
-        el('div', { class: 'mono', text: `${item.source} -> ${item.destination}` }),
+        el('div', { class: `badge ${tone}`, text: item.status }),
+        el('div', { class: 'mono', text: `${item.source || '—'} -> ${item.destination || '—'}` }),
         el('p', { class: 'muted', text: item.instructions }),
+        item.evidence ? el('div', { class: 'mono', text: `evidence: ${item.evidence}` }) : null,
       ]));
     }
   }
@@ -519,6 +523,22 @@
   }
 
   // Wire events
+  $('browseFolderBtn')?.addEventListener('click', async () => {
+    try {
+      const res = await api('/api/organize/pick-folder', { method: 'POST' });
+      if (!res.supported) {
+        setNotice('folderFeedback', res.message || 'Paste the full folder path into the box above.', '');
+        return;
+      }
+      if (res.path) {
+        $('folderPath').value = res.path;
+        setNotice('folderFeedback', 'Folder selected — click “Approve folder” to confirm.', 'ok');
+      }
+    } catch (err) {
+      setNotice('folderFeedback', err.message, 'bad');
+    }
+  });
+
   $('addFolderForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const p = $('folderPath').value.trim();

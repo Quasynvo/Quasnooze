@@ -474,6 +474,26 @@ function readJsonFile(filePath, fallback) {
     passed.push('Phase 5B: /organize.html preview -> exclude -> execute -> restart -> Undo Center -> restore & verify');
     passed.push('Journey 13: Memory, task, edited reminder & voice calibration survived full backend restart');
 
+    // Phase 5C: Workflow Studio UI -> instantiate template -> run -> verify receipt -> restart persistence!
+    const wfPage = await context.newPage();
+    activePage = wfPage;
+    wfPage.on('pageerror', (e) => errors.push(`workflows.html: ${e.message}`));
+    await wfPage.goto(`${base}/workflows.html`);
+    await wfPage.locator('#tabTemplates').click();
+    await wfPage.getByRole('button', { name: 'Use template' }).first().click();
+    await wfPage.locator('#workflowsGrid').getByText('Daily Personal Briefing').waitFor();
+    await wfPage.locator('#workflowsGrid').getByRole('button', { name: 'Run' }).first().click();
+    await wfPage.locator('#runDialog').waitFor({ state: 'visible' });
+    await wfPage.locator('#runExecuteBtn').click();
+    await wfPage.locator('#runOutput').getByText(/"status": "VERIFIED"/).waitFor();
+    await wfPage.locator('#closeRunDialog').click();
+    await wfPage.locator('#tabHistory').click();
+    await wfPage.locator('#historyList').getByText(/VERIFIED \(verified\)/).waitFor();
+    if (screenshotDir) await wfPage.screenshot({ path: path.join(screenshotDir, 'e2e-workflows-studio.png'), fullPage: true });
+    await wfPage.close();
+    activePage = chat;
+    passed.push('Phase 5C: /workflows.html template -> run -> independently VERIFIED receipt');
+
     assert.deepEqual(errors, [], `pageerrors: ${errors.join('; ')}`);
     await context.tracing.stop();
 

@@ -1,6 +1,9 @@
+/** Canonical default Ollama model used when no installed model or override is specified. */
+export const DEFAULT_OLLAMA_MODEL = "qwen3:4b";
+
 /** Resolve onboarding menu numbers to actual model names, never the string "1". */
 export function resolveModelChoice(input, models, fallback) {
-  const value = String(input || "").trim() || fallback || models[0] || "qwen2.5-coder:7b";
+  const value = String(input || "").trim() || fallback || models[0] || DEFAULT_OLLAMA_MODEL;
   if (/^\d+$/.test(value)) {
     const index = Number(value) - 1;
     if (!Number.isSafeInteger(index) || !models[index]) throw new Error("Choose an installed model number from the list, or enter a model name.");

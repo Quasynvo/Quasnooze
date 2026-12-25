@@ -92,7 +92,7 @@ if (toolOk) {
 } else {
   console.log(`  ${C.gold("▲")} the model answered without calling a tool`);
   console.log(`    ${C.dim("It may still work for chat, but Quasnooze's whole point is doing things.")}`);
-  console.log(`    ${C.dim("Use a tool-capable model: qwen2.5-coder:7b, llama3.1:8b, mistral-nemo, qwen3:8b.")}`);
+  console.log(`    ${C.dim("Use a tool-capable model: qwen3:4b (default), qwen3:8b, llama3.1:8b, mistral-nemo.")}`);
 }
 
 // ── verdict ───────────────────────────────────────────────────────────────
