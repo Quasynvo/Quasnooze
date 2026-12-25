@@ -308,12 +308,11 @@ that a competitor has already published a number for.
 | Tool arguments are free text parsed after the fact; a bad comma costs a whole repair round trip. | Ollama has accepted a full JSON Schema in `format` since 0.5 and constrains decoding with xgrammar — effectively total schema compliance for 10–50 ms per token of sampling overhead. | `reason-03-constrained-tool-arguments` |
 | The Whisper path pads every clip into a fixed 30-second window, so a two-second command costs a paragraph's encode. | Time-to-first-token at one second of audio: 401.7 ms (Whisper Small) versus 65.1 ms (a variable-length streaming encoder of the same class), at a better WER — 8.6% versus 7.8%. | `ear-04-variable-window-stt` |
 
-### The two things missing rather than broken
+### The one thing missing rather than broken
 
 | Gap | Who already does it | Item |
 |---|---|---|
 | Nothing measures whether an answer was **right**. Retrieval, the fast path, readiness and the laptop bench are all scored; answering is not. | Every serious assistant stack ships a versioned eval corpus with a deterministic runner, and the ones that compound quality keep it vendor-free. | `lead-10-conversation-quality-bench` |
-| A turn's total duration is recorded; the five stages a voice turn actually spends its time in are not. | Local-voice pipelines publish an expected latency per stage and are debugged stage by stage; a pipeline you cannot break down is a pipeline you cannot tune. | `voice-08-latency-waterfall` |
 
 ### Two performance items that are *not* in the frontier set
 
