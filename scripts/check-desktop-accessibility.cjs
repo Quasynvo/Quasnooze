@@ -55,6 +55,7 @@ catch { ({ chromium } = require('playwright-core')); }
     const noMicPosts = () => assert.equal(posts.filter(p => ['listen', 'mute'].includes(p.body.control)).length, 0);
     await page.keyboard.press('Tab'); assert.equal(await active(), '#overview');
     await page.keyboard.press('Tab'); assert.equal(await active(), '/cosmic.html');
+    await page.keyboard.press('Tab'); assert.equal(await active(), '/voice-setup.html');
     await page.keyboard.press('Tab'); assert.equal(await active(), '#activity');
     await page.keyboard.press('Tab'); assert.equal(await active(), 'settingsNav');
     passed.push('natural Tab order reaches navigation and settings'); noMicPosts();
