@@ -1,0 +1,289 @@
+/**
+ * src/onboarding.js — Hardware diagnostics, voice provider detection,
+ * onboarding step persistence validation, and consent-gated Ollama setup.
+ *
+ * Zero external runtime dependencies. Strictly local-first and honest:
+ * unavailable probes return null/"unknown", never fabricated numbers.
+ */
+import { existsSync, statfsSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import os from "node:os";
+import { join } from "node:path";
+import { recommendOllamaModel } from "./model-choice.js";
+import { resolveStream } from "./voice/stream.js";
+
+export const ONBOARDING_STEPS = Object.freeze([
+  { id: "welcome", title: "Welcome", optional: false },
+  { id: "privacy", title: "Privacy", optional: false },
+  { id: "diagnostics", title: "System diagnostics", optional: false },
+  { id: "ai", title: "AI configuration", optional: true },
+  { id: "voice", title: "Voice setup", optional: true },
+  { id: "permissions", title: "Permissions", optional: false },
+  { id: "first_command", title: "First interaction", optional: false },
+  { id: "complete", title: "Complete", optional: false },
+]);
+
+const VALID_STEP_IDS = new Set(ONBOARDING_STEPS.map((s) => s.id));
+
+export function defaultOnboardingState() {
+  return {
+    version: 1,
+    completed: false,
+    currentStep: 0,
+    completedSteps: [],
+    skippedSteps: [],
+    privacy: {
+      localOnly: true,
+      allowExternalAi: false,
+      allowExternalSpeech: false,
+      telemetry: false,
+    },
+    permissions: {
+      fileAccess: false,
+      workspaceAccess: true,
+      appControl: false,
+      memoryStorage: true,
+      voiceAccess: false,
+      externalConnectivity: false,
+    },
+    selectedModel: null,
+    selectedVoiceProvider: "auto",
+    firstCommandVerified: false,
+    firstCommandSummary: null,
+    updatedAt: null,
+  };
+}
+
+export function validateOnboardingPatch(raw, existing = defaultOnboardingState()) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new Error("Send a JSON onboarding object.");
+  }
+  const next = structuredClone({ ...defaultOnboardingState(), ...existing });
+
+  if (typeof raw.completed === "boolean") next.completed = raw.completed;
+  if (typeof raw.currentStep === "number" && Number.isInteger(raw.currentStep)) {
+    next.currentStep = Math.max(0, Math.min(ONBOARDING_STEPS.length - 1, raw.currentStep));
+  }
+  if (Array.isArray(raw.completedSteps)) {
+    next.completedSteps = [...new Set(raw.completedSteps.filter((id) => VALID_STEP_IDS.has(String(id))))];
+  }
+  if (Array.isArray(raw.skippedSteps)) {
+    next.skippedSteps = [...new Set(raw.skippedSteps.filter((id) => VALID_STEP_IDS.has(String(id))))];
+  }
+  if (raw.privacy && typeof raw.privacy === "object") {
+    for (const k of ["localOnly", "allowExternalAi", "allowExternalSpeech"]) {
+      if (typeof raw.privacy[k] === "boolean") next.privacy[k] = raw.privacy[k];
+    }
+    // Telemetry is always off in Quasnooze.
+    next.privacy.telemetry = false;
+  }
+  if (raw.permissions && typeof raw.permissions === "object") {
+    for (const k of ["fileAccess", "workspaceAccess", "appControl", "memoryStorage", "voiceAccess", "externalConnectivity"]) {
+      if (typeof raw.permissions[k] === "boolean") next.permissions[k] = raw.permissions[k];
+    }
+  }
+  if (raw.selectedModel === null) {
+    next.selectedModel = null;
+  } else if (typeof raw.selectedModel === "string") {
+    const m = raw.selectedModel.trim();
+    if (m && !/^[a-zA-Z0-9][a-zA-Z0-9._:/@+-]{0,199}$/.test(m)) {
+      throw new Error("Invalid model name.");
+    }
+    next.selectedModel = m || null;
+  }
+  if (typeof raw.selectedVoiceProvider === "string") {
+    const allowed = new Set(["auto", "windows-native", "local-stream", "local-whisper", "browser-sr", "typed"]);
+    if (!allowed.has(raw.selectedVoiceProvider)) throw new Error("Unsupported voice provider.");
+    next.selectedVoiceProvider = raw.selectedVoiceProvider;
+  }
+  if (typeof raw.firstCommandVerified === "boolean") {
+    next.firstCommandVerified = raw.firstCommandVerified;
+  }
+  if (typeof raw.firstCommandSummary === "string") {
+    next.firstCommandSummary = raw.firstCommandSummary.slice(0, 240);
+  }
+  next.updatedAt = new Date().toISOString();
+  return next;
+}
+
+/**
+ * Detect available speech input providers honestly using existing server config.
+ */
+export function detectVoiceProviders({ config, calibration, rootDir }) {
+  const localOnly = calibration?.localOnly !== false;
+  const companionPath = join(rootDir, "desktop", "Companion.cs");
+  const windowsNativeAvailable = process.platform === "win32" && existsSync(companionPath);
+  const stream = resolveStream({ enabled: config.voiceStream, url: config.voiceStreamUrl });
+  const localTranscribeAvailable = Boolean(config.whisperUrl);
+
+  const providers = [
+    {
+      id: "windows-native",
+      label: "Windows native recognition",
+      local: true,
+      available: windowsNativeAvailable,
+      usesOsDefaultDevice: true,
+      privacy: "On-device Windows System.Speech (audio stays on this PC).",
+      setup: windowsNativeAvailable
+        ? "Launch Quasnooze Desktop (tray app) to activate native voice."
+        : "Available on Windows 10/11 via the Quasnooze Desktop app.",
+    },
+    {
+      id: "local-stream",
+      label: "Local streaming STT",
+      local: true,
+      available: Boolean(stream.available),
+      usesOsDefaultDevice: false,
+      privacy: "Audio streams only to your configured loopback endpoint.",
+      setup: stream.available
+        ? "Configured and ready."
+        : "Set VOICE_STREAM=1 and a loopback VOICE_STREAM_URL to enable streaming local STT.",
+    },
+    {
+      id: "local-whisper",
+      label: "Local transcription (Whisper)",
+      local: true,
+      available: localTranscribeAvailable,
+      usesOsDefaultDevice: false,
+      privacy: "Clips stay on your local Whisper-compatible server.",
+      setup: localTranscribeAvailable
+        ? "Configured via WHISPER_URL."
+        : "Start a local Whisper-compatible server and set WHISPER_URL (e.g. http://127.0.0.1:8080/inference).",
+    },
+    {
+      id: "browser-sr",
+      label: "Browser speech recognition",
+      local: false,
+      available: !localOnly,
+      usesOsDefaultDevice: true,
+      privacy: "May send audio to your browser vendor. Blocked while Local-only mode is enabled.",
+      setup: localOnly
+        ? "Blocked by Local-only privacy mode. Uncheck Local-only in Voice Calibration to opt in."
+        : "Permitted by explicit opt-out of Local-only; still prompts for consent before capture.",
+    },
+    {
+      id: "typed",
+      label: "Typed fallback",
+      local: true,
+      available: true,
+      usesOsDefaultDevice: false,
+      privacy: "Always local; no microphone capture.",
+      setup: "Always ready.",
+    },
+  ];
+
+  const activeLocal = providers.find((p) => p.available && p.local && p.id !== "typed");
+  return {
+    localOnly,
+    activeLocalProvider: activeLocal?.id || null,
+    providers,
+    setupGuidance: activeLocal
+      ? ""
+      : "Tip: install/launch the Windows Desktop companion or configure a local WHISPER_URL server for offline dictation.",
+  };
+}
+
+function getFreeDiskBytes(targetPath) {
+  try {
+    const st = statfsSync(targetPath);
+    if (!st || typeof st.bavail !== "number" || typeof st.bsize !== "number") return null;
+    return st.bavail * st.bsize;
+  } catch {
+    return null;
+  }
+}
+
+function detectGpuBestEffort() {
+  if (process.platform === "win32") {
+    try {
+      const out = execFileSync(
+        "powershell",
+        ["-NoProfile", "-Command", "Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty Name"],
+        { encoding: "utf8", timeout: 4000, stdio: ["ignore", "pipe", "ignore"] },
+      ).trim();
+      const names = out.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+      return names.length ? { detected: true, names } : { detected: false, names: [] };
+    } catch {
+      return { detected: false, names: [], note: "GPU probe unavailable" };
+    }
+  }
+  return { detected: false, names: [], note: "GPU probe runs automatically on Windows 10/11." };
+}
+
+/**
+ * Probe local Ollama daemon without modifying anything.
+ */
+export async function probeOllama(ollamaHost = "http://127.0.0.1:11434") {
+  const base = String(ollamaHost || "http://127.0.0.1:11434").replace(/\/+$/, "");
+  // Never probe unexpected remote hosts during local diagnostics.
+  let parsed;
+  try {
+    parsed = new URL(base);
+  } catch {
+    return { reachable: false, models: [], error: "Invalid OLLAMA_HOST URL." };
+  }
+  const host = parsed.hostname;
+  const isLoopback = host === "127.0.0.1" || host === "localhost" || host === "::1";
+  if (!isLoopback) {
+    return { reachable: false, models: [], error: "Non-local OLLAMA_HOST skipped during local diagnostics." };
+  }
+
+  try {
+    const res = await fetch(`${base}/api/tags`, { signal: AbortSignal.timeout(2500) });
+    if (!res.ok) return { reachable: false, models: [], error: `Ollama returned HTTP ${res.status}.` };
+    const data = await res.json();
+    const models = Array.isArray(data?.models)
+      ? data.models.map((m) => ({
+          name: m.name,
+          sizeBytes: typeof m.size === "number" ? m.size : null,
+          modifiedAt: m.modified_at || null,
+        }))
+      : [];
+    return { reachable: true, host: base, models };
+  } catch {
+    return { reachable: false, host: base, models: [], error: "Ollama is not running on this machine." };
+  }
+}
+
+export async function collectSystemDiagnostics({ config, calibration, rootDir }) {
+  const totalMemBytes = os.totalmem();
+  const freeMemBytes = os.freemem();
+  const freeDiskBytes = getFreeDiskBytes(config.dataDir || rootDir);
+  const cpus = os.cpus();
+  const recommendation = recommendOllamaModel({ totalMemBytes, freeDiskBytes });
+  const ollama = await probeOllama(config.ollamaUrl || "http://127.0.0.1:11434");
+  const gpu = detectGpuBestEffort();
+  const voice = detectVoiceProviders({ config, calibration, rootDir });
+
+  return {
+    generatedAt: new Date().toISOString(),
+    os: {
+      platform: process.platform,
+      release: os.release(),
+      arch: process.arch,
+      type: os.type(),
+    },
+    node: process.version,
+    cpu: {
+      cores: cpus.length,
+      model: cpus[0]?.model || "unknown",
+    },
+    memory: {
+      totalGb: Number((totalMemBytes / 1024 ** 3).toFixed(1)),
+      freeGb: Number((freeMemBytes / 1024 ** 3).toFixed(1)),
+    },
+    storage: {
+      dataDir: config.dataDir,
+      freeGb: freeDiskBytes !== null ? Number((freeDiskBytes / 1024 ** 3).toFixed(1)) : null,
+    },
+    gpu,
+    ollama,
+    recommendation,
+    audioDevices: {
+      note: "Microphone & speaker enumeration runs in your browser (Step 5) or native Windows host.",
+    },
+    voice,
+    deterministicReady: true,
+    unsignedDevBuild: process.env.QUASNOOZE_PACKAGED_UNSIGNED === "1",
+  };
+}

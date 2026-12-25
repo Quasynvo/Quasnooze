@@ -321,6 +321,7 @@
 </div>
 
 <script src="/approval-preview.js"></script>
+<script src="/speech-privacy.js"></script>
 <script>
 // The brand mark, inlined once so every use costs no extra request.
 const QUASNOOZE_MARK = '<img src="/brand/voice-engine.svg" width="28" height="28" alt="">';
@@ -452,8 +453,54 @@ async function wakeGateLib() {
 // wake-gate:end
 let recognition = null;
 let listening = false;
-let wakeMode = false; // Browser recognition requires a fresh opt-in per page load.
+let wakeMode = false; // Browser recognition requires a fresh opt-in per page load AND localOnly === false.
 let wakeRecognition = null;
+let browserSrConsented = false;
+let localVoiceCaps = { stream: false, whisper: false };
+const speechPrivacy = globalThis.QuasnoozeSpeechPrivacy?.createPrivacyController({
+  getHeaders: () => (store.key ? { "x-quasnooze-key": store.key } : {}),
+  onChange: (policy) => {
+    if (policy.localOnly !== false) {
+      if (listening && recognition) {
+        listening = false;
+        try { recognition.abort(); } catch {}
+        $("mic")?.classList.remove("listening");
+      }
+      if (wakeMode || gateBridge?.gate) {
+        stopGateSession("privacy-policy");
+        toast("Wake mode stopped because Local-only voice privacy is enabled.", 5000);
+      }
+    }
+    updateMainVoiceHint();
+  },
+}) || {
+  ready: Promise.resolve({ localOnly: true, prefsLoaded: true }),
+  getState: () => ({ localOnly: true, prefsLoaded: true }),
+  canUseBrowserRecognition: () => ({ allowed: false, mode: "blocked-local-only", reason: "Local-only voice privacy policy is active." }),
+};
+function updateMainVoiceHint() {
+  const mic = $("mic");
+  if (!mic) return;
+  const st = speechPrivacy.getState();
+  if (localVoiceCaps.stream) {
+    mic.title = "Talk to Quasnooze — local streaming speech (stays on this machine)";
+  } else if (localVoiceCaps.whisper) {
+    mic.title = "Talk to Quasnooze — local transcription (WHISPER_URL, stays on this machine)";
+  } else if (st.localOnly !== false && SR) {
+    mic.title = "Browser SpeechRecognition blocked by Local-only mode. Type, configure local transcription, or change Voice Calibration.";
+  } else if (SR) {
+    mic.title = "Talk to Quasnooze — browser SpeechRecognition (external consent, OS default mic)";
+  }
+}
+// Probe local voice capabilities (metadata only; no microphone capture).
+streamCapabilityCached()
+  .then((cap) => {
+    localVoiceCaps.stream = Boolean(cap?.available);
+    localVoiceCaps.whisper = Boolean(cap?.fallback?.bufferedAvailable);
+    if (typeof renderStreamHint === "function") renderStreamHint(cap);
+    updateMainVoiceHint();
+  })
+  .catch(() => {});
 // Issue #171 — the confidence of the speech that produced the next send:
 // undefined = not speech (typed), null = speech without a score (unknown,
 // never confident), 0..1 = what the recogniser reported. send() reads it once
@@ -542,13 +589,38 @@ if (!SR) {
   };
 }
 
-if (SR) $("mic").onclick = () => {
-  if (!recognition) return alert("This browser does not support speech input. Try Safari (iOS) or Chrome (Android/desktop).");
+if (SR) $("mic").onclick = async () => {
+  // Always prefer configured local speech engines even when browser SR exists.
+  if (localVoiceCaps.stream && typeof toggleLocalSpeechStream === "function") {
+    return toggleLocalSpeechStream();
+  }
+  if (localVoiceCaps.whisper && typeof toggleLocalDictation === "function") {
+    return toggleLocalDictation();
+  }
+  if (!recognition) return alert("This browser does not support speech input. Type your message instead.");
   if (listening) { recognition.stop(); return; }
+  await speechPrivacy.ready;
+  const policy = speechPrivacy.getState();
+  if (policy.localOnly !== false) {
+    listening = false;
+    $("mic").classList.remove("listening");
+    toast("Local-only mode blocks browser SpeechRecognition (cannot guarantee on-device processing). Type instead, launch the Windows companion, or configure local transcription.", 6500);
+    return;
+  }
+  if (!browserSrConsented) {
+    const ok = window.confirm("Browser speech recognition may send microphone audio to your browser vendor. Continue?\n\nFor on-device recognition, use the Windows companion or configure WHISPER_URL.");
+    if (!ok) return;
+    browserSrConsented = true;
+  }
+  const decision = speechPrivacy.canUseBrowserRecognition(browserSrConsented);
+  if (!decision.allowed) {
+    toast(decision.reason, 6000);
+    return;
+  }
   listening = true;
   $("mic").classList.add("listening");
   openTurnClock();
-  try { recognition.start(); } catch {}
+  try { recognition.start(); } catch { listening = false; $("mic").classList.remove("listening"); }
 };
 
 /* ── local dictation: endpointing and partials without a cloud recogniser ────
@@ -934,7 +1006,13 @@ function ensureWake() {
     if (e.error === "no-speech" || e.error === "aborted") return;
   };
   rec.onend = () => {
-    if (wakeMode) { try { rec.start(); } catch {} }   // Chrome stops after silence
+    const st = speechPrivacy.getState();
+    // Never auto-restart wake recognition if privacy preferences disallow it.
+    if (wakeMode && st.prefsLoaded && st.localOnly === false && browserSrConsented) {
+      try { rec.start(); } catch {}
+    } else if (wakeMode) {
+      stopGateSession("privacy-policy");
+    }
   };
   wakeRecognition = rec;
   return rec;
@@ -943,6 +1021,13 @@ function ensureWake() {
 async function setWake(on) {
   if (!on) { stopGateSession("disarmed"); return; }
   if (wakeMode) return;
+  await speechPrivacy.ready;
+  const st = speechPrivacy.getState();
+  if (st.localOnly !== false) {
+    stopGateSession("privacy-policy");
+    toast("Wake mode is blocked while Local-only mode is enabled (browser SpeechRecognition cannot guarantee on-device processing). Use the Windows companion for local wake detection.", 6500);
+    return;
+  }
   const conf = await wakeGateLib().then((lib) => lib.parseWakePhrase(wakePhrase)).catch(() => null);
   if (!conf) { alert("That wake phrase needs at least one word."); return; }
   if (!confirm(`Listen for “${conf.phrase}” while this page stays open?\n\n`
@@ -950,6 +1035,13 @@ async function setWake(on) {
     + (SR ? "The browser's own recogniser turns speech into text; on some browsers that may send audio to its vendor. Use npm run desktop on Windows for on-device recognition."
           : "This browser has no speech engine, so local wake gating is unavailable here."))) return;
   if (!SR) { alert("This browser has no speech engine."); return; }
+  browserSrConsented = true;
+  // Re-check policy after dialog closes in case another tab flipped localOnly.
+  if (speechPrivacy.getState().localOnly !== false) {
+    stopGateSession("privacy-policy");
+    toast("Wake mode blocked because Local-only mode was enabled.", 5000);
+    return;
+  }
   wakeMode = true;
   localStorage.setItem("pinch.wake", "1");
   $("wakeToggle").classList.add("on");

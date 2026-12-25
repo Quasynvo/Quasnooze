@@ -480,23 +480,56 @@ function testSpeak() {
   }
   window.speechSynthesis.cancel();
   speakStartCancelAt = null;
-  const match = state.voiceName
-    ? window.speechSynthesis.getVoices().find((v) => v.name === state.voiceName)
+  const privacy = globalThis.QuasnoozeSpeechPrivacy;
+  const voices = window.speechSynthesis.getVoices();
+  const explicitMatch = state.voiceName
+    ? voices.find((v) => v && v.name === state.voiceName) || null
     : null;
-  if (state.localOnly !== false && match && match.localService !== true) {
-    $("speakFeedback").textContent = "Blocked: selected voice is external/non-local while Local-only mode is enabled.";
+  const selectedVoice = privacy
+    ? privacy.pickPermittedVoice(voices, {
+        localOnly: state.localOnly !== false,
+        prefsLoaded: true,
+        preferredName: state.voiceName || "",
+        preferredLang: state.language || "",
+      })
+    : (explicitMatch && (state.localOnly === false || explicitMatch.localService === true)
+        ? explicitMatch
+        : (state.localOnly === false
+            ? null
+            : voices.find((v) => v && v.localService === true) || null));
+
+  const decision = privacy
+    ? privacy.evaluateSpeechOutput({
+        localOnly: state.localOnly !== false,
+        prefsLoaded: true,
+        voice: explicitMatch && state.localOnly !== false && explicitMatch.localService !== true ? explicitMatch : selectedVoice,
+        selectedName: state.voiceName || "",
+      })
+    : (state.localOnly !== false && (!selectedVoice || selectedVoice.localService !== true)
+        ? { allowed: false, reason: "Blocked: no verified local synthesis voice (localService === true) is available under Local-only mode." }
+        : {
+            allowed: true,
+            voice: selectedVoice,
+            label: selectedVoice
+              ? (selectedVoice.localService === true ? "local device voice (OS default speaker)" : "external/browser voice (explicit consent, OS default speaker)")
+              : "system default voice (explicit consent, OS default speaker)",
+          });
+
+  if (!decision.allowed) {
+    $("speakFeedback").textContent = decision.reason;
     return;
   }
+
   const u = new SpeechSynthesisUtterance("Quasnooze voice output is ready. Press Stop immediately to test interruption.");
   u.rate = state.speechRate;
   u.volume = state.speechVolume;
   u.lang = state.language;
-  if (match) u.voice = match;
+  if (decision.voice) u.voice = decision.voice;
   activeUtterance = u;
-  const voiceTag = match ? (match.localService ? "local device voice" : "browser/external voice") : "system default voice";
+  const voiceTag = decision.label;
   u.onstart = () => {
     if (activeUtterance !== u) return;
-    $("speakFeedback").textContent = `Speaking (${voiceTag}, OS default speaker)…`;
+    $("speakFeedback").textContent = `Speaking (${voiceTag})…`;
   };
   u.onend = () => {
     if (activeUtterance !== u) return;
@@ -578,10 +611,30 @@ async function saveSettings() {
     if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(body.profile));
     fb.className = "notice ok";
-    fb.textContent = "Saved locally to Quasnooze (data/voice-calibration.json). Voice Chat will use these preferences.";
+    fb.textContent = "Saved locally to Quasnooze (data/voice-calibration.json). Voice Chat & main chat will apply these privacy preferences immediately.";
+    globalThis.QuasnoozeSpeechPrivacy?.broadcastPrefsUpdate(state);
+    void loadVoiceProviders();
   } catch (err) {
     fb.className = "notice err";
     fb.textContent = `Could not save settings: ${err.message}`;
+  }
+}
+
+async function loadVoiceProviders() {
+  const el = $("voiceProviderPanel");
+  if (!el) return;
+  try {
+    const res = await fetch("/api/voice/providers", { headers: apiHeaders() });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    const list = Array.isArray(data.providers) ? data.providers : [];
+    const active = list.find((p) => p.available && p.local && p.id !== "typed");
+    const items = list.map((p) => `${p.available ? "✓" : "○"} ${p.label}`).join(" · ");
+    el.textContent = active
+      ? `Active local engine: ${active.label}. Available: ${items}. Never silently falls back to an external provider.`
+      : `No local speech-to-text server detected. Typed fallback stays active. Available: ${items}. ${data.setupGuidance || ""}`.trim();
+  } catch {
+    el.textContent = "Voice provider check unavailable. Typed fallback remains ready.";
   }
 }
 
@@ -605,6 +658,7 @@ async function loadInitial() {
   drawIdleWaveform();
   checkPermissionStatus();
   renderPhrase();
+  void loadVoiceProviders();
 }
 
 // Event bindings
@@ -622,6 +676,10 @@ $("localOnly").onchange = (e) => {
     try { recognition.stop(); } catch {}
     setLiveMic(false, "MIC OFF");
   }
+  if (state.localOnly && window.speechSynthesis?.speaking) {
+    try { window.speechSynthesis.cancel(); } catch {}
+  }
+  globalThis.QuasnoozeSpeechPrivacy?.broadcastPrefsUpdate(state);
   updateRecognitionPrivacyUi();
 };
 $("continuousMode").onchange = (e) => { state.continuousMode = e.target.checked; };

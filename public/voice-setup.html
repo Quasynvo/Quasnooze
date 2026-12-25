@@ -223,6 +223,7 @@
       <div class="sub" id="phraseCounter">Phrase 1 of 10</div>
       <div class="phrase-target" id="phraseTarget">What time is it?</div>
       <div class="notice" id="recPrivacyNotice" role="status">Local-only mode is enabled: browser SpeechRecognition is blocked because it cannot guarantee on-device processing. Use the Windows native voice host, type below to test transcript diff scoring, or explicitly turn off Local-only in Step 1.</div>
+      <div class="notice info" id="voiceProviderPanel" role="status" style="margin-top:8px">Checking available local voice engines…</div>
       <div class="row">
         <button type="button" class="primary" id="recordPhraseBtn">Listen for phrase</button>
         <button type="button" id="nextPhraseBtn">Next phrase</button>
@@ -280,6 +281,7 @@
 
   <footer class="foot">Quasnooze stores calibration settings locally in <code>data/voice-calibration.json</code>. Raw microphone recordings are never retained.</footer>
 </main>
+<script src="/speech-privacy.js"></script>
 <script type="module" src="/voice-setup.js"></script>
 </body>
 </html>

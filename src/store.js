@@ -894,6 +894,19 @@ export function saveVoiceCalibration(profile) {
   return profile;
 }
 
+/* ─────────────────────────── onboarding state ───────────────────────────── */
+
+const ONBOARDING_FILE = join(DATA, "onboarding.json");
+
+export function loadOnboardingState() {
+  return readJson(ONBOARDING_FILE, null);
+}
+
+export function saveOnboardingState(state) {
+  atomicWrite(ONBOARDING_FILE, JSON.stringify(state, null, 2));
+  return state;
+}
+
 /* ─────────────────── file-action journal (the undo record) ────────────── */
 
 /**

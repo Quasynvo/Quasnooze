@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#080d19">
+  <title>Quasnooze · First-run setup</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <style>
+    :root{
+      color-scheme:dark;
+      --bg:#080d19;--panel:#111d30;--card:#142239;--line:#29364d;
+      --text:#edf4ff;--muted:#a8bbce;--cyan:#6ee7f9;--violet:#a78bfa;
+      --ok:#4dd6c1;--amber:#ffbf69;--red:#fb7185;
+    }
+    *{box-sizing:border-box}
+    body{
+      margin:0;min-height:100vh;
+      background:radial-gradient(900px 520px at 50% -15%,#22365a 0,transparent 70%),var(--bg);
+      color:var(--text);font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;
+      display:flex;justify-content:center;
+    }
+    main{width:min(900px,100%);padding:24px 18px 40px;display:flex;flex-direction:column;gap:16px}
+    header{display:flex;align-items:center;gap:12px;border-bottom:1px solid var(--line);padding-bottom:14px;flex-wrap:wrap}
+    header img{border-radius:10px}
+    .brand{font-size:1.2rem;font-weight:750}
+    .sub{font-size:.82rem;color:var(--muted)}
+    .spacer{flex:1}
+    .badge{font-size:.72rem;padding:4px 10px;border-radius:999px;border:1px solid #6b5128;background:#211b13;color:#ffe0ad}
+    .badge.ok{border-color:#265b55;background:#0d2724;color:#8ff3e5}
+    .progress-bar{height:6px;border-radius:999px;background:#131f33;overflow:hidden;border:1px solid var(--line)}
+    .progress-fill{height:100%;background:linear-gradient(90deg,var(--cyan),var(--violet));width:12.5%;transition:width .25s ease}
+    .steps-nav{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px}
+    .step-pill{font:inherit;font-size:.72rem;padding:7px 4px;border-radius:10px;border:1px solid var(--line);background:#0f1829;color:var(--muted);cursor:pointer;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .step-pill.active{border-color:var(--cyan);color:var(--text);background:#162640;font-weight:650}
+    .step-pill.done{border-color:#2b6f66;color:var(--ok)}
+    .card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:24px;display:none;flex-direction:column;gap:14px}
+    .card.active{display:flex}
+    h1,h2{margin:0;line-height:1.25}
+    h1{font-size:1.55rem}
+    h2{font-size:1.25rem}
+    p{margin:0;color:var(--muted)}
+    .grid-3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+    .grid-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+    .tile{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
+    .tile .k{font-size:.74rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+    .tile .v{font-size:1.05rem;font-weight:650;margin-top:4px;overflow-wrap:anywhere}
+    .tile p{font-size:.86rem;margin-top:6px}
+    label.toggle{display:flex;align-items:flex-start;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;cursor:pointer}
+    label.toggle input{margin-top:3px;width:16px;height:16px;accent-color:var(--cyan)}
+    label.toggle strong{display:block;color:var(--text);font-size:.94rem}
+    label.toggle span{display:block;color:var(--muted);font-size:.82rem}
+    .notice{border:1px solid #6b5128;background:#211b13;border-radius:12px;padding:11px 14px;color:#ffe0ad;font-size:.85rem}
+    .notice.ok{border-color:#265b55;background:#0d2724;color:#a8f7ea}
+    .notice.info{border-color:#2e486f;background:#102038;color:#cce6ff}
+    .notice.err{border-color:#733646;background:#2a141c;color:#ffc1cd}
+    .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+    button,.btn{
+      border:1px solid var(--line);background:#16233a;color:var(--text);
+      border-radius:11px;padding:10px 16px;font:inherit;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:6px
+    }
+    button:hover,.btn:hover{border-color:var(--cyan)}
+    button:disabled{opacity:.45;cursor:not-allowed}
+    button:focus-visible,.btn:focus-visible,input:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+    .primary{background:linear-gradient(135deg,var(--cyan),var(--violet));border:0;color:#08111f;font-weight:700}
+    .nav{display:flex;justify-content:space-between;align-items:center;gap:10px;padding-top:4px}
+    .log{background:#0b1220;border:1px solid var(--line);border-radius:12px;padding:12px;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.82rem;white-space:pre-wrap;min-height:48px;color:#d6e4f7}
+    .pull-bar{height:8px;border-radius:999px;background:#0b1220;border:1px solid var(--line);overflow:hidden}
+    .pull-fill{height:100%;width:0%;background:linear-gradient(90deg,var(--ok),var(--cyan));transition:width .2s}
+    @media(max-width:720px){
+      .grid-3,.grid-2{grid-template-columns:1fr}
+      .steps-nav{grid-template-columns:repeat(4,minmax(0,1fr))}
+    }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <img src="/brand/voice-engine.svg" width="38" height="38" alt="">
+    <div>
+      <div class="brand">Quasnooze Setup</div>
+      <div class="sub">Local-first personal AI assistant · Guided first-run configuration</div>
+    </div>
+    <span class="spacer"></span>
+    <span class="badge" id="buildBadge">Alpha · Unsigned dev build</span>
+    <a class="btn" href="/desktop.html">Skip to app</a>
+  </header>
+
+  <div class="progress-bar" aria-label="Setup progress"><div class="progress-fill" id="progressFill"></div></div>
+  <nav class="steps-nav" id="stepsNav" aria-label="Onboarding steps"></nav>
+
+  <!-- 1. WELCOME -->
+  <section class="card active" data-step="0" aria-labelledby="s0Title">
+    <h1 id="s0Title">Welcome to Quasnooze</h1>
+    <p>A fast, private personal AI assistant built to run on your own computer — no cloud subscription, no telemetry, and full control over permissions.</p>
+    <div class="grid-3">
+      <div class="tile"><div class="k">1 · Private by default</div><div class="v">Local-first storage</div><p>Conversations, tasks, reminders, and memory live in plain JSON on this PC.</p></div>
+      <div class="tile"><div class="k">2 · Useful immediately</div><div class="v">Works without a model</div><p>Time, calculations, tasks, reminders, and memory work deterministically even before installing Ollama.</p></div>
+      <div class="tile"><div class="k">3 · Visible permissions</div><div class="v">Ask before acting</div><p>File changes, shell commands, downloads, and external speech require your explicit approval.</p></div>
+    </div>
+    <div class="notice info" id="resumeNotice" hidden></div>
+    <div class="row">
+      <button type="button" class="primary" id="beginBtn">Begin setup →</button>
+      <a class="btn" href="/index.html">Open chat directly</a>
+    </div>
+  </section>
+
+  <!-- 2. PRIVACY -->
+  <section class="card" data-step="1" aria-labelledby="s1Title">
+    <h2 id="s1Title">Privacy &amp; data boundaries</h2>
+    <p>Quasnooze starts in <strong>Local-only mode</strong>. Change these settings anytime in Voice Calibration or Setup.</p>
+    <label class="toggle">
+      <input type="checkbox" id="privLocalOnly" checked>
+      <div><strong>Strict local-only voice privacy (recommended)</strong><span>Blocks browser SpeechRecognition and unverified default synthesis voices so audio is never silently sent to a browser vendor.</span></div>
+    </label>
+    <label class="toggle">
+      <input type="checkbox" id="privExternalAi">
+      <div><strong>Allow optional external AI providers</strong><span>Off by default. Enable only if you later configure an API key (OpenAI-compatible provider).</span></div>
+    </label>
+    <label class="toggle">
+      <input type="checkbox" id="privExternalSpeech">
+      <div><strong>Allow optional browser speech recognition</strong><span>Off by default. Only takes effect if Local-only mode above is turned off.</span></div>
+    </label>
+    <div class="notice ok">Telemetry &amp; analytics: <strong>Always OFF</strong>. Raw microphone recordings are never retained by default.</div>
+  </section>
+
+  <!-- 3. SYSTEM DIAGNOSTICS -->
+  <section class="card" data-step="2" aria-labelledby="s2Title">
+    <div class="row">
+      <h2 id="s2Title">System diagnostics</h2>
+      <span class="spacer"></span>
+      <button type="button" id="refreshDiagBtn">Re-scan system</button>
+    </div>
+    <p>Live hardware and service inspection on this computer. Unavailable probes are reported honestly.</p>
+    <div class="grid-3" id="diagGrid">
+      <div class="tile"><div class="k">Status</div><div class="v">Scanning…</div></div>
+    </div>
+    <div class="notice info" id="diagNote">Checking OS, RAM, disk, GPU, Ollama, and voice engines…</div>
+  </section>
+
+  <!-- 4. AI CONFIGURATION -->
+  <section class="card" data-step="3" aria-labelledby="s3Title">
+    <h2 id="s3Title">Local AI configuration</h2>
+    <p>Deterministic tools work without any AI model. Connect Ollama to enable open-ended reasoning, drafting, and summaries locally.</p>
+    <div class="grid-2" id="aiSummary">
+      <div class="tile"><div class="k">Ollama status</div><div class="v" id="ollamaStatus">Checking…</div><p id="ollamaModelsText"></p></div>
+      <div class="tile"><div class="k">Recommended model</div><div class="v" id="recModel">—</div><p id="recReason"></p></div>
+    </div>
+    <div class="notice" id="diskWarning" hidden></div>
+    <label class="toggle">
+      <input type="checkbox" id="pullConsent">
+      <div><strong>I consent to download this model from Ollama</strong><span>Shows real download size and progress. Nothing is downloaded until you check this box and click Download.</span></div>
+    </label>
+    <div class="row">
+      <button type="button" class="primary" id="pullModelBtn" disabled>Download recommended model</button>
+      <button type="button" id="cancelPullBtn" hidden>Cancel download</button>
+      <button type="button" id="skipAiBtn">Skip for now</button>
+    </div>
+    <div class="pull-bar" id="pullBarWrap" hidden><div class="pull-fill" id="pullFill"></div></div>
+    <div class="log" id="pullLog">Ready. You can also skip this step and use tasks, reminders, memory, and calculations right away.</div>
+  </section>
+
+  <!-- 5. VOICE SETUP -->
+  <section class="card" data-step="4" aria-labelledby="s4Title">
+    <h2 id="s4Title">Voice setup</h2>
+    <p>Detect available local voice engines or launch the interactive 6-step calibration wizard. Voice setup is optional — typed chat always works.</p>
+    <div class="grid-2" id="voiceProvidersGrid"></div>
+    <div class="row">
+      <a class="btn primary" href="/voice-setup.html">Open voice calibration wizard</a>
+      <a class="btn" href="/voice.html">Open voice conversation</a>
+      <button type="button" id="skipVoiceBtn">Skip voice setup</button>
+    </div>
+  </section>
+
+  <!-- 6. PERMISSIONS -->
+  <section class="card" data-step="5" aria-labelledby="s5Title">
+    <h2 id="s5Title">Permissions</h2>
+    <p>Quasnooze follows least-privilege defaults. You can approve or deny individual actions at runtime.</p>
+    <div class="grid-2">
+      <label class="toggle"><input type="checkbox" id="permWorkspace" checked><div><strong>Selected workspace access</strong><span>Read/search files inside your configured workspace folder only.</span></div></label>
+      <label class="toggle"><input type="checkbox" id="permMemory" checked><div><strong>Local memory storage</strong><span>Save facts, tasks, and reminders in local JSON files.</span></div></label>
+      <label class="toggle"><input type="checkbox" id="permFiles"><div><strong>File changes (always asks)</strong><span>Allow proposing edits/moves with undo journal and approval dialog.</span></div></label>
+      <label class="toggle"><input type="checkbox" id="permApps"><div><strong>Application control</strong><span>Allow desktop companion actions when approved.</span></div></label>
+      <label class="toggle"><input type="checkbox" id="permVoice"><div><strong>Microphone access</strong><span>Only active when you explicitly click a mic control.</span></div></label>
+      <label class="toggle"><input type="checkbox" id="permExternal"><div><strong>External network access</strong><span>Off by default; keeps Quasnooze strictly on loopback.</span></div></label>
+    </div>
+  </section>
+
+  <!-- 7. FIRST SUCCESSFUL INTERACTION -->
+  <section class="card" data-step="6" aria-labelledby="s6Title">
+    <h2 id="s6Title">Try your first real interaction</h2>
+    <p>Every action below calls the live local Quasnooze API and verifies the persisted result — nothing is simulated.</p>
+    <div class="row">
+      <button type="button" id="tryTimeBtn">What time is it?</button>
+      <button type="button" id="tryTaskBtn">Create a task</button>
+      <button type="button" id="tryReminderBtn">Set a reminder</button>
+      <button type="button" id="tryMemoryBtn">Remember a preference</button>
+    </div>
+    <div class="log" id="tryLog">Click any action above to run a real check against your local assistant.</div>
+    <div class="notice ok" id="tryVerified" hidden>Verified! Your local backend responded and persisted real state.</div>
+  </section>
+
+  <!-- 8. COMPLETION -->
+  <section class="card" data-step="7" aria-labelledby="s7Title">
+    <h2 id="s7Title">You’re ready to use Quasnooze</h2>
+    <p>Your setup progress and preferences are saved locally in <code>data/onboarding.json</code>. You can reopen this wizard anytime.</p>
+    <div class="grid-3" id="completionGrid"></div>
+    <div class="row">
+      <a class="btn primary" id="finishDesktopBtn" href="/desktop.html">Open Command Deck</a>
+      <a class="btn" id="finishChatBtn" href="/index.html">Open Full Chat</a>
+      <button type="button" id="restartSetupBtn">Reconfigure setup</button>
+    </div>
+  </section>
+
+  <div class="nav">
+    <button type="button" id="prevBtn" disabled>← Previous</button>
+    <span class="sub" id="stepCounter">Step 1 of 8</span>
+    <button type="button" class="primary" id="nextBtn">Next step →</button>
+  </div>
+</main>
+<script src="/speech-privacy.js"></script>
+<script type="module" src="/onboarding.js"></script>
+</body>
+</html>
