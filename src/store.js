@@ -920,6 +920,19 @@ export function saveDocumentLibrary(state) {
   return state;
 }
 
+/* ───────────────────────── file organizer state ─────────────────────────── */
+
+const FILE_ORGANIZE_FILE = join(DATA, "file-organize.json");
+
+export function loadOrganizeState() {
+  return readJson(FILE_ORGANIZE_FILE, null);
+}
+
+export function saveOrganizeState(state) {
+  atomicWrite(FILE_ORGANIZE_FILE, JSON.stringify(state, null, 2));
+  return state;
+}
+
 /* ─────────────────── file-action journal (the undo record) ────────────── */
 
 /**

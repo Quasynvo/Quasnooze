@@ -1,0 +1,11 @@
+[
+  {
+    "id": "rem-v0-1",
+    "text": "Legacy reminder from prior schema",
+    "at": "2030-01-15T09:00:00.000Z",
+    "channel": "web",
+    "fired": false,
+    "cancelled": false,
+    "createdAt": "2026-06-01T08:00:00.000Z"
+  }
+]

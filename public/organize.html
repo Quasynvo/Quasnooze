@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Quasnooze · File Organizer</title>
+  <link rel="icon" href="/brand/voice-engine.svg" type="image/svg+xml">
+  <style>
+    :root{
+      --bg:#090d1b;--panel:#11192a;--panel2:#0d1424;--line:#29334d;
+      --text:#f3eae4;--muted:#a7adc4;--cyan:#83f5ed;--violet:#ba9dff;
+      --ok:#7ce7aa;--warn:#ffd27d;--bad:#ff8fa3;--mono:ui-monospace,SFMono-Regular,Consolas,monospace;
+    }
+    *{box-sizing:border-box}
+    body{margin:0;background:radial-gradient(circle at 80% 0%,#1d274866,transparent 48%),var(--bg);color:var(--text);font:14px/1.5 'Segoe UI',system-ui,sans-serif;min-height:100vh}
+    a{color:inherit;text-decoration:none}
+    button,input,select,textarea{font:inherit;color:inherit}
+    button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+    header{display:flex;align-items:center;gap:14px;padding:14px 24px;border-bottom:1px solid var(--line);background:#0c1222e6;backdrop-filter:blur(10px);position:sticky;top:0;z-index:10;flex-wrap:wrap}
+    .brand{font-size:18px;font-weight:650;letter-spacing:-.4px}
+    .sub{font-size:12px;color:var(--muted)}
+    .spacer{flex:1}
+    .navlink{padding:7px 12px;border-radius:8px;border:1px solid transparent;color:var(--muted);font-size:13px}
+    .navlink:hover{border-color:var(--line);color:var(--text)}
+    .navlink.active{color:var(--cyan);border-color:#83f5ed44;background:#83f5ed0d}
+    .layout{display:grid;grid-template-columns:320px minmax(0,1fr);gap:18px;padding:18px 24px;max-width:1540px;margin:auto}
+    .stack{display:flex;flex-direction:column;gap:16px}
+    .panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+    .panel h2{margin:0 0 8px;font-size:14px;font-weight:650;letter-spacing:-.2px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+    .panel h3{margin:12px 0 6px;font-size:13px;font-weight:600}
+    .muted{color:var(--muted);font-size:12px;margin:0}
+    input[type=text],input[type=number],select{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 10px;width:100%;font-size:13px}
+    button{background:#18233a;border:1px solid var(--line);border-radius:8px;padding:8px 12px;font-size:13px;cursor:pointer;transition:border-color .15s,background .15s}
+    button:hover:not(:disabled){border-color:var(--cyan)}
+    button:disabled{opacity:.45;cursor:not-allowed}
+    button.primary{background:var(--cyan);border-color:var(--cyan);color:#06232f;font-weight:650}
+    button.primary:hover:not(:disabled){background:#b3fff9}
+    button.danger{border-color:#ff8fa366;color:var(--bad)}
+    button.small{padding:5px 9px;font-size:12px}
+    .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+    .chip{border:1px solid var(--line);background:#121b30;color:var(--muted);border-radius:999px;padding:5px 11px;font-size:12px;cursor:pointer}
+    .chip:hover{border-color:var(--cyan);color:var(--text)}
+    .dropzone{border:1.5px dashed #3e527a;border-radius:10px;padding:12px;text-align:center;color:var(--muted);font-size:12px;background:#0b1222;margin-top:8px}
+    .dropzone.drag{border-color:var(--cyan);color:var(--cyan);background:#83f5ed0d}
+    .folder-card{border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--panel2);display:flex;flex-direction:column;gap:6px}
+    .folder-card.active{border-color:var(--cyan);background:#83f5ed0a}
+    .folder-path{font:11px var(--mono);color:var(--muted);word-break:break-all}
+    .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:10px}
+    .kpi{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:12px}
+    .kpi .val{font-size:20px;font-weight:650;letter-spacing:-.5px;color:var(--cyan)}
+    .kpi .lbl{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.7px;margin-top:2px}
+    .bars{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+    .bar-row{display:grid;grid-template-columns:92px 1fr 44px;align-items:center;gap:8px;font-size:12px}
+    .bar-track{background:#182138;border-radius:99px;height:7px;overflow:hidden}
+    .bar-fill{background:linear-gradient(90deg,var(--cyan),var(--violet));height:100%;border-radius:99px}
+    .notice{border:1px solid #ffd27d55;background:#ffd27d12;color:var(--warn);padding:10px 12px;border-radius:9px;font-size:12px}
+    .notice.ok{border-color:#7ce7aa55;background:#7ce7aa12;color:var(--ok)}
+    .notice.bad{border-color:#ff8fa355;background:#ff8fa314;color:var(--bad)}
+    .badge{display:inline-flex;align-items:center;gap:4px;font:11px var(--mono);padding:2px 7px;border-radius:99px;border:1px solid var(--line);background:#141e35;color:var(--muted)}
+    .badge.ok{color:var(--ok);border-color:#7ce7aa55}
+    .badge.warn{color:var(--warn);border-color:#ffd27d55}
+    .badge.bad{color:var(--bad);border-color:#ff8fa355}
+    .badge.cyan{color:var(--cyan);border-color:#83f5ed55}
+    table{width:100%;border-collapse:collapse;font-size:12px}
+    th,td{padding:8px 8px;border-bottom:1px solid #1f2a44;text-align:left;vertical-align:top}
+    th{color:var(--muted);font-weight:600;position:sticky;top:0;background:var(--panel)}
+    .scroll-table{max-height:380px;overflow:auto;border:1px solid var(--line);border-radius:10px}
+    .dest-input{font:11px var(--mono);padding:4px 6px!important;min-width:190px}
+    .progress{height:8px;background:#1a2440;border-radius:99px;overflow:hidden;margin:8px 0}
+    .progress-fill{height:100%;background:linear-gradient(90deg,var(--cyan),var(--ok));width:0%;transition:width .2s}
+    .dup-card{border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--panel2);margin-top:8px}
+    .mono{font-family:var(--mono);font-size:11px;word-break:break-all}
+    dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:14px;padding:20px;width:min(760px,94vw)}
+    dialog::backdrop{background:#000a;backdrop-filter:blur(4px)}
+    .tabs{display:flex;gap:8px;border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:12px;flex-wrap:wrap}
+    .tab{padding:6px 12px;border-radius:8px;border:1px solid transparent;background:none;color:var(--muted);font-size:13px}
+    .tab.active{color:var(--cyan);border-color:#83f5ed44;background:#83f5ed0d}
+    .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
+    @media(max-width:980px){.layout{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+<header>
+  <img src="/brand/voice-engine.svg" width="32" height="32" alt="">
+  <div>
+    <div class="brand">File Organizer</div>
+    <div class="sub">Preview-first, integrity-verified, reversible organization for approved folders</div>
+  </div>
+  <span class="spacer"></span>
+  <a class="navlink" href="/desktop.html">Command Deck</a>
+  <a class="navlink" href="/documents.html">Documents</a>
+  <a class="navlink active" href="/organize.html" aria-current="page">Organize files</a>
+  <a class="navlink" href="/index.html">Chat</a>
+  <a class="navlink" href="/onboarding.html">Setup</a>
+</header>
+
+<main class="layout">
+  <!-- LEFT SIDEBAR -->
+  <aside class="stack" aria-label="Approved folders and safety controls">
+    <section class="panel">
+      <h2>Approved folders</h2>
+      <p class="muted">Quasnooze only inspects or moves files inside folders you explicitly approve. System and credential directories are blocked.</p>
+      <form id="addFolderForm" class="stack" style="gap:8px;margin-top:10px">
+        <label class="sr-only" for="folderPath">Folder path</label>
+        <input type="text" id="folderPath" placeholder="Full folder path (e.g. C:\Users\You\Downloads)">
+        <label class="sr-only" for="folderLabel">Folder label</label>
+        <input type="text" id="folderLabel" placeholder="Friendly label (optional)">
+        <button type="submit" class="primary" id="addFolderBtn">+ Approve folder</button>
+      </form>
+      <div id="dropZone" class="dropzone" tabindex="0" role="region" aria-label="Drop a folder path">
+        Drag a folder path here (note: browsers restrict raw OS paths — paste full path above if needed).
+      </div>
+      <div id="folderFeedback" class="notice" hidden role="status"></div>
+      <div id="foldersList" class="stack" style="gap:8px;margin-top:10px"></div>
+    </section>
+
+    <section class="panel">
+      <h2>Safety guarantees</h2>
+      <ul class="muted" style="padding-left:18px;margin:0;display:flex;flex-direction:column;gap:5px">
+        <li>Every move starts with an exact preview &amp; SHA-256 plan hash.</li>
+        <li>Never deletes files from “organize” or “clean” requests.</li>
+        <li>Never silently overwrites existing files.</li>
+        <li>Write-ahead durable journal supports crash recovery &amp; safe undo.</li>
+        <li>Refuses to overwrite newer edits during rollback.</li>
+        <li>Syncs Private Document Intelligence after every change.</li>
+      </ul>
+    </section>
+
+    <section class="panel" id="recoveryPanel" hidden>
+      <h2>Recovery needed <span class="badge warn" id="recoveryCount">0</span></h2>
+      <p class="muted">Interrupted operations are never replayed automatically. Review paths below manually.</p>
+      <div id="recoveryList" class="stack" style="gap:6px;margin-top:8px"></div>
+    </section>
+
+    <section class="panel" id="typeDistPanel" hidden>
+      <h2>File-type distribution</h2>
+      <div id="typeBars" class="bars"></div>
+    </section>
+  </aside>
+
+  <!-- MAIN WORKSPACE -->
+  <div class="stack">
+    <section class="panel">
+      <div class="kpis">
+        <div class="kpi"><div class="val" id="kpiFiles">—</div><div class="lbl">Files scanned</div></div>
+        <div class="kpi"><div class="val" id="kpiSize">—</div><div class="lbl">Total storage</div></div>
+        <div class="kpi"><div class="val" id="kpiDuplicates">—</div><div class="lbl">Recoverable dups</div></div>
+        <div class="kpi"><div class="val" id="kpiStale">—</div><div class="lbl">Inactive (&gt;180d)</div></div>
+        <div class="kpi"><div class="val" id="kpiBatches">0</div><div class="lbl">History batches</div></div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Plan an organization <span class="badge cyan" id="activeFolderBadge">No folder selected</span></h2>
+      <form id="planForm" class="stack" style="gap:10px">
+        <div class="row" style="flex-wrap:nowrap">
+          <label class="sr-only" for="nlRequest">Describe how to organize</label>
+          <input type="text" id="nlRequest" placeholder="Try: Organize my Downloads folder by file type · Group by year and month · Separate invoices, resumes and certificates">
+          <button type="submit" class="primary" id="generatePlanBtn" style="white-space:nowrap">Preview plan</button>
+        </div>
+        <div class="row">
+          <button type="button" class="chip" data-prompt="Organize by file type">By file type</button>
+          <button type="button" class="chip" data-prompt="Group my documents by year and month">Year &amp; month</button>
+          <button type="button" class="chip" data-prompt="Separate invoices, resumes and certificates into folders">Invoices / resumes / certs</button>
+          <button type="button" class="chip" data-prompt="Group my project documents by project name">By project</button>
+          <button type="button" class="chip" data-prompt="Find duplicate files and show me how much space they occupy">Find duplicates</button>
+          <button type="button" class="chip" data-prompt="Show me files I have not modified in the last six months">Inactive 6 months</button>
+          <button type="button" class="chip" data-prompt="Rename selected files using a consistent naming pattern">Rename pattern</button>
+          <button type="button" class="chip" data-prompt="Undo my previous organization">Undo previous</button>
+        </div>
+        <div class="row">
+          <div style="flex:1;min-width:170px">
+            <label class="muted" for="strategySelect">Strategy</label>
+            <select id="strategySelect"></select>
+          </div>
+          <div style="flex:1;min-width:160px">
+            <label class="muted" for="conflictMode">On filename conflict</label>
+            <select id="conflictMode">
+              <option value="skip">Skip safely (never overwrite)</option>
+              <option value="rename_suffix">Add unique suffix (e.g. (1))</option>
+            </select>
+          </div>
+          <div style="flex:1;min-width:180px">
+            <label class="muted" for="patternInput">Pattern / template (optional)</label>
+            <input type="text" id="patternInput" placeholder="{date}_{category}_{index}">
+          </div>
+          <div style="padding-top:16px">
+            <button type="button" id="scanBtn">Scan folder</button>
+          </div>
+        </div>
+      </form>
+      <div id="planFeedback" class="notice" hidden role="status" style="margin-top:10px"></div>
+    </section>
+
+    <section class="panel" id="workspaceTabsPanel">
+      <div class="tabs" role="tablist" aria-label="Organizer views">
+        <button class="tab active" role="tab" aria-selected="true" data-tab="preview" id="tabPreview">Proposed changes</button>
+        <button class="tab" role="tab" aria-selected="false" data-tab="duplicates" id="tabDuplicates">Duplicate review</button>
+        <button class="tab" role="tab" aria-selected="false" data-tab="stale" id="tabStale">Inactive files</button>
+        <button class="tab" role="tab" aria-selected="false" data-tab="history" id="tabHistory">Undo Center</button>
+      </div>
+
+      <!-- TAB 1: PREVIEW -->
+      <div id="panePreview">
+        <div class="row" style="justify-content:space-between;margin-bottom:10px">
+          <div class="row">
+            <button type="button" class="small" id="selectAllBtn">Select all</button>
+            <button type="button" class="small" id="deselectAllBtn">Deselect all</button>
+            <span class="muted" id="planMeta">No plan generated yet.</span>
+          </div>
+          <div class="row">
+            <button type="button" class="small" id="cancelPlanBtn" disabled>Cancel plan</button>
+            <button type="button" class="primary" id="approveBtn" disabled>Approve &amp; apply selected (0)</button>
+          </div>
+        </div>
+        <div id="progressWrap" hidden>
+          <div class="row" style="justify-content:space-between">
+            <span class="muted" id="progressLabel">Applying approved changes…</span>
+            <button type="button" class="small danger" id="cancelExecBtn">Cancel execution</button>
+          </div>
+          <div class="progress"><div class="progress-fill" id="progressFill"></div></div>
+        </div>
+        <div id="receiptBox" class="notice ok" hidden role="status" style="margin-bottom:10px"></div>
+        <div class="scroll-table">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:32px"><span class="sr-only">Select</span></th>
+                <th>Current file</th>
+                <th>Proposed destination (editable)</th>
+                <th>Size</th>
+                <th>Reason</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="previewBody">
+              <tr><td colspan="6" class="muted">Approve a folder and click “Preview plan” to inspect exact changes before anything moves.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- TAB 2: DUPLICATES -->
+      <div id="paneDuplicates" hidden>
+        <p class="muted">Streaming SHA-256 compares size-matched files without loading large files into memory. Hardlinked copies are not double-counted. Nothing is ever deleted automatically.</p>
+        <div id="duplicatesBody" class="stack" style="gap:8px;margin-top:8px">
+          <p class="muted">Click “Scan folder” or “Find duplicates” to analyze duplicates.</p>
+        </div>
+      </div>
+
+      <!-- TAB 3: STALE -->
+      <div id="paneStale" hidden>
+        <div class="row" style="margin-bottom:8px">
+          <label class="muted" for="staleDays">Not modified in last (days):</label>
+          <input type="number" id="staleDays" value="180" min="1" max="3650" style="width:100px">
+          <button type="button" class="small" id="refreshStaleBtn">Refresh</button>
+        </div>
+        <div class="scroll-table">
+          <table>
+            <thead><tr><th>File</th><th>Relative path</th><th>Size</th><th>Last modified</th></tr></thead>
+            <tbody id="staleBody"><tr><td colspan="4" class="muted">Click “Scan folder” to detect inactive files.</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- TAB 4: UNDO CENTER -->
+      <div id="paneHistory" hidden>
+        <div class="row" style="justify-content:space-between;margin-bottom:8px">
+          <p class="muted">Every applied batch is journaled durably across restarts. Undo checks file contents first so newer edits are never destroyed.</p>
+          <button type="button" class="small" id="refreshHistoryBtn">Refresh history</button>
+        </div>
+        <div id="historyList" class="stack" style="gap:10px">
+          <p class="muted">No organization batches recorded yet.</p>
+        </div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<dialog id="undoDialog" aria-labelledby="undoDialogTitle">
+  <div class="row" style="justify-content:space-between;margin-bottom:8px">
+    <h2 id="undoDialogTitle" style="margin:0">Preview Undo</h2>
+    <button type="button" class="small" id="closeUndoDialog" aria-label="Close">×</button>
+  </div>
+  <p class="muted" id="undoDialogMeta"></p>
+  <div class="scroll-table" style="max-height:300px;margin:10px 0">
+    <table>
+      <thead><tr><th>Select</th><th>Current (moved) path</th><th>Restore to</th><th>Eligibility</th></tr></thead>
+      <tbody id="undoDialogBody"></tbody>
+    </table>
+  </div>
+  <div class="row" style="justify-content:flex-end">
+    <button type="button" id="cancelUndoBtn">Cancel</button>
+    <button type="button" class="primary" id="confirmUndoBtn">Restore selected eligible files</button>
+  </div>
+</dialog>
+
+<dialog id="compareDialog" aria-labelledby="compareTitle">
+  <div class="row" style="justify-content:space-between;margin-bottom:8px">
+    <h2 id="compareTitle" style="margin:0">Side-by-side comparison</h2>
+    <button type="button" class="small" id="closeCompareDialog" aria-label="Close">×</button>
+  </div>
+  <div id="compareContent" class="mono" style="white-space:pre-wrap;max-height:380px;overflow:auto"></div>
+</dialog>
+
+<script src="/organize.js" defer></script>
+</body>
+</html>

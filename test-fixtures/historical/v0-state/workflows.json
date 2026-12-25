@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "workflows": [
+    {
+      "id": "wf-v0-morning",
+      "name": "Legacy morning summary"
+    }
+  ]
+}

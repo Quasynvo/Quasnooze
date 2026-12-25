@@ -13,15 +13,18 @@
  *
  * Missing or unknown mandatory evidence NEVER produces PRODUCTION_READY.
  */
+import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
+import { join, dirname } from "node:path";
 import { recommendOllamaModel } from "../src/model-choice.js";
 
 const argv = process.argv.slice(2);
 const wantRealModel = argv.includes("--real-model");
 const wantVoiceHardware = argv.includes("--voice-hardware");
 const wantJson = argv.includes("--json");
+const allowStaleDiagnostic = argv.includes("--allow-stale-report");
 const readArg = (flag) => {
   const i = argv.indexOf(flag);
   return i >= 0 && argv[i + 1] ? argv[i + 1] : "";
@@ -29,6 +32,7 @@ const readArg = (flag) => {
 const outPath = readArg("--out");
 const mdPath = readArg("--markdown");
 const installerReportPath = readArg("--installer-report");
+const installerArtifactPath = readArg("--installer-artifact");
 
 function runStep(cmd, args, { env } = {}) {
   const t0 = Date.now();
@@ -71,50 +75,107 @@ const REQUIRED_REPORT_FIELDS = [
   "classifications",
 ];
 
-function validateInstallerReport(raw, { expectedSha, expectedVersion, allowStale = false }) {
+function verifyArtifactHash(raw, { artifactPath, reportPath }) {
+  const expected = String(raw.installerSha256 || "").toLowerCase();
+  const candidates = [];
+  if (artifactPath) candidates.push(artifactPath);
+  if (reportPath && raw.installerFile) candidates.push(join(dirname(reportPath), raw.installerFile));
+  const actualFile = candidates.find((p) => existsSync(p));
+  if (actualFile) {
+    const digest = createHash("sha256").update(readFileSync(actualFile)).digest("hex");
+    return {
+      sha256FormatValid: true,
+      artifactHashVerified: digest === expected,
+      verificationSource: actualFile,
+      error: digest === expected ? "" : `Installer artifact SHA-256 mismatch (${digest.slice(0, 12)}… != ${expected.slice(0, 12)}…).`,
+    };
+  }
+  const sumsCandidates = [
+    reportPath ? join(dirname(reportPath), "SHA256SUMS.txt") : "",
+    "dist/SHA256SUMS.txt",
+  ].filter(Boolean);
+  const sumsPath = sumsCandidates.find((p) => existsSync(p));
+  if (sumsPath) {
+    const text = readFileSync(sumsPath, "utf8");
+    const matched = text.split(/\r?\n/).some((line) => {
+      const m = line.trim().match(/^([a-f0-9]{64})\s+\*?(.+)$/i);
+      return m && m[1].toLowerCase() === expected && m[2].trim().endsWith(String(raw.installerFile));
+    });
+    return {
+      sha256FormatValid: true,
+      artifactHashVerified: matched,
+      verificationSource: sumsPath,
+      error: matched ? "" : `SHA256SUMS.txt (${sumsPath}) does not match report installerSha256.`,
+    };
+  }
+  return {
+    sha256FormatValid: true,
+    artifactHashVerified: false,
+    verificationSource: "format-only (no installer artifact or SHA256SUMS.txt supplied)",
+    error: "",
+  };
+}
+
+function validateInstallerReport(raw, { expectedSha, expectedVersion, allowStale = false, artifactPath = "", reportPath = "" }) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    return { valid: false, reason: "Installer report is malformed or not a JSON object." };
+    return { valid: false, validForReadiness: false, sha256FormatValid: false, artifactHashVerified: false, reason: "Installer report is malformed or not a JSON object." };
   }
   const missing = REQUIRED_REPORT_FIELDS.filter((k) => !raw[k]);
   if (missing.length) {
-    return { valid: false, reason: `Installer report missing required provenance fields: ${missing.join(", ")}.` };
+    return { valid: false, validForReadiness: false, sha256FormatValid: false, artifactHashVerified: false, reason: `Installer report missing required provenance fields: ${missing.join(", ")}.` };
   }
   if (!/^[a-f0-9]{64}$/i.test(String(raw.installerSha256))) {
-    return { valid: false, reason: "Installer report contains an invalid installerSha256." };
+    return { valid: false, validForReadiness: false, sha256FormatValid: false, artifactHashVerified: false, reason: "Installer report contains an invalid installerSha256." };
+  }
+  const hashCheck = verifyArtifactHash(raw, { artifactPath, reportPath });
+  if (hashCheck.error) {
+    return { valid: false, validForReadiness: false, ...hashCheck, reason: hashCheck.error };
   }
   if (expectedVersion && String(raw.appVersion) !== String(expectedVersion)) {
-    return { valid: false, reason: `Installer report version (${raw.appVersion}) does not match current package.json (${expectedVersion}).` };
+    return { valid: false, validForReadiness: false, ...hashCheck, reason: `Installer report version (${raw.appVersion}) does not match current package.json (${expectedVersion}).` };
   }
-  if (!allowStale && expectedSha && String(raw.gitCommitSha).toLowerCase() !== expectedSha.toLowerCase()) {
+  const commitMismatch = Boolean(expectedSha && String(raw.gitCommitSha).toLowerCase() !== expectedSha.toLowerCase());
+  if (commitMismatch && !allowStale) {
     return {
       valid: false,
+      validForReadiness: false,
+      ...hashCheck,
       reason: `Installer report commit (${String(raw.gitCommitSha).slice(0, 7)}) does not match evaluated HEAD (${expectedSha.slice(0, 7)}). Re-run Windows installer CI on this commit.`,
     };
   }
-  return { valid: true, report: raw };
+  return {
+    valid: true,
+    // Diagnostic --allow-stale-report overrides can NEVER qualify a build for readiness.
+    validForReadiness: !commitMismatch,
+    diagnosticOnly: commitMismatch && allowStale,
+    ...hashCheck,
+    report: raw,
+  };
 }
 
 function loadInstallerReport() {
-  if (!installerReportPath) return { provided: false, valid: false, report: null, reason: "" };
+  if (!installerReportPath) return { provided: false, valid: false, validForReadiness: false, report: null, reason: "" };
   if (!existsSync(installerReportPath)) {
-    return { provided: true, valid: false, report: null, reason: `Report file not found: ${installerReportPath}` };
+    return { provided: true, valid: false, validForReadiness: false, report: null, reason: `Report file not found: ${installerReportPath}` };
   }
   try {
     const parsed = JSON.parse(readFileSync(installerReportPath, "utf8"));
     const check = validateInstallerReport(parsed, {
       expectedSha: currentGitSha(),
       expectedVersion: currentAppVersion(),
-      allowStale: argv.includes("--allow-stale-report"),
+      allowStale: allowStaleDiagnostic,
+      artifactPath: installerArtifactPath,
+      reportPath: installerReportPath,
     });
     return { provided: true, ...check };
   } catch (err) {
-    return { provided: true, valid: false, report: null, reason: `Failed to parse installer report JSON: ${err.message}` };
+    return { provided: true, valid: false, validForReadiness: false, report: null, reason: `Failed to parse installer report JSON: ${err.message}` };
   }
 }
 
 const rec = recommendOllamaModel({ totalMemBytes: os.totalmem() });
 const instEvidence = loadInstallerReport();
-const instReport = instEvidence.valid ? instEvidence.report : null;
+const instReport = instEvidence.validForReadiness ? instEvidence.report : null;
 
 // Core deterministic checks
 const testsRes = runStep(process.execPath, ["--test"]);
@@ -158,23 +219,34 @@ const winPackStatus = instReport?.classifications?.installer === "INSTALLER GENE
   ? "PASS"
   : instEvidence.provided && !instEvidence.valid
     ? "FAIL"
-    : installerFilesExist ? "PARTIAL" : "FAIL";
+    : instEvidence.diagnosticOnly
+      ? "PARTIAL"
+      : installerFilesExist ? "PARTIAL" : "FAIL";
+const hashNote = instEvidence.provided
+  ? (instEvidence.artifactHashVerified
+    ? `SHA-256 verified against ${instEvidence.verificationSource}`
+    : `SHA-256 format valid only (${instEvidence.verificationSource || "artifact not present"})`)
+  : "";
 const winPackSummary = instReport?.classifications?.installer === "INSTALLER GENERATED"
-  ? `${instReport.installerFile} generated (${instReport.installerSizeMb} MB, commit ${String(instReport.gitCommitSha).slice(0, 7)}, unsigned dev build).`
-  : instEvidence.provided && !instEvidence.valid
-    ? `REJECTED installer report: ${instEvidence.reason}`
-    : installerFilesExist
-      ? "Packaging scripts, launcher, icon, and Inno Setup definition present; pass --installer-report from matching Windows CI run."
-      : "Windows installer files missing.";
+  ? `${instReport.installerFile} generated (${instReport.installerSizeMb} MB, commit ${String(instReport.gitCommitSha).slice(0, 7)}, ${hashNote}, unsigned dev build).`
+  : instEvidence.diagnosticOnly
+    ? `DIAGNOSTIC ONLY (--allow-stale-report): stale commit report cannot qualify for release readiness.`
+    : instEvidence.provided && !instEvidence.valid
+      ? `REJECTED installer report: ${instEvidence.reason}`
+      : installerFilesExist
+        ? "Packaging scripts, launcher, icon, and Inno Setup definition present; pass --installer-report (and --installer-artifact) from matching Windows CI run."
+        : "Windows installer files missing.";
 
 const winInstallStatus = instReport?.classifications?.installation === "INSTALLATION PASSED"
   ? "PASS"
   : instEvidence.provided && !instEvidence.valid ? "FAIL" : "NOT_RUN";
 const winInstallSummary = instReport?.classifications?.installation === "INSTALLATION PASSED"
-  ? "Isolated silent install, genuine upgrade/repair checks, and clean uninstall passed on windows-latest."
-  : instEvidence.provided && !instEvidence.valid
-    ? `REJECTED installer report: ${instEvidence.reason}`
-    : "Requires build-matched Windows installer CI artifact report or Windows 10/11 install test.";
+  ? "Isolated silent install, same-source version-transition simulation, missing-file repair, and clean uninstall passed on windows-latest."
+  : instEvidence.diagnosticOnly
+    ? "DIAGNOSTIC ONLY: stale commit report ignored for readiness qualification."
+    : instEvidence.provided && !instEvidence.valid
+      ? `REJECTED installer report: ${instEvidence.reason}`
+      : "Requires build-matched Windows installer CI artifact report or Windows 10/11 install test.";
 
 const startupStatus = instReport?.classifications?.launch === "APPLICATION LAUNCH PASSED"
   ? "PASS"
@@ -220,7 +292,23 @@ const categories = [
   { id: "reminders", label: "Reminder management & scheduling", mandatory: true, status: apiDomainRes.ok ? "PASS" : "FAIL", summary: "Create, edit, cancel, scheduler fire, and persistence verified." },
   { id: "flagship_workflows", label: "Flagship workflows (5A/5B/5C)", mandatory: true, status: "PARTIAL", summary: "Core undo/journal & tools exist; end-to-end consumer workflows scheduled for Phase 5A/5B/5C." },
   { id: "accessibility", label: "Keyboard & dialog accessibility", mandatory: true, status: a11yStatus, summary: a11ySummary },
-  { id: "recovery", label: "Crash/restart, upgrade & repair recovery", mandatory: true, status: (instReport?.classifications?.upgradeFromPreviousVersion?.startsWith("PASSED") && instReport?.classifications?.sameVersionRepair?.startsWith("PASSED")) ? "PASS" : (instEvidence.provided && !instEvidence.valid ? "FAIL" : "PARTIAL"), summary: instReport?.classifications?.upgradeFromPreviousVersion ? `${instReport.classifications.upgradeFromPreviousVersion}; repair: ${instReport.classifications.sameVersionRepair}` : (instEvidence.provided && !instEvidence.valid ? `REJECTED: ${instEvidence.reason}` : "Atomic writes + stop/restart handling implemented; genuine 0.9.0->current upgrade + missing-file repair run in windows-installer CI.") },
+  { id: "recovery", label: "Crash/restart, upgrade & repair recovery", mandatory: true, status: (() => {
+    const c = instReport?.classifications;
+    if (!c) return instEvidence.provided && !instEvidence.valid ? "FAIL" : "PARTIAL";
+    const repairOk = c.sameVersionRepair?.startsWith("PASSED");
+    const transitionOk = (c.sameSourceVersionTransition || c.upgradeFromPreviousVersion || "").startsWith("PASSED");
+    // Only claim PASS when a genuine historical release upgrade was verified; simulated same-source transitions remain PARTIAL.
+    if (repairOk && transitionOk && c.historicalUpgradeValidation === "PASSED") return "PASS";
+    if (repairOk && transitionOk) return "PARTIAL";
+    return "FAIL";
+  })(), summary: (() => {
+    const c = instReport?.classifications;
+    if (c) {
+      return `repair: ${c.sameVersionRepair || "?"}; transition simulation: ${c.sameSourceVersionTransition || c.upgradeFromPreviousVersion || "?"}; historical release upgrade: ${c.historicalUpgradeValidation || "PENDING_NO_HISTORICAL_RELEASE"}.`;
+    }
+    if (instEvidence.provided && !instEvidence.valid) return `REJECTED: ${instEvidence.reason}`;
+    return "Atomic writes, durable file journal, and restart recovery implemented; historical binary upgrade PENDING (no prior 0.9.0 release tag exists).";
+  })() },
   { id: "user_testing", label: "Independent user acceptance testing", mandatory: true, status: "NOT_RUN", summary: "Pending independent Windows laptop users (Phase 8)." },
 ];
 

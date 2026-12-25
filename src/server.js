@@ -10,6 +10,7 @@ import {
   collectSystemDiagnostics,
 } from "./onboarding.js";
 import { createDocumentLibrary } from "./document-library.js";
+import { createFileOrganizer } from "./file-organizer.js";
 import { ROOT } from "./config.js";
 /**
  * server.js — Quasnooze's local HTTP surface: web panel, REST API, SSE stream.
@@ -34,11 +35,18 @@ import {
   loadVoiceCalibration, saveVoiceCalibration,
   loadOnboardingState, saveOnboardingState,
   loadDocumentLibrary, saveDocumentLibrary,
+  loadOrganizeState, saveOrganizeState,
 } from "./store.js";
 
 const docLibrary = createDocumentLibrary({
   loadState: loadDocumentLibrary,
   saveState: saveDocumentLibrary,
+});
+
+const fileOrganizer = createFileOrganizer({
+  loadState: loadOrganizeState,
+  saveState: saveOrganizeState,
+  onFilesystemChange: async () => docLibrary.reindex({ force: true }),
 });
 import { registerSender } from "./outbound.js";
 import { normalizeStages, stats as turnStats } from "./telemetry.js";
@@ -945,6 +953,129 @@ async function handleApi(req, res, url) {
         rightPath: String(body?.rightPath || ""),
       });
       return json(res, 200, result);
+    } catch (err) {
+      return json(res, 400, { error: err.message });
+    }
+  }
+
+  /* ───────────── Phase 5B: Reversible Intelligent File Organization ───────────── */
+
+  if (path === "/api/organize/state" && req.method === "GET") {
+    return json(res, 200, fileOrganizer.getOverview());
+  }
+
+  if (path === "/api/organize/folders") {
+    if (req.method === "POST") {
+      const body = await readBody(req, 8_000);
+      try {
+        const folder = fileOrganizer.approveFolder(body?.path, body?.label);
+        return json(res, 201, { folder, overview: fileOrganizer.getOverview() });
+      } catch (err) {
+        return json(res, 400, { error: err.message });
+      }
+    }
+    if (req.method === "DELETE") {
+      const id = url.searchParams.get("id") || "";
+      const removed = fileOrganizer.removeFolder(id);
+      return json(res, removed ? 200 : 404, { removed, overview: fileOrganizer.getOverview() });
+    }
+    return json(res, 405, { error: "Use POST or DELETE." });
+  }
+
+  if (path === "/api/organize/scan" && req.method === "POST") {
+    const body = await readBody(req, 8_000);
+    try {
+      const result = await fileOrganizer.scanFolder({
+        folderId: String(body?.folderId || ""),
+        includeDuplicates: body?.includeDuplicates !== false,
+        inactiveDays: Number(body?.inactiveDays || 0),
+      });
+      return json(res, 200, result);
+    } catch (err) {
+      return json(res, 400, { error: err.message });
+    }
+  }
+
+  if (path === "/api/organize/plan" && req.method === "POST") {
+    const body = await readBody(req, 64_000);
+    try {
+      const plan = await fileOrganizer.createPlan({
+        folderId: String(body?.folderId || ""),
+        strategy: String(body?.strategy || "category"),
+        request: String(body?.request || ""),
+        renamePattern: typeof body?.renamePattern === "string" ? body.renamePattern : "{date}_{category}_{index}",
+        customTemplate: typeof body?.customTemplate === "string" ? body.customTemplate : "{year}/{category}",
+        selectedPaths: Array.isArray(body?.selectedPaths) ? body.selectedPaths : null,
+        conflictMode: body?.conflictMode === "rename_suffix" ? "rename_suffix" : "skip",
+        includeNested: body?.includeNested === true,
+      });
+      return json(res, 200, plan);
+    } catch (err) {
+      return json(res, 400, { error: err.message });
+    }
+  }
+
+  if (path === "/api/organize/execute" && req.method === "POST") {
+    const body = await readBody(req, 128_000);
+    try {
+      const out = await fileOrganizer.executePlan({
+        planId: String(body?.planId || ""),
+        planHash: String(body?.planHash || ""),
+        approved: body?.approved === true,
+        selectedOpIds: Array.isArray(body?.selectedOpIds) ? body.selectedOpIds : null,
+        overrides: body?.overrides && typeof body.overrides === "object" ? body.overrides : null,
+        conflictMode: body?.conflictMode === "rename_suffix" ? "rename_suffix" : (body?.conflictMode === "skip" ? "skip" : null),
+        turnId: typeof body?.turnId === "string" ? body.turnId : null,
+      });
+      return json(res, 200, out);
+    } catch (err) {
+      return json(res, 400, { error: err.message });
+    }
+  }
+
+  if (path === "/api/organize/cancel" && req.method === "POST") {
+    return json(res, 200, fileOrganizer.cancelActiveBatch());
+  }
+
+  if (path === "/api/organize/batches" && req.method === "GET") {
+    return json(res, 200, { batches: fileOrganizer.getOverview().batches, recoveryIssues: fileOrganizer.listRecoveryIssues() });
+  }
+
+  if (path.startsWith("/api/organize/batches/") && path.endsWith("/undo-preview") && req.method === "GET") {
+    const batchId = decodeURIComponent(path.slice("/api/organize/batches/".length, -"/undo-preview".length));
+    try {
+      return json(res, 200, await fileOrganizer.previewUndo(batchId));
+    } catch (err) {
+      return json(res, 404, { error: err.message });
+    }
+  }
+
+  if (path.startsWith("/api/organize/batches/") && path.endsWith("/summary") && req.method === "GET") {
+    const batchId = decodeURIComponent(path.slice("/api/organize/batches/".length, -"/summary".length));
+    try {
+      return json(res, 200, fileOrganizer.exportBatchSummary(batchId));
+    } catch (err) {
+      return json(res, 404, { error: err.message });
+    }
+  }
+
+  if (path === "/api/organize/undo" && req.method === "POST") {
+    const body = await readBody(req, 32_000);
+    try {
+      const result = await fileOrganizer.undoBatch({
+        batchId: String(body?.batchId || ""),
+        opIds: Array.isArray(body?.opIds) ? body.opIds : null,
+      });
+      return json(res, 200, result);
+    } catch (err) {
+      return json(res, 400, { error: err.message });
+    }
+  }
+
+  if (path === "/api/organize/retry" && req.method === "POST") {
+    const body = await readBody(req, 8_000);
+    try {
+      return json(res, 200, await fileOrganizer.retryFailed(String(body?.batchId || "")));
     } catch (err) {
       return json(res, 400, { error: err.message });
     }
