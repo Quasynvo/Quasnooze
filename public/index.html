@@ -497,7 +497,7 @@ streamCapabilityCached()
   .then((cap) => {
     localVoiceCaps.stream = Boolean(cap?.available);
     localVoiceCaps.whisper = Boolean(cap?.fallback?.bufferedAvailable);
-    if (typeof renderStreamHint === "function") renderStreamHint(cap);
+    renderStreamHint(cap);
     updateMainVoiceHint();
   })
   .catch(() => {});
