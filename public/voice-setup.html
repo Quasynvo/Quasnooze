@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#080d19">
+  <title>Quasnooze · Voice Setup &amp; Calibration</title>
+  <link rel="icon" href="/brand/voice-engine.svg" type="image/svg+xml">
+  <style>
+    :root{
+      color-scheme:dark;
+      --bg:#080d19;--panel:#111d30;--panel-2:#0d1626;--line:#29364d;
+      --text:#edf4ff;--muted:#a8bbce;--cyan:#6ee7f9;--violet:#a78bfa;
+      --amber:#ffbf69;--red:#fb7185;--green:#34d399;
+    }
+    *{box-sizing:border-box}
+    body{
+      margin:0;min-height:100vh;
+      background:radial-gradient(900px 520px at 50% -15%,#223557 0,transparent 70%),var(--bg);
+      color:var(--text);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;
+      display:flex;justify-content:center;
+    }
+    main{width:min(920px,100%);min-height:100vh;padding:24px 18px 40px;display:flex;flex-direction:column;gap:18px}
+    .top{display:flex;align-items:center;gap:12px;border-bottom:1px solid var(--line);padding-bottom:14px;flex-wrap:wrap}
+    .brand{font-weight:750;font-size:1.15rem}
+    .sub{font-size:.82rem;color:var(--muted)}
+    .spacer{flex:1}
+    .top a{color:var(--cyan);font-size:.9rem;text-decoration:none}
+    .top a:hover{text-decoration:underline}
+    .mic-pill{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;border:1px solid var(--line);background:var(--panel-2);font-size:.78rem;color:var(--muted)}
+    .mic-pill[data-live="true"]{border-color:var(--green);color:var(--green)}
+    .mic-pill .dot{width:8px;height:8px;border-radius:50%;background:var(--muted)}
+    .mic-pill[data-live="true"] .dot{background:var(--green)}
+
+    .stepper{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
+    .step-tab{
+      border:1px solid var(--line);background:var(--panel-2);color:var(--muted);
+      border-radius:10px;padding:9px 8px;font-size:.76rem;text-align:left;cursor:pointer;
+    }
+    .step-tab[aria-current="step"]{border-color:var(--cyan);color:var(--text);background:#152540}
+    .step-tab.done{border-color:#2c5e54;color:#a7f3d0}
+    .step-tab b{display:block;font-size:.72rem;letter-spacing:.03em;opacity:.85}
+
+    .card{
+      border:1px solid var(--line);background:var(--panel);border-radius:16px;padding:22px;
+      display:flex;flex-direction:column;gap:14px;
+    }
+    .card[hidden]{display:none}
+    .card h1{margin:0;font-size:1.35rem}
+    .card p{margin:0;color:var(--muted);font-size:.94rem}
+    .notice{
+      border:1px solid #6b5128;background:#211b13;border-radius:12px;padding:12px 14px;
+      color:#ffe0ad;font-size:.86rem;
+    }
+    .notice.info{border-color:#294e68;background:#102233;color:#c9ebff}
+    .notice.ok{border-color:#215a4a;background:#0e251f;color:#b7f7e2}
+    .notice.err{border-color:#713b4a;background:#2a151c;color:#ffc2cb}
+
+    .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+    label.field{display:flex;flex-direction:column;gap:6px;font-size:.88rem;color:var(--text)}
+    label.check{display:flex;align-items:flex-start;gap:10px;font-size:.9rem;color:var(--text);cursor:pointer}
+    select,input[type="text"],input[type="range"]{
+      border-radius:10px;border:1px solid var(--line);background:#0c1524;color:var(--text);
+      padding:10px 12px;font:inherit;width:100%;
+    }
+    input[type="range"]{padding:0;accent-color:var(--cyan)}
+    select:focus-visible,input:focus-visible,button:focus-visible,a:focus-visible{
+      outline:2px solid var(--cyan);outline-offset:2px;
+    }
+
+    canvas#waveform{
+      width:100%;height:110px;border-radius:12px;border:1px solid var(--line);
+      background:#09111f;display:block;
+    }
+    .meter-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:.86rem;color:var(--muted)}
+    progress{flex:1;min-width:140px;height:12px;accent-color:var(--cyan)}
+
+    .phrase-box{
+      border:1px solid var(--line);background:var(--panel-2);border-radius:12px;padding:14px;
+      display:flex;flex-direction:column;gap:10px;
+    }
+    .phrase-target{font-size:1.15rem;font-weight:650;color:var(--text)}
+    .diff-line{display:flex;flex-wrap:wrap;gap:6px;min-height:28px;align-items:center}
+    .tok{padding:2px 7px;border-radius:6px;font-size:.85rem}
+    .tok.match{background:#12382d;color:#9ef5d8}
+    .tok.sub{background:#473113;color:#ffe099}
+    .tok.miss{background:#421c27;color:#ffb4c4;text-decoration:line-through}
+    .tok.extra{background:#2d214a;color:#d6c4ff}
+
+    .summary-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+    .kv{border:1px solid var(--line);background:var(--panel-2);border-radius:10px;padding:10px 12px}
+    .kv .k{font-size:.74rem;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+    .kv .v{font-size:.94rem;color:var(--text);margin-top:3px;word-break:break-word}
+
+    .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+    button{
+      border:1px solid var(--line);background:#152238;color:var(--text);
+      border-radius:10px;padding:10px 15px;font:inherit;cursor:pointer;
+    }
+    button:hover:not(:disabled){border-color:var(--cyan)}
+    button:disabled{opacity:.5;cursor:not-allowed}
+    button.primary{background:linear-gradient(135deg,#6ee7f9,#a78bfa);border:0;color:#08111f;font-weight:700}
+    button.danger{border-color:#7a3346;background:#2f141d;color:#ffc9d4}
+
+    .nav{display:flex;align-items:center;gap:10px;justify-content:space-between;flex-wrap:wrap;margin-top:4px}
+    .foot{font-size:.78rem;color:var(--muted);text-align:center}
+
+    @media (max-width:700px){
+      .stepper{grid-template-columns:repeat(3,1fr)}
+      .grid2,.summary-grid{grid-template-columns:1fr}
+    }
+    @media (max-width:440px){
+      .stepper{grid-template-columns:repeat(2,1fr)}
+      main{padding:14px 12px 32px}
+    }
+    @media (prefers-reduced-motion:reduce){
+      *{transition:none!important;animation:none!important}
+    }
+  </style>
+</head>
+<body>
+<main>
+  <header class="top">
+    <img src="/brand/voice-engine.svg" width="34" height="34" alt="">
+    <div>
+      <div class="brand">Voice Setup &amp; Calibration</div>
+      <div class="sub" id="wizardStatus" role="status" aria-live="polite">Step 1 of 6 · Privacy &amp; Microphone Permission</div>
+    </div>
+    <span class="spacer"></span>
+    <span class="mic-pill" id="liveMicPill" data-live="false" role="status" aria-live="polite"><span class="dot"></span><span id="liveMicLabel">MIC OFF</span></span>
+    <a href="/voice.html">Voice chat</a>
+    <a href="/desktop.html">Command deck</a>
+    <a href="/index.html">Full chat</a>
+  </header>
+
+  <nav class="stepper" aria-label="Calibration steps">
+    <button type="button" class="step-tab" data-step="0" aria-current="step"><b>Step 1</b>Permissions</button>
+    <button type="button" class="step-tab" data-step="1"><b>Step 2</b>Devices</button>
+    <button type="button" class="step-tab" data-step="2"><b>Step 3</b>Mic Level</button>
+    <button type="button" class="step-tab" data-step="3"><b>Step 4</b>Recognition</button>
+    <button type="button" class="step-tab" data-step="4"><b>Step 5</b>Speaker</button>
+    <button type="button" class="step-tab" data-step="5"><b>Step 6</b>Summary</button>
+  </nav>
+
+  <!-- Step 1: Permissions & Privacy -->
+  <section class="card" id="step-0" aria-labelledby="s0title">
+    <h1 id="s0title">Microphone permission &amp; privacy</h1>
+    <p>Quasnooze only listens when you explicitly start a voice test or turn on listening. <strong>No raw microphone recordings are ever saved.</strong></p>
+    <div class="notice info" id="permStatusBox" role="status">Permission status: checking…</div>
+    <label class="check">
+      <input type="checkbox" id="localOnly" checked>
+      <span><strong>Keep local-only mode enabled</strong> (no silent cloud fallback; browser speech recognition requires your explicit consent before sending audio to a browser provider).</span>
+    </label>
+    <label class="check">
+      <input type="checkbox" id="continuousMode">
+      <span>Allow continuous listening after each reply in Voice Chat (off by default for privacy).</span>
+    </label>
+    <div class="row">
+      <button type="button" class="primary" id="checkPermBtn">Check / Request Microphone</button>
+      <button type="button" id="skipTypingBtn">Skip voice &amp; use typing</button>
+    </div>
+    <p class="sub">If permission is denied in Windows or your browser, open site permissions (lock icon in the address bar) and Settings → Privacy &amp; security → Microphone, then click Check again.</p>
+  </section>
+
+  <!-- Step 2: Device Selection -->
+  <section class="card" id="step-1" hidden aria-labelledby="s1title">
+    <h1 id="s1title">Select microphone &amp; speaker</h1>
+    <p>Choose which input microphone and output speaker to prefer. Changes persist locally and handle USB/Bluetooth disconnects gracefully.</p>
+    <div class="grid2">
+      <label class="field">Microphone (input)
+        <select id="inputDevice"><option value="">System default microphone</option></select>
+      </label>
+      <label class="field">Speaker (output)
+        <select id="outputDevice"><option value="">System default speaker</option></select>
+      </label>
+    </div>
+    <div class="row">
+      <button type="button" id="refreshDevicesBtn">Refresh device list</button>
+      <span class="sub" id="deviceHint">Click Refresh after granting microphone permission or plugging in a headset.</span>
+    </div>
+  </section>
+
+  <!-- Step 3: Live Mic Test & Noise Assessment -->
+  <section class="card" id="step-2" hidden aria-labelledby="s2title">
+    <h1 id="s2title">Live microphone test &amp; noise check</h1>
+    <p>Speak naturally at your normal distance. The meter and waveform show <strong>real live microphone input only</strong> — never simulated bars.</p>
+    <canvas id="waveform" width="840" height="110" aria-label="Live microphone waveform"></canvas>
+    <div class="meter-row">
+      <progress id="levelMeter" max="100" value="0" aria-label="Microphone level"></progress>
+      <span id="levelDb">No stream active</span>
+    </div>
+    <div class="notice info" id="noiseAdvice" role="status">Click “Start live test” to inspect your microphone level and ambient room noise.</div>
+    <div class="row">
+      <button type="button" class="primary" id="startMicTestBtn">Start live test</button>
+      <button type="button" id="sampleNoiseBtn" disabled>Measure 2s background noise</button>
+      <button type="button" class="danger" id="stopMicTestBtn" disabled>Stop microphone</button>
+    </div>
+  </section>
+
+  <!-- Step 4: Speech Recognition Calibration -->
+  <section class="card" id="step-3" hidden aria-labelledby="s3title">
+    <h1 id="s3title">Speech recognition calibration</h1>
+    <p>Practice short commands below. Calibration is <strong>dry-run only</strong> — Quasnooze will never create tasks, send messages, or modify files during setup.</p>
+    <div class="row">
+      <label class="field" style="min-width:160px">Language
+        <select id="calibLang">
+          <option value="en-IN">English (India · en-IN)</option>
+          <option value="en-US">English (US · en-US)</option>
+          <option value="en-GB">English (UK · en-GB)</option>
+          <option value="ta-IN">Tamil (ta-IN)</option>
+          <option value="hi-IN">Hindi (hi-IN)</option>
+        </select>
+      </label>
+      <label class="check" style="margin-top:20px">
+        <input type="checkbox" id="indianPack" checked>
+        <span>Include Indian English, names, dates, numbers &amp; tech terms</span>
+      </label>
+    </div>
+    <div class="phrase-box">
+      <div class="sub" id="phraseCounter">Phrase 1 of 10</div>
+      <div class="phrase-target" id="phraseTarget">What time is it?</div>
+      <div class="row">
+        <button type="button" class="primary" id="recordPhraseBtn">Listen for phrase</button>
+        <button type="button" id="nextPhraseBtn">Next phrase</button>
+      </div>
+      <label class="field">Recognized (or type to verify diff without a microphone)
+        <div class="row">
+          <input type="text" id="transcriptInput" placeholder="Spoken transcript appears here…" autocomplete="off" style="flex:1">
+          <button type="button" id="scoreTranscriptBtn">Check transcript</button>
+        </div>
+      </label>
+      <div class="diff-line" id="diffLine" aria-label="Word comparison"></div>
+      <div class="sub" id="phraseScore">Not scored yet.</div>
+    </div>
+  </section>
+
+  <!-- Step 5: Speaker & Speech Synthesis -->
+  <section class="card" id="step-4" hidden aria-labelledby="s4title">
+    <h1 id="s4title">Speaker &amp; voice output test</h1>
+    <p>Choose an installed voice, tune speed and volume, and test instant interruption.</p>
+    <label class="field">Speech synthesis voice
+      <select id="voiceSelect"><option value="">System default voice</option></select>
+    </label>
+    <div class="grid2">
+      <label class="field">Speaking speed: <span id="rateLabel">1.0×</span>
+        <input type="range" id="speechRate" min="0.5" max="2" step="0.05" value="1">
+      </label>
+      <label class="field">Volume: <span id="volLabel">100%</span>
+        <input type="range" id="speechVolume" min="0" max="1" step="0.05" value="1">
+      </label>
+    </div>
+    <div class="row">
+      <button type="button" class="primary" id="testSpeakBtn">Test speech</button>
+      <button type="button" class="danger" id="stopSpeakBtn">Stop immediately</button>
+      <span class="sub" id="speakFeedback" role="status"></span>
+    </div>
+  </section>
+
+  <!-- Step 6: Summary & Save -->
+  <section class="card" id="step-5" hidden aria-labelledby="s5title">
+    <h1 id="s5title">Calibration summary</h1>
+    <p>Review your honest calibration results before saving. Anything you skipped is labeled <strong>NOT TESTED</strong> — never guessed.</p>
+    <div class="summary-grid" id="summaryGrid"></div>
+    <div class="notice ok" id="saveFeedback" hidden role="status"></div>
+    <div class="row">
+      <button type="button" class="primary" id="saveCalibBtn">Save voice settings</button>
+      <button type="button" id="repeatCalibBtn">Repeat calibration</button>
+      <a href="/voice.html" style="color:var(--cyan);margin-left:auto">Open Voice Chat →</a>
+    </div>
+  </section>
+
+  <div class="nav">
+    <button type="button" id="prevBtn" disabled>← Previous</button>
+    <button type="button" class="primary" id="nextBtn">Next step →</button>
+  </div>
+
+  <footer class="foot">Quasnooze stores calibration settings locally in <code>data/voice-calibration.json</code>. Raw microphone recordings are never retained.</footer>
+</main>
+<script type="module" src="/voice-setup.js"></script>
+</body>
+</html>

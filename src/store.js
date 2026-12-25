@@ -881,6 +881,19 @@ export function deleteTask(id) {
   return tasks.length - next.length;
 }
 
+/* ──────────────────────── voice calibration profile ────────────────────── */
+
+const VOICE_CALIBRATION_FILE = join(DATA, "voice-calibration.json");
+
+export function loadVoiceCalibration() {
+  return readJson(VOICE_CALIBRATION_FILE, null);
+}
+
+export function saveVoiceCalibration(profile) {
+  atomicWrite(VOICE_CALIBRATION_FILE, JSON.stringify(profile, null, 2));
+  return profile;
+}
+
 /* ─────────────────── file-action journal (the undo record) ────────────── */
 
 /**

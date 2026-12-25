@@ -1836,6 +1836,36 @@ async function loadTasksAndReminders() {
         const when = r.at ? new Date(r.at).toLocaleString() : "";
         span.textContent = when ? `${String(r.text || "")} — ${when}` : String(r.text || "");
         span.style.flex = "1";
+        const edit = document.createElement("button");
+        edit.type = "button";
+        edit.title = "Edit reminder";
+        edit.setAttribute("aria-label", `Edit reminder: ${r.text}`);
+        edit.textContent = "✎";
+        edit.onclick = () => {
+          const input = document.createElement("input");
+          input.type = "text";
+          input.value = String(r.text || "");
+          input.setAttribute("aria-label", "Updated reminder text");
+          input.style.flex = "1";
+          const save = document.createElement("button");
+          save.type = "button";
+          save.textContent = "Save";
+          save.setAttribute("aria-label", "Save reminder edit");
+          save.onclick = async () => {
+            const next = input.value.trim();
+            if (!next) { showDrawerError("Reminder text cannot be empty."); return; }
+            showDrawerError("");
+            const resEdit = await fetch("/api/reminders", {
+              method: "POST",
+              headers: headers(),
+              body: JSON.stringify({ id: r.id, text: next }),
+            });
+            if (!resEdit.ok) { showDrawerError((await resEdit.json().catch(() => ({}))).error || "Failed to update reminder."); return; }
+            loadTasksAndReminders();
+          };
+          el.replaceChildren(input, save);
+          input.focus();
+        };
         const del = document.createElement("button");
         del.type = "button";
         del.title = "Remove reminder";
@@ -1847,7 +1877,7 @@ async function loadTasksAndReminders() {
           if (!resDel.ok) showDrawerError((await resDel.json().catch(() => ({}))).error || "Failed to remove reminder.");
           loadTasksAndReminders();
         };
-        el.append(span, del);
+        el.append(span, edit, del);
         remBox.appendChild(el);
       }
     } catch {

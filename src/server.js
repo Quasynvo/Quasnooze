@@ -1,6 +1,7 @@
 import { desktop } from "./desktop.js";
 import { AUDIO_MAX_BYTES, AUDIO_TYPES, transcribeAudio } from "./voice.js";
 import { resolveStream, describeFallback, transcribeStream, VoiceStreamError, STREAM_LIMITS } from "./voice/stream.js";
+import { CALIBRATION_PHRASES, validateCalibrationProfile, buildCalibrationSummary } from "./voice/calibration.js";
 /**
  * server.js — Quasnooze's local HTTP surface: web panel, REST API, SSE stream.
  *
@@ -21,6 +22,7 @@ import {
   ensureData, loadMemory, saveMemory, remember, forget, correctMemory,
   listSessions, loadSession, deleteSession, loadTasks, saveTask, deleteTask,
   loadReminders, pendingReminders, addReminder, updateReminder, removeReminder,
+  loadVoiceCalibration, saveVoiceCalibration,
 } from "./store.js";
 import { registerSender } from "./outbound.js";
 import { normalizeStages, stats as turnStats } from "./telemetry.js";
@@ -726,6 +728,28 @@ async function handleApi(req, res, url) {
       if (err instanceof HTTPError) throw err;
       return json(res, 400, { error: err.message });
     }
+  }
+
+  if (path === "/api/voice/calibration") {
+    if (req.method === "GET") {
+      const saved = loadVoiceCalibration();
+      return json(res, 200, {
+        profile: saved,
+        summary: saved ? buildCalibrationSummary(saved) : null,
+        phrases: CALIBRATION_PHRASES,
+      });
+    }
+    if (req.method === "POST") {
+      const body = await readBody(req, 16_000);
+      try {
+        const profile = validateCalibrationProfile(body);
+        saveVoiceCalibration(profile);
+        return json(res, 200, { profile, summary: buildCalibrationSummary(profile) });
+      } catch (err) {
+        return json(res, 400, { error: err.message });
+      }
+    }
+    return json(res, 405, { error: "Use GET or POST." });
   }
 
   if (path === "/api/tasks") {

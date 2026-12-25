@@ -60,6 +60,22 @@ let sentThisUtterance = false;
 // what the recogniser reported. sendMessage reads it once and clears it.
 let speechOriginConfidence;
 let lastAssistantText = "";
+let calibrationPrefs = null;
+
+async function loadCalibrationPrefs() {
+  try {
+    const res = await fetch("/api/voice/calibration", { headers: apiHeaders() });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data?.profile) {
+      calibrationPrefs = data.profile;
+      if (hasDom && $("continue") && typeof calibrationPrefs.continuousMode === "boolean") {
+        $("continue").checked = calibrationPrefs.continuousMode;
+      }
+    }
+  } catch {}
+}
+if (hasDom) loadCalibrationPrefs();
 
 function apiHeaders(json = false) {
   const key = new URLSearchParams(location.search).get("key") || localStorage.getItem("pinch.key") || "";
@@ -86,7 +102,12 @@ function setListening(value) {
 function localVoice() {
   if (!("speechSynthesis" in window) || !window.SpeechSynthesisUtterance) return null;
   const voices = window.speechSynthesis.getVoices();
-  return voices.find((voice) => voice.localService === true && voice.lang?.toLowerCase().startsWith($("message").lang || navigator.language || "en"))
+  if (calibrationPrefs?.voiceName) {
+    const chosen = voices.find((v) => v.name === calibrationPrefs.voiceName && (v.localService === true || calibrationPrefs.localOnly === false));
+    if (chosen) return chosen;
+  }
+  const preferredLang = calibrationPrefs?.language || $("message").lang || navigator.language || "en";
+  return voices.find((voice) => voice.localService === true && voice.lang?.toLowerCase().startsWith(preferredLang.toLowerCase()))
     || voices.find((voice) => voice.localService === true) || null;
 }
 function speak(text) {
@@ -96,6 +117,9 @@ function speak(text) {
   window.speechSynthesis.cancel();
   const utterance = new SpeechSynthesisUtterance(text.slice(0, 2000));
   utterance.voice = voice;
+  if (typeof calibrationPrefs?.speechRate === "number") utterance.rate = calibrationPrefs.speechRate;
+  if (typeof calibrationPrefs?.speechVolume === "number") utterance.volume = calibrationPrefs.speechVolume;
+  if (calibrationPrefs?.language) utterance.lang = calibrationPrefs.language;
   utterance.onstart = () => setStatus("Speaking · local device voice", "ready");
   utterance.onerror = () => setStatus("Speech playback failed; the reply is still on screen", "error");
   utterance.onend = () => { if ($("continue").checked) startListening(); else setStatus("Ready · connected to local assistant", "ready"); };
@@ -116,7 +140,7 @@ function startListening() {
   }
   if (!recognition) {
     recognition = new Recognition();
-    recognition.lang = localStorage.getItem("pinch.miclang") || navigator.language || "en-US";
+    recognition.lang = calibrationPrefs?.language || localStorage.getItem("pinch.miclang") || navigator.language || "en-US";
     recognition.interimResults = true;
     recognition.continuous = false;
     recognition.onresult = (event) => {
