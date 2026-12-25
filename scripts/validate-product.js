@@ -88,7 +88,6 @@ if (playwrightReady) {
   e2eSummary = e2e.ok ? "Real-backend Chromium E2E passed." : e2e.tail;
 }
 
-const installerFilesExist = existsSync("installer/windows/Quasnooze.iss")
   && existsSync("desktop/QuasnoozeLauncher.cs")
   && existsSync("scripts/build-windows-installer.ps1")
   && existsSync("desktop/quasnooze.ico");
