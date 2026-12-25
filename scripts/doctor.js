@@ -26,6 +26,7 @@ import { collectEnvironment, configuredSecrets, renderBaseline, runBaseline } fr
 import { evaluateStageCheck, latencyReport, stageBaselineDocument, STAGE_BASELINE_KIND } from "../src/telemetry.js";
 import { speechBaseline } from "./evaluate-speech.js";
 import { voiceHardwareBaseline } from "./evaluate-voice-hardware.js";
+import { semanticTurnBaseline } from "./evaluate-semantic-turn.js";
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -137,6 +138,11 @@ report.speech = await speechBaseline();
 // its runner. Until a Windows machine records one, this reports not-run with
 // every number withheld — never a placeholder percentage.
 report.voiceHardware = await voiceHardwareBaseline();
+
+// Semantic end-of-turn detection (issue #177): the labelled-corpus rates the
+// semantic layer must hold — false end-of-turn < 8%, median endpoint latency
+// ≤ 250 ms, and cut-off not regressed versus the fixed-window baseline.
+report.semanticTurn = await semanticTurnBaseline();
 
 if (baseline) {
   // Model phases only run against a provider the probes actually verified. A missing or

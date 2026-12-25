@@ -449,6 +449,19 @@ export function renderDoctor(report) {
     lines.push(`  hardware acceptance  ${headline}`);
     if (!hw.performed) lines.push(`      ${"\x1b[2m"}record one with \`npm run desktop:voice-hardware -- --room quiet\` on Windows\x1b[0m`);
   }
+  // Semantic end-of-turn detection (issue #177): the labelled-corpus contract.
+  // The rates are published side by side because a layer that only lowers
+  // latency by ending turns early is the exact failure this issue refuses.
+  if (report.semanticTurn) {
+    const st = report.semanticTurn;
+    const { baseline, semantic } = st.modes;
+    lines.push("");
+    lines.push(`  semantic turns  corpus v${st.corpusVersion} n=${st.turns.length} (synthetic frames, no microphone)`);
+    const pct = (v) => (v === null ? "withheld" : `${(v * 100).toFixed(1)}%`);
+    lines.push(`      cut-off  baseline ${pct(baseline.cutOff.value)} → semantic ${pct(semantic.cutOff.value)} · false-end ${pct(semantic.falseEnd.value)} · median ${semantic.medianEndpointMs.value ?? "withheld"} ms`);
+    const failed = Object.entries(st.invariants).filter(([, v]) => !v.ok).map(([k]) => k);
+    lines.push(`      ${"\x1b[2m"}${failed.length ? `contract FAILED: ${failed.join(", ")}` : "contract ok — false-end < 8%, median ≤ 250 ms, cut-off not regressed"}\x1b[0m`);
+  }
   const s = report.summary;
   lines.push("");
   lines.push(
