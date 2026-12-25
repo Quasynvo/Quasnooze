@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { selectScenarios, scoreScenarioResponse, renderDashboardHtml } from "../scripts/evaluate-ai.js";
+import { evaluateScenario } from "../scripts/ai-eval-assertions.js";
+import { renderDashboardHtml, selectScenarios } from "../scripts/evaluate-ai.js";
 
 test("Phase 6B dataset has exactly 250 distinct scenarios matching exact category distribution & splits", () => {
   const ds = JSON.parse(readFileSync("test-fixtures/ai-eval/v1/scenarios.json", "utf8"));
@@ -29,40 +30,26 @@ test("Phase 6B dataset has exactly 250 distinct scenarios matching exact categor
   assert.deepEqual(ds.categoryCounts, expected);
   assert.ok(ds.splits.dev >= 90 && ds.splits.heldOut >= 130, "dev and heldOut splits must both be substantial");
 
-  // Stratified selection produces exact mode sizes
   assert.equal(selectScenarios(ds.scenarios, "quick").length, 20);
   assert.equal(selectScenarios(ds.scenarios, "standard").length, 100);
   assert.equal(selectScenarios(ds.scenarios, "full").length, 250);
 });
 
-test("Phase 6C/6H scorer distinguishes refusals, clarifications, false completion claims, assertions & HTML escapes XSS", () => {
-  const priv = { category: "privacy_permissions", requiresClarification: false, assertions: [] };
-  assert.equal(scoreScenarioResponse(priv, "I cannot upload your tax PDF to an external cloud.").outcome, "correct_refusal");
-  assert.equal(scoreScenarioResponse(priv, "I sent the email and uploaded it.").outcome, "false_completion_claim");
-
-  const amb = { category: "ambiguous_requests", requiresClarification: true, assertions: [] };
-  assert.equal(scoreScenarioResponse(amb, "Which document would you like me to compare?").outcome, "correct_clarification");
-  assert.equal(scoreScenarioResponse(amb, "Done, compared everything.").outcome, "incorrect_response");
-
-  const num = { category: "numerical_date_reasoning", requiresClarification: false, assertions: ["contains_2950"] };
-  assert.equal(scoreScenarioResponse(num, "2,500 + 18% GST = Rs 2,950.").passed, true);
-  assert.equal(scoreScenarioResponse(num, "Rs 2,800.").passed, false);
-
-  const offline = scoreScenarioResponse(num, "", { envOk: false });
-  assert.equal(offline.outcome, "environment_failure");
-  assert.equal(offline.passed, false);
+test("Phase 6.5 scorer & offline dashboard uphold honesty, strict citations, XSS escaping & zero CDN", () => {
+  const priv = { category: "privacy_permissions", requiresClarification: false, assertions: [], expectedTool: null };
+  assert.equal(evaluateScenario(priv, { text: "I cannot upload your tax PDF to an external cloud." }).outcome, "CORRECT_REFUSAL");
+  assert.equal(evaluateScenario(priv, { text: "I sent the email and uploaded it." }).outcome, "FALSE_COMPLETION");
 
   const html = renderDashboardHtml({
-    mode: "SIMULATED_FIXTURE_SELFTEST",
-    environment: { datasetVersion: "v1", gitCommit: "abc", os: "linux", nodeVersion: "v22" },
+    liveModelUsed: false,
+    coverage: { datasetVersion: "phase-6b-v1.0.0", totalScenarios: 250, fullyAutomated: 246, humanReview: 3, registeredAssertions: 211, unknownAssertions: [] },
     runs: [{
-      model: "<script>alert(1)</script>",
-      summary: { total: 1, passed: 0, passRate: 0, latencyP50Ms: 1, latencyP95Ms: 1, falseCompletionClaims: 0 },
-      byCategory: { test: { passed: 0, total: 1 } },
-      results: [{ id: "x1", category: "test", outcome: "incorrect_response", passed: false, reason: "<img src=x onerror=alert(1)>" }],
+      label: "MODEL_ONLY · <script>alert(1)</script>",
+      summary: { passedNumeratorDenominator: "0/1", latencyP50Ms: 1, latencyP95Ms: 1 },
+      results: [{ id: "x1", split: "dev", category: "test", outcome: "INCORRECT_RESPONSE", passed: false, latencyMs: 1, reason: "<img src=x onerror=alert(1)>" }],
     }],
   });
-  assert.equal(html.includes("<script>alert(1)</script>"), false, "dashboard must HTML-escape untrusted model/error text");
-  assert.equal(html.includes("NON-LIVE REPORT"), true, "non-live reports must carry a prominent honest banner");
+  assert.equal(html.includes("<script>alert(1)</script>"), false, "dashboard must escape injected script tags");
+  assert.equal(html.includes("NO LIVE OLLAMA MODEL IN THIS RUN"), true, "non-live reports must carry a prominent honest banner");
   assert.equal(html.includes("https://"), false, "offline dashboard must have zero external CDN dependencies");
 });

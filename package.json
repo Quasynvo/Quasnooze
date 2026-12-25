@@ -35,6 +35,7 @@
     "test:e2e": "node scripts/check-desktop-e2e.cjs",
     "benchmark:real": "node scripts/benchmark-real.js",
     "evaluate:ai": "node scripts/evaluate-ai.js",
+    "evaluate:coverage": "node scripts/evaluate-coverage.js",
     "validate:product": "node scripts/validate-product.js",
     "desktop": "node scripts/desktop.js",
     "desktop:doctor": "node scripts/desktop-doctor.js",
