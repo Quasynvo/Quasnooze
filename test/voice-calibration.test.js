@@ -9,6 +9,8 @@ import {
   CALIBRATION_PHRASES,
   scoreTranscript,
   assessAudioLevels,
+  evaluateSpeechPrivacy,
+  summarizeCalibrationEvidence,
   validateCalibrationProfile,
   buildCalibrationSummary,
 } from "../src/voice/calibration.js";
@@ -74,8 +76,75 @@ test("validateCalibrationProfile clamps values and refuses raw audio recordings"
 
   const summary = buildCalibrationSummary(clean);
   assert.equal(summary.physicalMicVerified, false);
-  assert.match(summary.recognition, /manual-transcript/);
+  assert.match(summary.recognition, /NOT TESTED on physical mic/i);
+  assert.match(summary.manualTranscriptCheck, /90%.*manual transcript check/i);
   assert.match(summary.privacy, /no raw recordings retained/i);
+});
+
+test("evaluateSpeechPrivacy enforces local-only, fails closed while loading, and overrides stale consent", () => {
+  // Unloaded prefs fail closed even with prior consent
+  const loading = evaluateSpeechPrivacy({ prefsLoaded: false, localOnly: false, browserConsent: true, kind: "recognition" });
+  assert.equal(loading.allowed, false);
+  assert.equal(loading.provider, "blocked-by-local-only");
+
+  // localOnly: true blocks browser SpeechRecognition even when browserConsent: true
+  const blocked = evaluateSpeechPrivacy({ prefsLoaded: true, localOnly: true, browserConsent: true, kind: "recognition" });
+  assert.equal(blocked.allowed, false);
+  assert.match(blocked.reason, /Local-only mode is enabled/i);
+
+  // localOnly: false still requires explicit consent
+  const noConsent = evaluateSpeechPrivacy({ prefsLoaded: true, localOnly: false, browserConsent: false, kind: "recognition" });
+  assert.equal(noConsent.allowed, false);
+  assert.equal(noConsent.provider, "awaiting-consent");
+
+  // localOnly: false + explicit consent allows external browser recognition honestly labeled
+  const allowed = evaluateSpeechPrivacy({ prefsLoaded: true, localOnly: false, browserConsent: true, kind: "recognition" });
+  assert.equal(allowed.allowed, true);
+  assert.equal(allowed.location, "browser-external");
+
+  // Synthesis: local voice allowed in localOnly; non-local voice blocked
+  assert.equal(evaluateSpeechPrivacy({ prefsLoaded: true, localOnly: true, voiceLocalService: true, kind: "synthesis" }).allowed, true);
+  assert.equal(evaluateSpeechPrivacy({ prefsLoaded: true, localOnly: true, voiceLocalService: false, kind: "synthesis" }).allowed, false);
+  const extTts = evaluateSpeechPrivacy({ prefsLoaded: true, localOnly: false, voiceLocalService: false, kind: "synthesis" });
+  assert.equal(extTts.allowed, true);
+  assert.equal(extTts.location, "browser-external");
+});
+
+test("mixed physical-mic and manual-transcript evidence never blends or mislabels physicalMicVerified", () => {
+  const stats = summarizeCalibrationEvidence([
+    { id: "core-time", source: "physical-mic", accuracy: 80, latencyMs: 400 },
+    { id: "core-remind", source: "manual-transcript", accuracy: 100, latencyMs: null },
+  ]);
+  assert.equal(stats.evidence, "mixed");
+  assert.equal(stats.physicalMicCount, 1);
+  assert.equal(stats.physicalMicAccuracy, 80); // NOT 90!
+  assert.equal(stats.manualCount, 1);
+  assert.equal(stats.manualAccuracy, 100);
+
+  const profile = validateCalibrationProfile({
+    localOnly: true,
+    phraseResults: [
+      { id: "core-time", source: "physical-mic", accuracy: 80, latencyMs: 400 },
+      { id: "core-remind", source: "manual-transcript", accuracy: 100, latencyMs: null },
+    ],
+  });
+  assert.equal(profile.evidence, "mixed");
+  assert.equal(profile.recognitionAccuracy, 80);
+  assert.equal(profile.manualAccuracy, 100);
+  assert.equal(buildCalibrationSummary(profile).physicalMicVerified, false);
+});
+
+test("browser voice scripts enforce localOnly, honest provider labels, and honest cancellation wording", () => {
+  const setupJs = readFileSync("public/voice-setup.js", "utf8");
+  const chatJs = readFileSync("public/voice-chat.js", "utf8");
+  const setupHtml = readFileSync("public/voice-setup.html", "utf8");
+
+  assert.match(setupJs, /if \(state\.localOnly !== false\)/, "voice-setup.js must enforce localOnly before starting SpeechRecognition");
+  assert.match(chatJs, /await calibrationPrefsReady/, "voice-chat.js must await privacy prefs before recognition");
+  assert.match(chatJs, /if \(calibrationPrefs\?\.localOnly !== false\)/, "voice-chat.js must block recognition when localOnly is enabled");
+  assert.match(chatJs, /external\/browser voice/, "voice-chat.js must label external TTS voices honestly");
+  assert.match(setupJs, /audible stop not independently measured/, "voice-setup.js must not conflate cancel() call time with audible stop");
+  assert.match(setupHtml, /OS default microphone and speaker/, "voice-setup.html must disclose browser device routing limitations");
 });
 
 test("GET/POST /api/voice/calibration persists settings to disk and rejects raw audio blobs", async () => {

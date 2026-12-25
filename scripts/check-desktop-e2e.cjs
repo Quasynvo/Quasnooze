@@ -239,12 +239,14 @@ function readJsonFile(filePath, fallback) {
     await wizard.getByText('Voice Setup & Calibration', { exact: true }).waitFor();
     assert.equal(await wizard.locator('#liveMicLabel').textContent(), 'MIC OFF');
     if (screenshotDir) await wizard.screenshot({ path: path.join(screenshotDir, 'e2e-voice-setup-step1.png'), fullPage: true });
-    // Step 4: Speech recognition diff scoring (dry-run; never executes real commands)
+    // Step 4: Speech recognition blocked while localOnly is enabled + dry-run diff scoring
     await wizard.locator('.step-tab[data-step="3"]').click();
     await wizard.locator('#phraseTarget').getByText('What time is it?').waitFor();
+    assert.equal(await wizard.locator('#recordPhraseBtn').isDisabled(), true, 'local-only mode must disable browser SpeechRecognition button');
+    await wizard.locator('#recPrivacyNotice').getByText(/Local-only mode is enabled/i).waitFor();
     await wizard.locator('#transcriptInput').fill('what time is it');
     await wizard.locator('#scoreTranscriptBtn').click();
-    await wizard.locator('#phraseScore').getByText(/100%.*Dry-run only/).waitFor();
+    await wizard.locator('#phraseScore').getByText(/100%.*manual transcript check.*Dry-run only/).waitFor();
     if (screenshotDir) await wizard.screenshot({ path: path.join(screenshotDir, 'e2e-voice-setup-step4.png'), fullPage: true });
     // Step 5: Tuning speaking speed
     await wizard.locator('.step-tab[data-step="4"]').click();
@@ -252,7 +254,8 @@ function readJsonFile(filePath, fallback) {
     await wizard.locator('#speechRate').dispatchEvent('input');
     // Step 6: Summary & persist to real /api/voice/calibration -> voice-calibration.json
     await wizard.locator('.step-tab[data-step="5"]').click();
-    await wizard.locator('#summaryGrid').getByText(/100%.*manual-transcript/).waitFor();
+    await wizard.locator('#summaryGrid').getByText(/NOT TESTED on physical mic/).waitFor();
+    await wizard.locator('#summaryGrid').getByText(/100% manual transcript check/).waitFor();
     await wizard.locator('#saveCalibBtn').click();
     await wizard.locator('#saveFeedback').getByText(/Saved locally/).waitFor();
     if (screenshotDir) await wizard.screenshot({ path: path.join(screenshotDir, 'e2e-voice-setup-step6.png'), fullPage: true });
@@ -261,7 +264,21 @@ function readJsonFile(filePath, fallback) {
     assert.equal(calDisk.speechRate, 1.15);
     assert.equal(calDisk.localOnly, true);
     assert.equal(calDisk.evidence, 'manual-transcript');
-    passed.push('Phase 3: Voice Calibration Wizard 6 steps, dry-run diff scoring & voice-calibration.json persistence verified');
+    assert.equal(calDisk.physicalMicCount, 0);
+    assert.equal(calDisk.recognitionAccuracy, null);
+    passed.push('Phase 3.5: Local-only enforced, manual evidence separated from physical mic & persisted');
+
+    // Phase 3.5: Stale browser consent in /voice.html MUST NOT override saved localOnly: true
+    const voicePage = await context.newPage();
+    activePage = voicePage;
+    voicePage.on('pageerror', (e) => errors.push(`voice.html: ${e.message}`));
+    await voicePage.goto(`${base}/voice.html`);
+    await voicePage.evaluate(() => sessionStorage.setItem('quasnooze.voice.speech-consent', 'yes'));
+    await voicePage.locator('#mic').click();
+    await voicePage.locator('#status').getByText(/Local-only mode is enabled/i).waitFor();
+    assert.equal(await voicePage.locator('#mic').getAttribute('aria-pressed'), 'false');
+    await voicePage.close();
+    passed.push('Phase 3.5: Prior browser consent in /voice.html cannot override local-only mode');
 
     // Journey 13: FULL SERVER RESTART & persisted state recovery!
     await stopBackend(backend);
