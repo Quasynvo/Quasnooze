@@ -395,6 +395,28 @@ export function createTranscriptStream({
 
   const onSignalAbort = () => cancel('aborted');
 
+  const pendingZeroWaiters = [];
+  function notifyPendingZero() {
+    if (pending === 0 || cancelled || finished) {
+      while (pendingZeroWaiters.length) pendingZeroWaiters.shift()();
+    }
+  }
+  function waitPendingZero() {
+    if (pending === 0 || cancelled || finished) return Promise.resolve();
+    return new Promise((resolve) => { pendingZeroWaiters.push(resolve); });
+  }
+
+  const capacityWaiters = [];
+  function notifyCapacity() {
+    if (finished || cancelled || inFlight < limits.maxQueue) {
+      while (capacityWaiters.length) capacityWaiters.shift()();
+    }
+  }
+  function waitForCapacity() {
+    if (finished || cancelled || inFlight < limits.maxQueue) return Promise.resolve();
+    return new Promise((resolve) => { capacityWaiters.push(resolve); });
+  }
+
   function close(event) {
     if (finished) return;
     finished = true;
@@ -402,6 +424,8 @@ export function createTranscriptStream({
     if (event) emit(event, { force: true });
     notifyWaiters();
     notifyIdle();
+    notifyPendingZero();
+    notifyCapacity();
   }
 
   function cancel(reason = 'cancelled') {
@@ -461,17 +485,6 @@ export function createTranscriptStream({
       lastText = outcome.text;
       emit({ type: 'partial', seq: outcome.seq, text: outcome.text });
     }
-  }
-
-  const pendingZeroWaiters = [];
-  function notifyPendingZero() {
-    if (pending === 0) {
-      while (pendingZeroWaiters.length) pendingZeroWaiters.shift()();
-    }
-  }
-  function waitPendingZero() {
-    if (pending === 0 || cancelled || finished) return Promise.resolve();
-    return new Promise((resolve) => { pendingZeroWaiters.push(resolve); });
   }
 
   async function transcribe(frame) {
@@ -548,11 +561,15 @@ export function createTranscriptStream({
           }
         } finally {
           inFlight -= 1;
+          notifyCapacity();
           notifyIdle();
         }
       })();
       return { accepted: true, seq: frame.seq };
     },
+
+    /** Resolve once another frame can be queued or the stream stops accepting input. */
+    waitForCapacity,
 
     /**
      * Close the stream because no more frames will arrive.
@@ -626,9 +643,11 @@ export async function transcribeStream({
     const result = await stream.push({ ...list[i], final: i === lastIndex });
     if (!result.accepted && result.reason === 'cancelled') break;
     if (!result.accepted && result.reason === 'backpressure') {
-      // Pace the caller: wait until the endpoint has caught up rather than
-      // buffering audio without bound.
-      while (stream.pending > 0) await new Promise((resolve) => setTimeout(resolve, 5));
+      // Pace the caller deterministically until queue capacity opens or the stream ends.
+      if (limits.maxQueue < 1 || stream.finished) break;
+      await stream.waitForCapacity();
+      if (signal?.aborted) { stream.cancel('aborted'); break; }
+      if (stream.finished) break;
       i -= 1;
       continue;
     }

@@ -571,3 +571,37 @@ test("invalid base64 payloads are rejected explicitly and terminal events surviv
   assert.equal(ev.type, "cancelled");
   assert.equal(ev.reason, "limit-test");
 });
+
+test("transcribeStream paces backpressure deterministically without spinning when maxQueue is 0", async () => {
+  let releaseFirst;
+  const gate = new Promise((resolve) => { releaseFirst = resolve; });
+  const { fetchImpl, calls } = fakeEndpoint(async (call) => {
+    const idx = call.headers["x-quasnooze-frame"];
+    if (idx === "0") await gate;
+    return { text: `chunk-${idx}` };
+  });
+
+  const runPromise = transcribeStream({
+    url: LOCAL,
+    frames: [frame(0), frame(1), frame(2)],
+    fetch: fetchImpl,
+    limits: { ...STREAM_LIMITS, maxQueue: 1 },
+  });
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(calls.length, 1, "only one frame should be in flight at maxQueue=1");
+  releaseFirst();
+  const result = await runPromise;
+  assert.equal(calls.length, 3);
+  assert.equal(result.text, "chunk-2");
+  assert.equal(result.failure, null);
+
+  const zeroResult = await transcribeStream({
+    url: LOCAL,
+    frames: [frame(0)],
+    fetch: fetchImpl,
+    limits: { ...STREAM_LIMITS, maxQueue: 0 },
+  });
+  assert.equal(zeroResult.text, null);
+  assert.equal(zeroResult.cancelled, false);
+});

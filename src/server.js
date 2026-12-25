@@ -9,6 +9,7 @@ import { resolveStream, describeFallback, transcribeStream, VoiceStreamError, ST
  * cookie the panel sets after one successful load).
  */
 import { createServer } from "node:http";
+import { timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join, normalize, extname, resolve, sep } from "node:path";
 import { networkInterfaces } from "node:os";
@@ -209,17 +210,24 @@ function originAllowed(req, names) {
  * the value. The cookie survives only to load the static page, which is what
  * it is for.
  */
+function keyMatches(candidate, expected) {
+  if (typeof candidate !== "string" || typeof expected !== "string" || !expected) return false;
+  const a = Buffer.from(candidate, "utf8");
+  const b = Buffer.from(expected, "utf8");
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
 function authorised(req, url) {
   if (!config.authKey) return true;
   const header = req.headers["x-quasnooze-key"] ?? req.headers["x-pinch-key"];
   const query = url.searchParams.get("key");
-  if ([header, query].includes(config.authKey)) return true;
+  if (keyMatches(header, config.authKey) || keyMatches(query, config.authKey)) return true;
 
   // Static assets may use the cookie, so a browser can navigate to the panel.
   if (!url.pathname.startsWith("/api/")) {
     const cookie = /(?:^|;\s*)pinch_key=([^;]+)/.exec(req.headers.cookie || "")?.[1];
     try {
-      return Boolean(cookie) && decodeURIComponent(cookie) === config.authKey;
+      return Boolean(cookie) && keyMatches(decodeURIComponent(cookie), config.authKey);
     } catch {
       return false;
     }
@@ -448,13 +456,15 @@ async function handleApi(req, res, url) {
         available: false,
       });
     }
-    if (Number(req.headers["content-length"] || 0) > (STREAM_LIMITS.maxChunkBytes * 4)) {
+    const maxStreamBody = Math.min(8 * 1024 * 1024, Math.max(STREAM_LIMITS.maxChunkBytes, config.voiceStreamMaxChunkBytes) * 4);
+    if (Number(req.headers["content-length"] || 0) > maxStreamBody) {
       throw new HTTPError(413, "That voice stream request is too large; send bounded chunks.");
     }
     let body;
     try {
-      body = JSON.parse(await readRaw(req, 8 * 1024 * 1024));
-    } catch {
+      body = JSON.parse(await readRaw(req, maxStreamBody));
+    } catch (err) {
+      if (err instanceof HTTPError) throw err;
       throw new HTTPError(400, "The voice stream body must be JSON.");
     }
     const frames = Array.isArray(body?.frames) ? body.frames.slice(0, 64) : null;
@@ -728,7 +738,14 @@ async function respond(req, res) {
     // port read our responses; a same-origin request needs no CORS headers at
     // all, so this is strictly narrower and nothing legitimate loses access.
     const selfHost = hostnameOf(req.headers.host);
-    const selfPort = (req.headers.host || "").split(":")[1] || (config.port ? String(config.port) : "");
+    let selfPort = config.port ? String(config.port) : "";
+    if (req.headers.host) {
+      try {
+        selfPort = new URL(`http://${req.headers.host}`).port || "80";
+      } catch {
+        selfPort = "";
+      }
+    }
     if (origin.ok && req.headers.origin) {
       let sameOrigin = false;
       try {
@@ -764,7 +781,7 @@ async function respond(req, res) {
     }
 
     // Set the cookie on a successful keyed visit so the panel stops needing ?key=.
-    if (config.authKey && url.searchParams.get("key") === config.authKey) {
+    if (config.authKey && keyMatches(url.searchParams.get("key"), config.authKey)) {
       // HttpOnly so a script on our own page cannot read it either (the panel
       // keeps the key from ?key= in localStorage and sends the header).
       // Strict so no cross-site request carries it, even on navigation.

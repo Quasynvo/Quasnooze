@@ -754,3 +754,74 @@ test("file actions: the approval preview names every operation, denial changes n
     rmSync(isolated, { recursive: true, force: true });
   }
 });
+
+test("store.js atomicWrite creates owner-only 0o600 files without leaving tmp files", async () => {
+  const isolated = mkdtempSync(join(tmpdir(), "quasnooze-store-mode-"));
+  try {
+    const script = `
+      import assert from "node:assert/strict";
+      import { statSync, readdirSync } from "node:fs";
+      import { join } from "node:path";
+      const { remember, ensureData } = await import("./src/store.js");
+      ensureData();
+      remember("private fact for mode check", "test");
+      const files = readdirSync(process.env.PINCH_DATA);
+      assert.ok(files.includes("memory.json"));
+      assert.ok(!files.some((f) => f.endsWith(".tmp")), "no leftover tmp files");
+      if (process.platform !== "win32") {
+        const mode = statSync(join(process.env.PINCH_DATA, "memory.json")).mode & 0o777;
+        assert.equal(mode, 0o600, "memory.json must be owner-only");
+      }
+      console.log("STORE_MODE_OK");
+    `;
+    const stdout = await new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, ["--input-type=module", "-e", script], {
+        env: { ...process.env, PINCH_DATA: join(isolated, "data"), LLM_PROVIDER: "mock" },
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      let out = "";
+      let err = "";
+      child.stdout.on("data", (d) => (out += d));
+      child.stderr.on("data", (d) => (err += d));
+      child.on("error", reject);
+      child.on("close", (code) => {
+        if (code !== 0) reject(new Error(`store mode script exited ${code}:\n${err}\n${out}`));
+        else resolve(out);
+      });
+    });
+    assert.match(stdout, /STORE_MODE_OK/);
+  } finally {
+    rmSync(isolated, { recursive: true, force: true });
+  }
+});
+
+test("config.js expands Windows-style backslash tilde workspace roots", async () => {
+  const script = `
+    import assert from "node:assert/strict";
+    import { homedir } from "node:os";
+    import { resolve } from "node:path";
+    const { config } = await import("./src/config.js");
+    const expected = process.platform === "win32"
+      ? resolve(homedir(), "Documents")
+      : resolve(homedir() + "\\\\Documents");
+    assert.equal(config.workspaceRoots[0], expected);
+    assert.ok(!config.workspaceRoots[0].includes("~"), "tilde should be expanded");
+    console.log("TILDE_OK");
+  `;
+  const stdout = await new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ["--input-type=module", "-e", script], {
+      env: { ...process.env, PINCH_WORKSPACE: "~\\Documents", LLM_PROVIDER: "mock" },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let out = "";
+    let err = "";
+    child.stdout.on("data", (d) => (out += d));
+    child.stderr.on("data", (d) => (err += d));
+    child.on("error", reject);
+    child.on("close", (code) => {
+      if (code !== 0) reject(new Error(`config tilde script exited ${code}:\n${err}\n${out}`));
+      else resolve(out);
+    });
+  });
+  assert.match(stdout, /TILDE_OK/);
+});
