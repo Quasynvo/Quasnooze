@@ -73,7 +73,7 @@ let uiStatus = "BLOCKED";
 let uiSummary = "Playwright/Chromium not installed in this environment (runs in CI desktop-ui job).";
 let a11yStatus = "BLOCKED";
 let a11ySummary = "Playwright/Chromium not installed in this environment (runs in CI desktop-ui job).";
-let e2eStatus = "BLOCKED";
+let e2eStatus;
 let e2eSummary;
 
 if (playwrightReady) {
