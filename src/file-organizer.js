@@ -355,7 +355,7 @@ async function runWithConcurrency(items, limit, worker) {
   const runners = Array.from({ length: count }, async () => {
     while (next < items.length) {
       const idx = next++;
-      results[idx] = await worker(items[idx], idx);
+      results[idx] = await worker(items[idx]);
     }
   });
   await Promise.all(runners);
