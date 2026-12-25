@@ -269,6 +269,88 @@ function applyTemplate(template, entry, index, categoryInfo) {
 }
 
 /**
+ * Normalize an extension list from user input, structured API calls, or UI settings.
+ * Handles ".pdf", "PDF", ".PDF", "*.pdf", "pdf", "noext", and mixed-case duplicates.
+ */
+export function normalizeExtensionList(input) {
+  const arr = Array.isArray(input) ? input : (typeof input === "string" ? input.split(/[\s,;]+/) : []);
+  const out = new Set();
+  for (const raw of arr) {
+    let s = String(raw || "").trim().toLowerCase();
+    if (!s) continue;
+    if (s === "noext" || s === "(no ext)" || s === "no-ext") {
+      out.add("noext");
+      continue;
+    }
+    s = s.replace(/^\*+/, "").replace(/^\.+/, "");
+    if (!s || /[/\\]/.test(s) || !/^[a-z0-9_+.-]{1,16}$/.test(s)) continue;
+    out.add(`.${s}`);
+  }
+  return [...out];
+}
+
+/**
+ * True when fileName matches any normalized extension rule.
+ * Uses extname() so multi-dot filenames ("a.b.PDF"), Unicode stems, and extensionless files work accurately.
+ */
+export function matchesExtensionRule(fileName, normalizedExts) {
+  if (!normalizedExts || (Array.isArray(normalizedExts) ? normalizedExts.length === 0 : normalizedExts.size === 0)) {
+    return false;
+  }
+  const set = normalizedExts instanceof Set ? normalizedExts : new Set(normalizedExts);
+  const ext = extname(String(fileName || "")).toLowerCase();
+  return ext ? set.has(ext) : set.has("noext");
+}
+
+const KNOWN_EXT_ALIASES = new Map([
+  ["pdf", [".pdf"]], ["pdfs", [".pdf"]],
+  ["doc", [".doc"]], ["docs", [".doc", ".docx"]], ["docx", [".docx"]],
+  ["txt", [".txt"]], ["text", [".txt"]], ["md", [".md"]], ["markdown", [".md"]],
+  ["csv", [".csv"]], ["xls", [".xls"]], ["xlsx", [".xlsx"]],
+  ["ppt", [".ppt"]], ["pptx", [".pptx"]],
+  ["png", [".png"]], ["jpg", [".jpg"]], ["jpeg", [".jpeg"]], ["gif", [".gif"]], ["webp", [".webp"]], ["svg", [".svg"]],
+  ["image", [".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"]],
+  ["images", [".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"]],
+  ["photo", [".png", ".jpg", ".jpeg", ".webp"]],
+  ["photos", [".png", ".jpg", ".jpeg", ".webp"]],
+  ["video", [".mp4", ".mov", ".avi", ".mkv", ".webm"]],
+  ["videos", [".mp4", ".mov", ".avi", ".mkv", ".webm"]],
+  ["zip", [".zip"]], ["rar", [".rar"]], ["7z", [".7z"]], ["json", [".json"]],
+]);
+
+/**
+ * Extract explicit extension exclusions from natural-language organization requests.
+ * E.g. "leave my PDFs untouched", "skip .jpg and .png files", "except docx, xlsx", "without moving pdf".
+ */
+export function extractExtensionExclusions(rawText) {
+  const text = String(rawText || "");
+  const found = new Set();
+  const patterns = [
+    /\b(?:leave|keep)\s+(?:my\s+|the\s+|all\s+)?([a-z0-9.,\s&/]+?)\s+(?:files?\s+)?(?:untouched|alone|as[- ]is|where they are|out)\b/gi,
+    /\b(?:exclude|skip|ignore|omit|except|without(?:\s+moving|\s+touching)?)\s+(?:my\s+|the\s+|all\s+|any\s+)?([a-z0-9.,\s&/]+?)(?:\s+files?)?(?=\s*$|\.(?!\w)|[;!]|\s+(?:sort|organize|group|move|put|by)\b)/gi,
+    /\b(?:do\s+not|don't)\s+(?:touch|move|organize|include)\s+(?:my\s+|the\s+|all\s+|any\s+)?([a-z0-9.,\s&/]+?)(?:\s+files?)?(?=\s*$|\.(?!\w)|[;!])/gi,
+  ];
+  for (const re of patterns) {
+    let m;
+    while ((m = re.exec(text)) !== null) {
+      const clause = m[1].toLowerCase();
+      const tokens = clause.split(/(?:,|\band\b|\/|&|\s)+/).map((t) => t.trim().replace(/^\*+/, "")).filter(Boolean);
+      for (const tok of tokens) {
+        if (["file", "files", "my", "the", "all", "any", "them", "those", "these", "everything"].includes(tok)) continue;
+        if (tok.startsWith(".")) {
+          for (const n of normalizeExtensionList([tok])) found.add(n);
+        } else if (KNOWN_EXT_ALIASES.has(tok)) {
+          for (const ext of KNOWN_EXT_ALIASES.get(tok)) found.add(ext);
+        } else if (/^[a-z0-9]{2,5}s$/.test(tok) && KNOWN_EXT_ALIASES.has(tok.slice(0, -1))) {
+          for (const ext of KNOWN_EXT_ALIASES.get(tok.slice(0, -1))) found.add(ext);
+        }
+      }
+    }
+  }
+  return [...found];
+}
+
+/**
  * Parse a natural-language file organization request into a structured intent.
  * NEVER infers delete permission from "organize" / "clean" requests.
  */
@@ -279,23 +361,27 @@ export function parseOrganizationRequest(rawText) {
     return {
       intent: "clarify",
       needsClarification: true,
+      excludeExts: [],
       question: "How would you like to organize this folder? For example: by file type, by year and month, separate invoices/resumes/certificates, find duplicates, or undo the previous organization.",
     };
   }
+  const excludeExts = extractExtensionExclusions(text);
+  const exclSuffix = excludeExts.length ? ` Excluding ${excludeExts.join(", ")} (left untouched).` : "";
   // Hard safety rule: refuse inferred delete requests!
   if (/\b(delete|remove|erase|wipe|trash|purge)\b/i.test(lower) && /\b(duplicate|duplicates|old|unused|clean|junk|all)\b/i.test(lower)) {
     return {
       intent: "refuse_delete",
       needsClarification: true,
+      excludeExts,
       safetyNote: "Quasnooze never deletes files automatically from an organization or cleanup request. Use Duplicate Review or manual selection to inspect files safely first.",
       question: "Would you like to find and review duplicate files (showing recoverable space) without deleting anything?",
     };
   }
   if (/\b(undo|revert|rollback|restore)\b/i.test(lower)) {
-    return { intent: "undo", strategy: "undo", explanation: "Detected request to undo the previous organization transaction." };
+    return { intent: "undo", strategy: "undo", excludeExts, explanation: "Detected request to undo the previous organization transaction." };
   }
   if (/\b(duplicate|duplicates|same file|copies|how much space)\b/i.test(lower)) {
-    return { intent: "duplicates", strategy: "duplicates", explanation: "Detected duplicate-file analysis request (read-only; nothing will be deleted)." };
+    return { intent: "duplicates", strategy: "duplicates", excludeExts, explanation: "Detected duplicate-file analysis request (read-only; nothing will be deleted)." };
   }
   const staleMatch = lower.match(/(?:not modified|unmodified|older than|untouched|inactive)\s+(?:in\s+(?:the\s+)?last\s+)?(\d+|six|three|one|two|twelve)\s*(month|months|day|days|year|years)/i);
   if (staleMatch) {
@@ -303,38 +389,39 @@ export function parseOrganizationRequest(rawText) {
     const n = Number(staleMatch[1]) || wordMap[staleMatch[1].toLowerCase()] || 6;
     const unit = staleMatch[2];
     const days = unit.startsWith("year") ? n * 365 : unit.startsWith("month") ? n * 30 : n;
-    return { intent: "filter_stale", inactiveDays: days, explanation: `Showing files not modified in the last ${days} days (read-only view).` };
+    return { intent: "filter_stale", inactiveDays: days, excludeExts, explanation: `Showing files not modified in the last ${days} days (read-only view).` };
   }
   if (/\b(rename|naming pattern|consistent name)\b/i.test(lower)) {
     const pattern = lower.includes("category")
       ? "{date}_{category}_{index}"
       : "{date}_{name}";
-    return { intent: "plan", strategy: "rename_pattern", renamePattern: pattern, explanation: `Detected batch rename request using consistent pattern "${pattern}".` };
+    return { intent: "plan", strategy: "rename_pattern", renamePattern: pattern, excludeExts, explanation: `Detected batch rename request using consistent pattern "${pattern}".${exclSuffix}` };
   }
   if (/\b(invoice|invoices|resume|resumes|certificate|certificates|receipt|receipts)\b/i.test(lower)) {
-    return { intent: "plan", strategy: "document_category", explanation: "Separating invoices, receipts, certificates, resumes, and contracts while leaving uncertain files in Needs Review." };
+    return { intent: "plan", strategy: "document_category", excludeExts, explanation: `Separating invoices, receipts, certificates, resumes, and contracts while leaving uncertain files in Needs Review.${exclSuffix}` };
   }
   if (/\b(year and month|year\/month|by month|monthly)\b/i.test(lower)) {
-    return { intent: "plan", strategy: "year_month", explanation: "Grouping files by modification year and month (YYYY/YYYY-MM)." };
+    return { intent: "plan", strategy: "year_month", excludeExts, explanation: `Grouping files by modification year and month (YYYY/YYYY-MM).${exclSuffix}` };
   }
   if (/\b(created|creation date)\b/i.test(lower)) {
-    return { intent: "plan", strategy: "created_date", explanation: "Grouping files by creation date (YYYY-MM-DD)." };
+    return { intent: "plan", strategy: "created_date", excludeExts, explanation: `Grouping files by creation date (YYYY-MM-DD).${exclSuffix}` };
   }
   if (/\b(modified|modification date|by date)\b/i.test(lower)) {
-    return { intent: "plan", strategy: "modified_date", explanation: "Grouping files by modification date (YYYY-MM-DD)." };
+    return { intent: "plan", strategy: "modified_date", excludeExts, explanation: `Grouping files by modification date (YYYY-MM-DD).${exclSuffix}` };
   }
   if (/\b(project|project name|by project)\b/i.test(lower)) {
-    return { intent: "plan", strategy: "project", explanation: "Grouping files by detected project name prefix or parent folder." };
+    return { intent: "plan", strategy: "project", excludeExts, explanation: `Grouping files by detected project name prefix or parent folder.${exclSuffix}` };
   }
   if (/\b(extension|by ext)\b/i.test(lower)) {
-    return { intent: "plan", strategy: "extension", explanation: "Grouping files into folders by file extension." };
+    return { intent: "plan", strategy: "extension", excludeExts, explanation: `Grouping files into folders by file extension.${exclSuffix}` };
   }
   if (/\b(type|category|categories|file type|downloads|sort|organize|tidy)\b/i.test(lower)) {
-    return { intent: "plan", strategy: "category", explanation: "Organizing files by category (Documents, Images, Spreadsheets, Invoices, Source Code, etc.)." };
+    return { intent: "plan", strategy: "category", excludeExts, explanation: `Organizing files by category (Documents, Images, Spreadsheets, Invoices, Source Code, etc.).${exclSuffix}` };
   }
   return {
     intent: "clarify",
     needsClarification: true,
+    excludeExts,
     question: `I'm not completely sure how you want to organize those files for "${text.slice(0, 80)}". Choose a strategy: file type, year & month, document categories (invoices/resumes/certificates), project name, rename pattern, or find duplicates.`,
   };
 }
@@ -377,7 +464,7 @@ function formatUniqueDestination(destPath, usedPaths) {
   return join(dir, `${stem}-${randomBytes(3).toString("hex")}${ext}`);
 }
 
-function planDigest(folderPath, operations) {
+function planDigest(folderPath, operations, { excludeExts = [], includeExts = [] } = {}) {
   const canonical = operations.map((op) => ({
     opId: op.opId,
     currentPath: op.currentPath,
@@ -385,7 +472,7 @@ function planDigest(folderPath, operations) {
     size: op.size,
     mtimeMs: Math.floor(op.mtimeMs || 0),
   }));
-  return createHash("sha256").update(JSON.stringify({ folderPath, canonical })).digest("hex");
+  return createHash("sha256").update(JSON.stringify({ folderPath, excludeExts, includeExts, canonical })).digest("hex");
 }
 
 /**
@@ -759,6 +846,8 @@ export function createFileOrganizer({
     selectedPaths = null,
     conflictMode = "skip",
     includeNested = false,
+    excludeExts = [],
+    includeExts = [],
   }) {
     const folder = requireApprovedFolder(folderId);
     const t0 = performance.now();
@@ -766,15 +855,19 @@ export function createFileOrganizer({
     let resolvedStrategy = strategy;
     let resolvedRename = renamePattern;
     let requestSummary = request || `Organize by ${strategy}`;
+    const resolvedExcludeSet = new Set(normalizeExtensionList(excludeExts));
+    const resolvedIncludeExts = normalizeExtensionList(includeExts);
 
     if (request) {
       const parsed = parseOrganizationRequest(request);
+      for (const e of (parsed.excludeExts || [])) resolvedExcludeSet.add(e);
       if (parsed.intent === "clarify" || parsed.intent === "refuse_delete") {
         return {
           needsClarification: true,
           intent: parsed.intent,
           question: parsed.question,
           safetyNote: parsed.safetyNote || "",
+          excludeExts: [...resolvedExcludeSet],
         };
       }
       if (parsed.intent === "undo") {
@@ -793,14 +886,37 @@ export function createFileOrganizer({
       requestSummary = `${request} (${parsed.explanation})`;
     }
 
+    const resolvedExcludeExts = [...resolvedExcludeSet];
     const walk = await walkFolder(folder.path, { maxDepth: includeNested ? ORGANIZE_LIMITS.maxDepth : 0 });
     const allowSet = Array.isArray(selectedPaths) && selectedPaths.length
       ? new Set(selectedPaths.map((p) => resolve(String(p))))
       : null;
 
-    const candidateFiles = allowSet
-      ? walk.files.filter((f) => allowSet.has(resolve(f.path)))
-      : walk.files;
+    const excludedItems = [];
+    const candidateFiles = [];
+    for (const f of walk.files) {
+      if (allowSet && !allowSet.has(resolve(f.path))) continue;
+      // Explicit exclusions ALWAYS take precedence over inclusions and inferred suggestions!
+      if (matchesExtensionRule(f.name, resolvedExcludeSet)) {
+        excludedItems.push({
+          name: f.name,
+          relPath: f.relPath,
+          ext: f.ext || "noext",
+          reason: `Excluded by explicit extension rule (${f.ext || "noext"}).`,
+        });
+        continue;
+      }
+      if (resolvedIncludeExts.length > 0 && !matchesExtensionRule(f.name, resolvedIncludeExts)) {
+        excludedItems.push({
+          name: f.name,
+          relPath: f.relPath,
+          ext: f.ext || "noext",
+          reason: "Outside explicit includeExts filter.",
+        });
+        continue;
+      }
+      candidateFiles.push(f);
+    }
 
     const usedTargets = new Set();
     const operations = [];
@@ -877,7 +993,7 @@ export function createFileOrganizer({
     }
 
     const planId = `plan-${Date.now().toString(36)}-${randomBytes(4).toString("hex")}`;
-    const planHash = planDigest(folder.path, operations);
+    const planHash = planDigest(folder.path, operations, { excludeExts: resolvedExcludeExts, includeExts: resolvedIncludeExts });
     const plan = {
       planId,
       planHash,
@@ -886,12 +1002,16 @@ export function createFileOrganizer({
       strategy: resolvedStrategy,
       requestSummary,
       conflictMode,
+      excludeExts: resolvedExcludeExts,
+      includeExts: resolvedIncludeExts,
+      excludedItems,
       createdAt: new Date().toISOString(),
       durationMs: Number((performance.now() - t0).toFixed(2)),
       operations,
       stats: {
         totalFilesScanned: walk.files.length,
         proposedCount: operations.length,
+        excludedCount: excludedItems.length,
         conflictCount: operations.filter((o) => o.conflictStatus === "conflict_exists").length,
         needsReviewCount: operations.filter((o) => o.category === "Needs Review").length,
         totalBytes: operations.reduce((acc, o) => acc + o.size, 0),
@@ -1012,6 +1132,14 @@ export function createFileOrganizer({
         }
 
         const action = dirname(op.currentPath) === dirname(op.proposedPath) ? "rename" : "move";
+
+        // 0. Defense-in-depth: re-enforce explicit plan exclusions before touching any file.
+        if (matchesExtensionRule(op.currentName, plan.excludeExts) || (plan.includeExts?.length > 0 && !matchesExtensionRule(op.currentName, plan.includeExts))) {
+          results.push({ opId: op.opId, action, source: op.currentPath, destination: op.proposedPath, status: "skipped", reason: "Refused: file matches explicit exclusion rule on approved plan." });
+          activeProgress.skipped++;
+          activeProgress.completed++;
+          continue;
+        }
 
         // 1. Validate source state hasn't drifted since preview!
         if (!existsSync(op.currentPath)) {

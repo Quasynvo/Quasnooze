@@ -196,6 +196,138 @@ export function requiredPermissionsFor(steps = []) {
   return [...perms];
 }
 
+const TZ_ALIASES = new Map([
+  ["ist", "Asia/Kolkata"],
+  ["utc", "UTC"],
+  ["gmt", "UTC"],
+  ["est", "America/New_York"],
+  ["edt", "America/New_York"],
+  ["cst", "America/Chicago"],
+  ["cdt", "America/Chicago"],
+  ["mst", "America/Denver"],
+  ["mdt", "America/Denver"],
+  ["pst", "America/Los_Angeles"],
+  ["pdt", "America/Los_Angeles"],
+  ["bst", "Europe/London"],
+  ["cet", "Europe/Berlin"],
+  ["jst", "Asia/Tokyo"],
+  ["sgt", "Asia/Singapore"],
+]);
+
+function extractSupportedTimezone(text) {
+  const iana = String(text || "").match(/\b([A-Z][a-z]+(?:\/[A-Za-z_]+){1,2})\b/);
+  if (iana) {
+    try {
+      Intl.DateTimeFormat(undefined, { timeZone: iana[1] });
+      return iana[1];
+    } catch { /* not a valid IANA zone */ }
+  }
+  const alias = String(text || "").match(/\b(IST|UTC|GMT|EST|EDT|CST|CDT|MST|MDT|PST|PDT|BST|CET|JST|SGT)\b/);
+  if (alias) return TZ_ALIASES.get(alias[1].toLowerCase()) || null;
+  return null;
+}
+
+function parseClockTime(text, defaultMinutes = 540) {
+  const s = String(text || "");
+  const m = s.match(/\bat\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/i);
+  if (!m) {
+    if (/\bevening\b/i.test(s)) return { minuteOfDay: 18 * 60, ambiguous: false };
+    if (/\bafternoon\b/i.test(s)) return { minuteOfDay: 14 * 60, ambiguous: false };
+    if (/\bmidnight\b/i.test(s)) return { minuteOfDay: 0, ambiguous: false };
+    if (/\bnoon\b/i.test(s)) return { minuteOfDay: 12 * 60, ambiguous: false };
+    return { minuteOfDay: defaultMinutes, ambiguous: false };
+  }
+  let h = Number(m[1]);
+  const mins = Number(m[2] || 0);
+  const mer = m[3]?.toLowerCase() || "";
+  if (mins < 0 || mins > 59 || h < 0 || h > 23) return { minuteOfDay: defaultMinutes, ambiguous: true };
+  if (mer === "pm") {
+    if (h < 12) h += 12;
+  } else if (mer === "am") {
+    if (h === 12) h = 0;
+  } else if (h >= 1 && h <= 12) {
+    // Bare hour 1..12 without AM/PM and without 24h context (e.g. "at 7") is genuinely ambiguous.
+    return { minuteOfDay: h * 60 + mins, ambiguous: true };
+  }
+  return { minuteOfDay: h * 60 + mins, ambiguous: false };
+}
+
+function fmtMinutes(minuteOfDay) {
+  const hh = String(Math.floor(minuteOfDay / 60)).padStart(2, "0");
+  const mm = String(minuteOfDay % 60).padStart(2, "0");
+  return `${hh}:${mm}`;
+}
+
+/**
+ * Generalized natural-language schedule parser shared by parseTrigger() and parseWorkflowRequest().
+ */
+export function parseNaturalSchedule(rawText) {
+  const text = String(rawText || "").trim();
+  const lower = text.toLowerCase();
+  const timezone = extractSupportedTimezone(text);
+  const tzSuffix = timezone ? ` ${timezone}` : "";
+  const timeInfo = parseClockTime(text, 540);
+  const withTz = (obj) => (timezone ? { ...obj, timezone } : obj);
+
+  // 1. Monday to Friday / Mon-Fri / Weekdays
+  if (/\b(weekdays?|mon(?:day)?\s*(?:to|through|-|–)\s*fri(?:day)?)\b/i.test(lower)) {
+    return {
+      trigger: withTz({ kind: "weekdays", weekdays: [1, 2, 3, 4, 5], minuteOfDay: timeInfo.minuteOfDay, label: `weekdays at ${fmtMinutes(timeInfo.minuteOfDay)}${tzSuffix}` }),
+      ambiguousTime: timeInfo.ambiguous,
+    };
+  }
+
+  // 2. Weekends / Saturday and Sunday
+  if (/\b(weekends?|sat(?:urday)?\s+(?:and|&)\s+sun(?:day)?)\b/i.test(lower)) {
+    return {
+      trigger: withTz({ kind: "weekdays", weekdays: [0, 6], minuteOfDay: timeInfo.minuteOfDay, label: `weekends at ${fmtMinutes(timeInfo.minuteOfDay)}${tzSuffix}` }),
+      ambiguousTime: timeInfo.ambiguous,
+    };
+  }
+
+  // 3. Monthly / First day of every month
+  const firstOfMonth = /\b(first|1st)\s+day\s+of\s+(?:every|each)\s+month\b/i.test(lower);
+  const monthly = lower.match(/\b(?:monthly|every\s+month)(?:\s+on\s+(?:the\s+)?(?:day\s+)?(\d{1,2})(?:st|nd|rd|th)?)?/i);
+  if (firstOfMonth || monthly) {
+    const dom = firstOfMonth ? 1 : Math.max(1, Math.min(28, Number(monthly?.[1]) || 1));
+    const t = parseClockTime(text, 600);
+    return {
+      trigger: withTz({ kind: "monthly", dayOfMonth: dom, minuteOfDay: t.minuteOfDay, label: `monthly on day ${dom} at ${fmtMinutes(t.minuteOfDay)}${tzSuffix}` }),
+      ambiguousTime: t.ambiguous,
+    };
+  }
+
+  // 4. Multiple or single explicit weekdays (e.g. "every monday and wednesday at 9 AM", "every Friday at 6 PM")
+  const everyDayClause = lower.match(/\bevery\s+((?:(?:sun|mon|tue|wed|thu|fri|sat)[a-z]*(?:\s*(?:,|and|&)\s*)?)+)/i);
+  if (everyDayClause) {
+    const dayHits = [...new Set([...everyDayClause[1].matchAll(/\b(sun|mon|tue|wed|thu|fri|sat)[a-z]*/gi)].map((m) => DAYS.indexOf(m[1].slice(0, 3).toLowerCase())).filter((d) => d >= 0))];
+    if (dayHits.length === 1) {
+      const d = dayHits[0];
+      return {
+        trigger: withTz({ kind: "weekly", day: d, minuteOfDay: timeInfo.minuteOfDay, label: `weekly on ${DAYS[d]} at ${fmtMinutes(timeInfo.minuteOfDay)}${tzSuffix}` }),
+        ambiguousTime: timeInfo.ambiguous,
+      };
+    }
+    if (dayHits.length > 1) {
+      dayHits.sort((a, b) => a - b);
+      return {
+        trigger: withTz({ kind: "weekdays", weekdays: dayHits, minuteOfDay: timeInfo.minuteOfDay, label: `weekly (${dayHits.map((d) => DAYS[d]).join(", ")}) at ${fmtMinutes(timeInfo.minuteOfDay)}${tzSuffix}` }),
+        ambiguousTime: timeInfo.ambiguous,
+      };
+    }
+  }
+
+  // 5. Daily / Every day / Every morning
+  if (/\b(every\s+morning|every\s+day|every\s+evening|daily)\b/i.test(lower)) {
+    return {
+      trigger: withTz({ kind: "daily", minuteOfDay: timeInfo.minuteOfDay, label: `daily at ${fmtMinutes(timeInfo.minuteOfDay)}${tzSuffix}` }),
+      ambiguousTime: timeInfo.ambiguous,
+    };
+  }
+
+  return { trigger: { kind: "manual", label: "Manual" }, ambiguousTime: false };
+}
+
 export function parseTrigger(raw) {
   if (raw && typeof raw === "object") {
     const kind = ["manual", "daily", "weekly", "monthly", "weekdays", "once", "startup", "event"].includes(raw.kind)
@@ -215,21 +347,13 @@ export function parseTrigger(raw) {
   const text = String(raw || "").trim();
   if (!text || /^manual$/i.test(text)) return { kind: "manual", label: "Manual" };
   if (/startup|on start|when app starts/i.test(text)) return { kind: "startup", label: "On startup" };
-  const monthly = text.match(/monthly(?:\s+on\s+(?:day\s+)?(\d{1,2}))?(?:\s+at\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?)?/i);
-  if (monthly) {
-    const dom = Math.max(1, Math.min(28, Number(monthly[1]) || 1));
-    let h = Number(monthly[2] ?? 9);
-    const m = Number(monthly[3] ?? 0);
-    if (monthly[4]?.toLowerCase() === "pm" && h < 12) h += 12;
-    if (monthly[4]?.toLowerCase() === "am" && h === 12) h = 0;
-    return { kind: "monthly", dayOfMonth: dom, minuteOfDay: h * 60 + m, label: `monthly on day ${dom} at ${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}` };
-  }
+  const nat = parseNaturalSchedule(text);
+  if (nat.trigger.kind !== "manual") return nat.trigger;
   const parsed = parseCadence(text);
   if (parsed) {
     if (parsed.kind === "daily") return { kind: "daily", minuteOfDay: parsed.minuteOfDay, label: parsed.label };
     if (parsed.kind === "weekly") return { kind: "weekly", day: parsed.day, minuteOfDay: parsed.minuteOfDay, label: parsed.label };
   }
-  if (/weekday/i.test(text)) return { kind: "weekdays", weekdays: [1, 2, 3, 4, 5], minuteOfDay: 540, label: "weekdays at 09:00" };
   return { kind: "manual", label: "Manual" };
 }
 
@@ -304,27 +428,15 @@ export function parseWorkflowRequest(rawText) {
     return { needsClarification: true, question: "Describe the routine you want to automate — for example: 'Every morning at 9 AM, show my pending tasks, find documents modified yesterday and prepare a daily summary.'" };
   }
 
-  let trigger = { kind: "manual", label: "Manual" };
-  const dailyMatch = lower.match(/(?:every\s+morning|every\s+day|daily)(?:\s+at\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?)?/i);
-  const weeklyMatch = lower.match(/(?:every\s+)(sun|mon|tue|wed|thu|fri|sat)[a-z]*(?:\s+(?:morning|evening))?(?:\s+at\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?)?/i);
-  const monthlyMatch = lower.match(/every\s+month|monthly/i);
-
-  if (weeklyMatch) {
-    const dayIdx = DAYS.indexOf(weeklyMatch[1].slice(0, 3));
-    let h = weeklyMatch[2] ? Number(weeklyMatch[2]) : (lower.includes("evening") ? 18 : 9);
-    const m = Number(weeklyMatch[3] || 0);
-    if (weeklyMatch[4] === "pm" && h < 12) h += 12;
-    if (weeklyMatch[4] === "am" && h === 12) h = 0;
-    trigger = { kind: "weekly", day: dayIdx, minuteOfDay: h * 60 + m, label: `weekly on ${DAYS[dayIdx]} at ${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}` };
-  } else if (dailyMatch) {
-    let h = dailyMatch[1] ? Number(dailyMatch[1]) : 9;
-    const m = Number(dailyMatch[2] || 0);
-    if (dailyMatch[3] === "pm" && h < 12) h += 12;
-    if (dailyMatch[3] === "am" && h === 12) h = 0;
-    trigger = { kind: "daily", minuteOfDay: h * 60 + m, label: `daily at ${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}` };
-  } else if (monthlyMatch) {
-    trigger = { kind: "monthly", dayOfMonth: 1, minuteOfDay: 600, label: "monthly on day 1 at 10:00" };
+  const scheduleParsed = parseNaturalSchedule(text);
+  if (scheduleParsed.ambiguousTime && scheduleParsed.trigger.kind !== "manual") {
+    return {
+      needsClarification: true,
+      question: "The requested time is ambiguous — did you mean AM or PM (and which timezone, if different from your system clock)?",
+      partialTrigger: scheduleParsed.trigger,
+    };
   }
+  const trigger = scheduleParsed.trigger;
 
   const steps = [];
   const params = [];
@@ -342,28 +454,36 @@ export function parseWorkflowRequest(rawText) {
   if (/\b(memory|preferences|remembered)\b/i.test(lower)) {
     pushStep("memory.list", "Read saved memory", {});
   }
-  if (/\b(document|documents|doc|docs|notes|modified|yesterday|invoice|meeting)\b/i.test(lower)) {
+  if (/\b(document|documents|doc|docs|notes|modified|yesterday|invoice|meeting)\b/i.test(lower) && !/\borganiz\w*\b/i.test(lower)) {
     params.push({ name: "query", type: "search_query", required: false, defaultValue: lower.includes("meeting") ? "meeting" : lower.includes("invoice") ? "invoice" : "project", label: "Search query" });
     pushStep("docs.search", "Search recent documents", { query: "{{query}}", days: lower.includes("yesterday") ? 2 : 7, limit: 6 }, false);
   }
-  if (/\b(compare|changes|diff|updated version)\b/i.test(lower)) {
+  if (/\b(compar(?:e|es|ed|ing|ison)|diff|differences|updated version)\b/i.test(lower)) {
     params.push({ name: "leftPath", type: "file", required: true, defaultValue: "", label: "Earlier file path" });
     params.push({ name: "rightPath", type: "file", required: true, defaultValue: "", label: "Newer file path" });
     pushStep("docs.compare", "Compare document versions", { leftPath: "{{leftPath}}", rightPath: "{{rightPath}}" }, true);
   }
-  if (/\b(organize|sort|group|tidy)\b/i.test(lower)) {
-    params.push({ name: "folderId", type: "folder", required: true, defaultValue: "", label: "Approved folder ID" });
+  const wantsOrganize = /\b(organiz\w*|sort\w*|group\w*|tid(?:y|ying)|clean\s+up)\b/i.test(lower);
+  const previewOnly = /\b(preview[- ]only|without\s+executing|without\s+moving|do\s+not\s+execute|don't\s+execute|only\s+prepare|prepare\s+the\s+(?:organization\s+)?plan\s+without)\b/i.test(lower);
+  const wantsApprovalGate = /\b(ask\s+(?:me\s+)?before|approval|approve|confirm|proposed\s+changes\s+first|show\s+(?:me\s+)?a\s+preview|do\s+not\s+change\s+files\s+until)\b/i.test(lower);
+  if (wantsOrganize || (wantsApprovalGate && /\b(moving|move|files|folder|downloads|documents)\b/i.test(lower))) {
+    const folderMatch = text.match(/\b(?:my\s+|the\s+)?(Downloads|Documents|Desktop|Pictures)\b/i);
+    params.push({ name: "folderId", type: "folder", required: true, defaultValue: "", label: folderMatch ? `Approved ${folderMatch[1]} folder ID` : "Approved folder ID" });
     params.push({ name: "strategy", type: "text", required: false, defaultValue: "category", label: "Strategy" });
     pushStep("organize.plan", "Preview file organization", { folderId: "{{folderId}}", strategy: "{{strategy}}" }, true);
     pushStep("approval.gate", "Approve organization plan", { message: "Review proposed file moves before applying." }, true);
-    pushStep("organize.execute", "Apply approved organization", { conflictMode: "skip" }, true);
+    if (!previewOnly) {
+      pushStep("organize.execute", "Apply approved organization", { conflictMode: "skip" }, true);
+    }
   }
-  if (/\b(summary|summarize|brief|briefing|report)\b/i.test(lower) || (steps.length > 0 && !steps.some((s) => s.action === "summary.build"))) {
+  const wantsSaveReport = /\b(?:save[s]?|write[s]?|create[s]?|prepare[s]?|export[s]?)\s+(?:a\s+|the\s+|my\s+)?(?:[a-z]+\s+){0,2}(?:report|summary|diff|differences)\b/i.test(lower)
+    || /\b(?:save|export)\s+(?:it|results|changes)\b/i.test(lower);
+  if (/\b(summary|summarize|brief|briefing|report)\b/i.test(lower) || wantsSaveReport || (steps.length > 0 && !steps.some((s) => s.action === "summary.build") && !wantsOrganize)) {
     pushStep("summary.build", "Prepare local summary", { title: "Workflow Summary", format: "markdown" }, true);
   }
-  if (/\b(save report|write report|prepare a report)\b/i.test(lower)) {
+  if (wantsSaveReport) {
     params.push({ name: "reportFolder", type: "folder", required: false, defaultValue: "", label: "Approved report folder" });
-    pushStep("report.save", "Save summary report", { folder: "{{reportFolder}}", fileName: "workflow-report.md" }, false);
+    pushStep("report.save", "Save verified summary report", { folder: "{{reportFolder}}", fileName: "workflow-report.md" }, true);
   }
 
   if (!steps.length) {

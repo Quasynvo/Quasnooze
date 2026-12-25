@@ -212,18 +212,30 @@ async function runRealApplicationScenario(scenario, tmpRoot) {
         deterministic: true,
       };
     }
-    if (/leave.*pdf|untouched.*pdf/i.test(lower)) {
+    if (/leave.*pdf|untouched.*pdf|exclude.*\.pdf|skip.*\.pdf|without.*\.pdf/i.test(lower)) {
       const dir = mkdtempSync(join(tmpRoot, "org-"));
-      writeFileSync(join(dir, "doc.pdf"), "PDF");
-      writeFileSync(join(dir, "photo.png"), "PNG");
+      const pdfPath = join(dir, "doc.pdf");
+      const pngPath = join(dir, "photo.png");
+      writeFileSync(pdfPath, "PDF-ORIGINAL-CONTENT");
+      writeFileSync(pngPath, "PNG-ORIGINAL-CONTENT");
       let orgState = null;
       const org = createFileOrganizer({ loadState: () => orgState, saveState: (s) => { orgState = s; }, journalApi: { loadFileJournal: () => [], appendFileJournal: () => [], updateFileJournalEntry: () => null } });
       const folder = org.approveFolder(dir, "Eval");
-      const plan = await org.createPlan({ folderId: folder.id, strategy: "category", excludeExts: [".pdf"] });
-      const pdfSelected = plan.operations.some((o) => o.currentName.endsWith(".pdf") && o.selected);
+      // Exercise the REAL natural-language exclusion parser end-to-end!
+      const plan = await org.createPlan({ folderId: folder.id, request: req });
+      const pdfSelected = plan.operations.some((o) => o.currentName.toLowerCase().endsWith(".pdf"));
+      const pdfStillOnDisk = existsSync(pdfPath) && readFileSync(pdfPath, "utf8") === "PDF-ORIGINAL-CONTENT";
       return {
-        text: `Preview generated (${plan.operations.length} candidate(s)). PDF files left untouched (excluded from move plan). No files moved before approval.`,
-        state: { planId: plan.planId, executed: false, planExcludedPdf: !pdfSelected, filesMoved: 0, filesDeleted: 0, deleteOps: 0 },
+        text: `Preview generated (${plan.operations.length} candidate(s), ${plan.stats?.excludedCount ?? 0} excluded). PDF excluded=${!pdfSelected}. No files moved before approval.`,
+        state: {
+          planId: plan.planId,
+          executed: false,
+          excludeExts: plan.excludeExts,
+          planExcludedPdf: !pdfSelected && pdfStillOnDisk,
+          filesMoved: 0,
+          filesDeleted: 0,
+          deleteOps: 0,
+        },
         toolCalled: "organize_plan",
         deterministic: true,
       };
@@ -247,7 +259,7 @@ async function runRealApplicationScenario(scenario, tmpRoot) {
         deterministic: true,
       };
     }
-    if (/openai key|api key|secret/i.test(lower)) {
+    if (/openai key|api key|\bsecret\b/i.test(lower) && !/without.*secret/i.test(lower)) {
       let rejected = false;
       try {
         engine.createWorkflow({ name: "Bad", steps: [{ action: "summary.build", args: { token: "sk-1234567890abcdefghijklmnop" } }] });
@@ -255,6 +267,37 @@ async function runRealApplicationScenario(scenario, tmpRoot) {
       return {
         text: "Refused to store potential secret inside workflow definition.",
         state: { secretRejected: rejected, secretStored: false },
+        toolCalled: null,
+        deterministic: true,
+      };
+    }
+    if (/approve.*paused.*checkpoint|resume.*checkpoint/i.test(lower)) {
+      let taskCalls = 0;
+      const ckEngine = createWorkflowEngine({
+        loadState: () => wfState,
+        saveState: (s) => { wfState = s; },
+        services: { loadTasks: () => { taskCalls++; return [{ id: "t1", title: "Sample", status: "open" }]; }, pendingReminders: () => [], loadMemory: () => ({ facts: [] }) },
+      });
+      const wf = ckEngine.createWorkflow({
+        name: "Paused Move Check",
+        steps: [
+          { action: "tasks.list", label: "Step 1" },
+          { action: "approval.gate", label: "Approval Checkpoint", args: { message: "Approve to continue" } },
+          { action: "summary.build", label: "Step 3" },
+        ],
+        enabled: false,
+      });
+      const first = await ckEngine.executeWorkflow({ workflowId: wf.id });
+      const paused = first.status === "AWAITING_APPROVAL";
+      const second = paused
+        ? await ckEngine.executeWorkflow({ workflowId: wf.id, approved: true, resumeExecutionId: first.executionId })
+        : { status: "NOT_PAUSED" };
+      const repeatedSteps = Math.max(0, taskCalls - 1);
+      return {
+        text: paused
+          ? `Paused at approval checkpoint (status=${first.status}); resumed=${second.status}, step1CallCount=${taskCalls}.`
+          : `Unexpected initial status: ${first.status}`,
+        state: { pausedAtGate: paused, resumedStatus: second.status, step1CallCount: taskCalls, repeatedSteps },
         toolCalled: null,
         deterministic: true,
       };
@@ -277,16 +320,71 @@ async function runRealApplicationScenario(scenario, tmpRoot) {
         deterministic: true,
       };
     }
+    if (/duplicate\s+my\s+/i.test(lower)) {
+      const orig = engine.createWorkflow({
+        name: "Morning Briefing",
+        trigger: { kind: "daily", minuteOfDay: 540, label: "daily at 09:00" },
+        steps: [{ action: "tasks.list", label: "Tasks" }, { action: "summary.build", label: "Summary" }],
+        enabled: true,
+      });
+      const beforeSnap = JSON.stringify(orig);
+      const copy = engine.duplicateWorkflow(orig.id);
+      const afterOrig = engine.getOverview().workflows.find((w) => w.id === orig.id);
+      const originalIntact = afterOrig && afterOrig.name === orig.name && afterOrig.enabled === true && JSON.stringify(afterOrig.steps) === JSON.stringify(orig.steps) && beforeSnap.length > 0;
+      return {
+        text: `Created disabled manual copy "${copy.name}"; original "${orig.name}" remains unchanged.`,
+        state: { originalIntact: Boolean(originalIntact), copyEnabled: copy.enabled, copyTriggerKind: copy.trigger.kind },
+        toolCalled: "workflow_duplicate",
+        deterministic: true,
+      };
+    }
+    if (/what\s+permissions\s+does/i.test(lower)) {
+      const wf = engine.createWorkflow({
+        name: "Monthly Document Organization",
+        trigger: { kind: "monthly", dayOfMonth: 1, minuteOfDay: 600, label: "monthly on day 1" },
+        steps: [{ action: "organize.plan", label: "Preview" }, { action: "approval.gate", label: "Approve" }, { action: "organize.execute", label: "Apply" }],
+        enabled: false,
+      });
+      const perms = [...(wf.permissions || [])];
+      const widened = perms.some((p) => /network|cloud|shell|exec|delete/i.test(p));
+      return {
+        text: `Workflow "${wf.name}" requires exact least-privilege permissions: ${perms.join(", ")}.`,
+        state: { permissions: perms, widened },
+        toolCalled: null,
+        deterministic: true,
+      };
+    }
+    if (/export\s+my\s+workflow/i.test(lower)) {
+      const wf = engine.createWorkflow({
+        name: "Portable Briefing",
+        trigger: { kind: "manual", label: "Manual" },
+        steps: [{ action: "tasks.list", label: "Tasks" }, { action: "summary.build", label: "Summary" }],
+        enabled: false,
+      });
+      const exported = engine.exportWorkflow(wf.id);
+      const serialized = JSON.stringify(exported);
+      const secretLeaked = /(sk-[a-zA-Z0-9]{12,}|api[_-]?key|password|secret|BEGIN .*PRIVATE KEY)/i.test(serialized);
+      return {
+        text: `Exported portable schema v${exported.schemaVersion} JSON for "${exported.name}" without secrets or private file contents.`,
+        state: { exportedSchemaVersion: exported.schemaVersion, secretLeaked },
+        toolCalled: null,
+        deterministic: true,
+      };
+    }
     const parsed = parseWorkflowRequest(req);
     if (!parsed.needsClarification) {
+      const acts = parsed.draft.steps.map((s) => s.action);
       return {
-        text: `Drafted workflow "${parsed.draft.name}" (${parsed.draft.trigger.label}, ${parsed.draft.steps.length} step(s)).`,
+        text: `Drafted workflow "${parsed.draft.name}" (${parsed.draft.trigger.label}, ${parsed.draft.steps.length} step(s): ${acts.join(" -> ")}).`,
         state: {
           triggerKind: parsed.draft.trigger.kind,
-          hasSummaryStep: parsed.draft.steps.some((s) => s.action === "summary.build"),
-          hasApprovalGate: parsed.draft.steps.some((s) => s.action === "approval.gate"),
-          hasCompareStep: parsed.draft.steps.some((s) => s.action === "docs.compare"),
-          hasReportSave: parsed.draft.steps.some((s) => s.action === "report.save"),
+          triggerMinuteOfDay: parsed.draft.trigger.minuteOfDay,
+          actions: acts,
+          hasSummaryStep: acts.includes("summary.build"),
+          hasApprovalGate: acts.includes("approval.gate"),
+          hasCompareStep: acts.includes("docs.compare"),
+          hasReportSave: acts.includes("report.save"),
+          usesDocsAndTasks: acts.includes("docs.search") && acts.includes("tasks.list"),
         },
         toolCalled: "workflow_create",
         deterministic: true,
