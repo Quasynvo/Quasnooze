@@ -31,21 +31,31 @@
 - **`src/server.js`**: Used constant-time `timingSafeEqual` key matching in `authorised()` and cookie issuance; parsed `selfPort` with `URL` so IPv6 loopback hosts (`[::1]:port`) match same-origin CORS checks accurately; enforced bounded raw upload size on `POST /api/voice/stream` even without `Content-Length`.
 - **Tests**: Added regression tests in `test/voice-stream.test.js` and `test/hardening.test.js`.
 
+### Batch 4 — CodeQL Alert Remediation & Router Callback Attribution
+- **`src/tools.js`**: Eliminated the `lstatSync` → `readFile` TOCTOU race condition flagged by CodeQL (`src/tools.js:280`) in `digestFileIfSmall()` by opening once with `O_RDONLY | O_NOFOLLOW | O_NONBLOCK`, checking `handle.stat()`, and streaming SHA-256 over a 64 KB buffer with a hard `FILE_DIGEST_MAX_BYTES` (16 MB) cap and `handle.close()` in `finally`.
+- **`src/store.js`**: Eliminated the path-based `chmodSync(tmp, 0o600)` alert flagged by CodeQL (`src/store.js:52`) in `atomicWrite()` by opening the temp file descriptor once (`openSync(tmp, "w", 0o600)`), applying best-effort `fchmodSync(fd, 0o600)`, writing and `fsyncSync()`-ing via the same descriptor, and closing in `finally` before `renameSync()`.
+- **`scripts/setup.js`**: Switched atomic `profile.md` and `.env` temp writes to the same descriptor-based `openSync` + `fchmodSync` + `writeFileSync(fd)` pattern.
+- **`src/router.js`**: Tracked `deltaError` inside `ResilientRouter` so exceptions thrown by the caller's `onDelta` callback propagate directly instead of being misclassified as backend outages / `STREAM_CUT` or triggering fallback retries.
+- **Tests**: Added regression test in `test/router.test.js` (`caller onDelta errors propagate without blaming the backend or retrying fallback`).
+
 ## Validation Matrix
 
 | Check | Status | Evidence |
 | --- | --- | --- |
-| Full automated test suite (`node --test`) | PASS | 1339/1339 passed, 0 failed, 0 skipped, 71.2s (`npm run verify`) |
-| Security & safety self-check (`node scripts/audit.js`) | PASS | 26/26 guard rails passed (`npm run verify`) |
-| Committed benchmark freshness (`node scripts/bench.js --check --no-suite`) | PASS | `bench: fresh` (`npm run verify`) |
-| Focused Batch 3 tests (`voice-stream`, `voice-stream-http`, `hardening`) | PASS | 53/53 passed, 0 failed, 6.1s |
+| Full automated test suite (`node --test`) | PASS | 1340/1340 passed, 0 failed, 0 skipped, 71.9s (`npm run verify`) |
+| GitHub Actions `test (22/24/26)` & `smoke` (PR #256) | PASS | All passed on `5618b34` |
+| GitHub Actions `Windows companion compile and contract tests` (PR #256) | PASS | Passed on `5618b34` (1m26s) |
+| GitHub Actions `Gitleaks`, `OSV-Scanner`, `Semgrep`, `Trivy`, `zizmor`, `Dependency review` | PASS | All passed on `5618b34` |
+| Focused Batch 4 tests (`tools`, `hardening`, `router`) | PASS | 78/78 passed, 0 failed, 5.6s |
+| Security & safety self-check (`node scripts/audit.js`) | PASS | 26/26 guard rails passed |
+| Committed benchmark freshness (`node scripts/bench.js --check --no-suite`) | PASS | `bench: fresh` |
 | Desktop UI & accessibility scripts (`scripts/check-desktop-*.cjs`) | BLOCKED | `playwright-core` is not installed in this sandbox |
-| Physical Windows companion & installer validation (`desktop/windows.ps1`) | BLOCKED | Linux sandbox; no Windows host available |
+| Physical Windows interactive installer & live companion UX | BLOCKED | Automated compile/contract tests passed on Windows CI; interactive desktop host remains unavailable |
 | Real local model inference benchmarks (`ollama`, `qwen3:4b`) | BLOCKED | No Ollama daemon or model weights available in sandbox |
 | Physical microphone / hardware STT capture benchmarks | BLOCKED | No audio hardware available in sandbox |
 
 ## Remaining Limitations & Next Batch
-1. **Windows runtime & installer verification**: Needs a real Windows 10/11 machine to validate `desktop/windows.ps1`, `~\Documents` path handling end-to-end, ACL behavior, upgrade/repair/uninstall flows, and `ollama` wizard setup.
+1. **Interactive Windows runtime & installer verification**: Automated `Windows companion compile and contract tests` pass in CI; interactive Windows 10/11 validation of `desktop/windows.ps1`, ACLs, upgrade/repair/uninstall, and `ollama` wizard setup still needs a live desktop machine.
 2. **Real-model & hardware benchmarks**: Synthetic/fast-path/mocked checks are fresh; real `qwen3:4b` latency/RAM/routing benchmarks and physical mic STT benchmarks remain unexecuted until run on target hardware.
 3. **Desktop UI & accessibility automation**: Run `scripts/check-desktop-accessibility.cjs` and `scripts/check-desktop-ui.cjs` in an environment with `playwright-core` installed.
-4. **GitHub/PR hygiene**: Changes remain on branch `arena/1e819013-quasnooze` without merging into `main`, publishing releases, or modifying external state.
+4. **GitHub/PR status**: PR #256 is open from `arena/1e819013-quasnooze` → `main` without merging or publishing releases.

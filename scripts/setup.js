@@ -21,7 +21,7 @@ import { checkVoice } from "../src/voice.js";
 import { createInterface } from "node:readline/promises";
 import { stdin, stdout } from "node:process";
 import { randomBytes } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync, copyFileSync, mkdirSync, renameSync, chmodSync, unlinkSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, copyFileSync, mkdirSync, renameSync, openSync, fchmodSync, closeSync, chmodSync, unlinkSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { networkInterfaces } from "node:os";
 import { join, dirname, basename } from "node:path";
@@ -454,8 +454,13 @@ async function setup() {
       // the new one, never a half-written mixture (same trick store.js uses).
       const tmp = `${existingProfile}.${process.pid}.tmp`;
       try {
-        writeFileSync(tmp, profileLines.join("\n") + "\n", { mode: 0o600 });
-        try { chmodSync(tmp, 0o600); } catch { /* Windows ACLs handle ownership */ }
+        const fd = openSync(tmp, "w", 0o600);
+        try {
+          try { fchmodSync(fd, 0o600); } catch { /* Windows ACLs handle ownership */ }
+          writeFileSync(fd, profileLines.join("\n") + "\n", "utf8");
+        } finally {
+          closeSync(fd);
+        }
         renameSync(tmp, existingProfile);
       } catch (err) {
         try { unlinkSync(tmp); } catch { /* best-effort tmp cleanup */ }
@@ -511,8 +516,13 @@ async function setup() {
   mkdirSync(dirname(ENV_PATH), { recursive: true, mode: 0o700 });
   const envTmp = `${ENV_PATH}.${process.pid}.tmp`;
   try {
-    writeFileSync(envTmp, renderEnv(values), { mode: 0o600 });
-    try { chmodSync(envTmp, 0o600); } catch { /* Windows ACLs handle ownership */ }
+    const fd = openSync(envTmp, "w", 0o600);
+    try {
+      try { fchmodSync(fd, 0o600); } catch { /* Windows ACLs handle ownership */ }
+      writeFileSync(fd, renderEnv(values), "utf8");
+    } finally {
+      closeSync(fd);
+    }
     renameSync(envTmp, ENV_PATH);
   } catch (err) {
     try { unlinkSync(envTmp); } catch { /* best-effort tmp cleanup */ }

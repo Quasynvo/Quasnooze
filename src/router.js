@@ -54,11 +54,17 @@ export class ResilientRouter {
       const label = backend.provider || backend.name;
       const started = this.now();
       let emitted = false;
+      let deltaError = null;
       const forwarded =
         typeof options.onDelta === "function"
           ? (piece) => {
               emitted = true;
-              options.onDelta(piece);
+              try {
+                options.onDelta(piece);
+              } catch (err) {
+                deltaError = err;
+                throw err;
+              }
             }
           : undefined;
 
@@ -79,6 +85,8 @@ export class ResilientRouter {
         // classification or attempt bookkeeping — an interrupt is the caller's
         // own action, not something that happened to the backend.
         if (signal?.aborted) throw err;
+        // Caller streaming callback bugs are not backend outages or STREAM_CUT.
+        if (deltaError !== null && err === deltaError) throw err;
         const failure = classify(err, { provider: label });
         const record = {
           backend: label,

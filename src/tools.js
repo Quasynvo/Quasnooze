@@ -11,9 +11,9 @@ import { spawn } from "node:child_process";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomBytes } from "node:crypto";
 import { Worker } from "node:worker_threads";
-import { readFile, writeFile, readdir, stat, mkdir, rename } from "node:fs/promises";
+import { open, readFile, writeFile, readdir, stat, mkdir, rename } from "node:fs/promises";
 import { SKIP_DIRS } from "./scan.js";
-import { existsSync, realpathSync, lstatSync } from "node:fs";
+import { constants, existsSync, realpathSync, lstatSync } from "node:fs";
 import { basename, dirname, isAbsolute, relative, resolve, join, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { homedir } from "node:os";
@@ -272,15 +272,28 @@ function newBatchId() {
 
 const FILE_DIGEST_MAX_BYTES = 16 * 1024 * 1024;
 
-/** Compute sha256 + size for regular files up to 16 MB; null for dirs/symlinks/large files. */
+/** Compute sha256 + size for regular files up to 16 MB without TOCTOU; null for dirs/symlinks/large files. */
 async function digestFileIfSmall(abs) {
+  let handle;
   try {
-    const info = lstatSync(abs);
-    if (!info.isFile() || info.isSymbolicLink() || info.size > FILE_DIGEST_MAX_BYTES) return null;
-    const data = await readFile(abs);
-    return { sha256: createHash("sha256").update(data).digest("hex"), bytes: data.byteLength };
+    handle = await open(abs, constants.O_RDONLY | (constants.O_NOFOLLOW || 0) | (constants.O_NONBLOCK || 0));
+    const info = await handle.stat();
+    if (!info.isFile() || info.size > FILE_DIGEST_MAX_BYTES) return null;
+    const hash = createHash("sha256");
+    const buffer = Buffer.allocUnsafe(64 * 1024);
+    let total = 0;
+    while (true) {
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, null);
+      if (bytesRead === 0) break;
+      total += bytesRead;
+      if (total > FILE_DIGEST_MAX_BYTES) return null;
+      hash.update(buffer.subarray(0, bytesRead));
+    }
+    return { sha256: hash.digest("hex"), bytes: total };
   } catch {
     return null;
+  } finally {
+    await handle?.close();
   }
 }
 
