@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createFileOrganizer } from "../src/file-organizer.js";
-import { createWorkflowEngine, WORKFLOW_STATES } from "../src/workflows.js";
+import { createWorkflowEngine } from "../src/workflows.js";
 
 function sha256(filePath) {
   return createHash("sha256").update(readFileSync(filePath)).digest("hex");
