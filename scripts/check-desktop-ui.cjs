@@ -41,6 +41,18 @@ function startStaticServer(root) {
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server)));
 }
 
+function attachDiagnostics(page, label, errors, consoleErrors, failedResponses) {
+  page.on('pageerror', (e) => errors.push(`${label}: ${e.message}`));
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') consoleErrors.push(`${label}: ${msg.text()}`);
+  });
+  page.on('response', (res) => {
+    if (res.status() >= 400 && !res.url().includes('/favicon')) {
+      failedResponses.push(`${label}: ${res.status()} ${res.url()}`);
+    }
+  });
+}
+
 function mockApiRoute(page, origin, stateRef) {
   return page.route('**/*', async (route) => {
     const req = route.request();
@@ -48,37 +60,85 @@ function mockApiRoute(page, origin, stateRef) {
     if (url.origin !== origin) { await route.abort(); return; }
     if (!url.pathname.startsWith('/api/')) { await route.continue(); return; }
 
+    // Match real src/server.js /api/desktop contract: POST accepts exactly one of { text | control | approval }.
     if (url.pathname === '/api/desktop') {
       if (req.method() === 'POST') {
-        const body = req.postDataJSON() || {};
-        if (body.command) {
+        const body = req.postDataJSON();
+        if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== 1) {
+          await route.fulfill({ status: 400, json: { error: 'Send exactly one text, control or approval field.' } });
+          return;
+        }
+        if (Object.hasOwn(body, 'text')) {
+          const textInput = String(body.text || '').trim();
+          const isTime = /\btime\b/i.test(textInput);
+          const replyText = isTime
+            ? `It is ${new Date().toLocaleTimeString()}.`
+            : `Synthetic reply for: ${textInput}`;
+          const record = { command: textInput, ok: true, ms: 4 };
           stateRef.current = {
             ...stateRef.current,
-            text: `It is ${new Date().toLocaleTimeString()}`,
+            ok: true,
+            acted: true,
+            fastPath: isTime,
+            text: replyText,
             lastMs: 4,
-            recent: [{ command: body.command, ok: true, ms: 4 }, ...stateRef.current.recent].slice(0, 10),
+            recent: [record, ...stateRef.current.recent].slice(0, 10),
           };
+          await route.fulfill({ json: { ok: true, acted: true, fastPath: isTime, text: replyText, ms: 4 } });
+          return;
         }
-        if (body.control === 'listen') stateRef.current = { ...stateRef.current, mic: true, phase: 'listening' };
-        if (body.control === 'mute') stateRef.current = { ...stateRef.current, mic: false, phase: 'muted' };
-        if (body.approval) stateRef.current = { ...stateRef.current, approval: null, busy: false, phase: 'muted' };
+        if (Object.hasOwn(body, 'control')) {
+          if (body.control === 'listen') stateRef.current = { ...stateRef.current, mic: true, phase: 'listening' };
+          if (body.control === 'mute') stateRef.current = { ...stateRef.current, mic: false, phase: 'muted' };
+          await route.fulfill({ json: stateRef.current });
+          return;
+        }
+        if (Object.hasOwn(body, 'approval')) {
+          stateRef.current = { ...stateRef.current, approval: null, busy: false, phase: 'muted' };
+          await route.fulfill({ json: { ok: true } });
+          return;
+        }
+        await route.fulfill({ status: 400, json: { error: 'Unknown desktop request.' } });
+        return;
       }
       await route.fulfill({ json: stateRef.current });
       return;
     }
+
+    // Match real src/server.js /api/models contract: { ollama: { ok, models, error }, active }
     if (url.pathname === '/api/models') {
-      await route.fulfill({ status: 503, json: { models: [], error: 'Ollama unreachable (synthetic test)' } });
+      await route.fulfill({
+        status: 200,
+        json: {
+          ollama: { ok: false, models: [], error: 'Ollama unreachable (synthetic test)' },
+          active: { provider: 'ollama', model: 'qwen3:4b' },
+        },
+      });
       return;
     }
+
+    // Match real src/server.js /api/health contract
     if (url.pathname === '/api/health') {
-      await route.fulfill({ json: { ok: true, provider: 'ollama', model: 'qwen3:4b', owner: 'local', auth: false } });
+      await route.fulfill({
+        json: {
+          ok: true,
+          owner: 'local',
+          provider: 'ollama',
+          model: 'qwen3:4b',
+          channels: { web: 'on' },
+          memoryFacts: 1,
+          pendingReminders: 1,
+          uptimeSeconds: 120,
+          workspace: ['/synthetic/workspace'],
+        },
+      });
       return;
     }
     if (url.pathname === '/api/sessions') {
       await route.fulfill({ json: [{ id: 's-1', title: 'Synthetic session', updated: Date.now() }] });
       return;
     }
-    if (url.pathname.startsWith('/api/sessions/')) {
+    if (url.pathname.startsWith('/api/session/')) {
       await route.fulfill({ json: { id: 's-1', title: 'Synthetic session', messages: [] } });
       return;
     }
@@ -95,11 +155,18 @@ function mockApiRoute(page, origin, stateRef) {
       return;
     }
     if (url.pathname === '/api/reminders') {
-      await route.fulfill({ json: { pending: [{ id: 'r-1', text: 'Stand up and stretch', at: Date.now() + 3600_000 }] } });
+      await route.fulfill({ json: { pending: [{ id: 'r-1', text: 'Stand up and stretch', at: Date.now() + 3600_000 }], recent: [] } });
       return;
     }
+    // Match real src/server.js /api/cost contract
     if (url.pathname === '/api/cost') {
-      await route.fulfill({ json: { totalUsd: 0, turns: 0, localTurns: 0 } });
+      await route.fulfill({
+        json: {
+          ledger: { rows: [] },
+          summary: { days: 30, low: 0, high: 0, unknownTurns: 0 },
+          spend: { spentUsd: 0, limitUsd: 5, overCap: false },
+        },
+      });
       return;
     }
     await route.fulfill({ json: { ok: true } });
@@ -114,8 +181,11 @@ function mockApiRoute(page, origin, stateRef) {
   const base = externalBase || `http://127.0.0.1:${server.address().port}`;
   const origin = new URL(base).origin;
   const errors = [];
+  const consoleErrors = [];
+  const failedResponses = [];
   const passed = [];
   let browser;
+  let activePage = null;
 
   if (screenshotDir) {
     await fs.mkdir(screenshotDir, { recursive: true });
@@ -134,7 +204,8 @@ function mockApiRoute(page, origin, stateRef) {
 
     // 1. Command Deck (desktop.html)
     const deck = await browser.newPage({ viewport: { width: 1568, height: 1000 } });
-    deck.on('pageerror', (e) => errors.push(`desktop.html: ${e.message}`));
+    activePage = deck;
+    attachDiagnostics(deck, 'desktop.html', errors, consoleErrors, failedResponses);
     if (!externalBase) await mockApiRoute(deck, origin, stateRef);
     await deck.goto(`${base}/desktop.html`);
     await deck.getByText('LOCAL SERVICE CONNECTED', { exact: true }).waitFor();
@@ -142,7 +213,7 @@ function mockApiRoute(page, origin, stateRef) {
     assert.match(await deck.locator('#notice').textContent(), /not running/);
     await deck.locator('#command').fill('what time is it');
     await deck.locator('#runButton').click();
-    await deck.waitForFunction(() => document.querySelector('#result').textContent.startsWith('It is'));
+    await deck.waitForFunction(() => (document.querySelector('#result')?.textContent || '').startsWith('It is'));
     assert.match(await deck.locator('#resultKind').textContent(), /NO LLM/);
     await deck.locator('#modelButton').click();
     await deck.locator('#modelFeedback').getByText(/no available models|unreachable/).waitFor();
@@ -162,7 +233,9 @@ function mockApiRoute(page, origin, stateRef) {
 
     // 2. XSS rendering safety on desktop.html
     const xss = await browser.newPage({ viewport: { width: 1200, height: 900 } });
-    xss.on('pageerror', (e) => errors.push(`xss: ${e.message}`));
+    activePage = xss;
+    attachDiagnostics(xss, 'xss', errors, consoleErrors, failedResponses);
+    await xss.route('**/api/health', (r) => r.fulfill({ json: { ok: true, owner: 'local', provider: 'ollama', model: 'qwen3:4b', channels: {}, memoryFacts: 0, pendingReminders: 0, uptimeSeconds: 10, workspace: [] } }));
     await xss.route('**/api/desktop', (r) => r.fulfill({ json: { available: false, mic: false, phase: 'attention', text: '<img src=x onerror="window.INJECTED=1">', lastMs: 1, recent: [{ command: '<script>window.INJECTED=1</script>', ok: false, ms: 1 }] } }));
     await xss.goto(`${base}/desktop.html`);
     await xss.getByText('LOCAL SERVICE CONNECTED', { exact: true }).waitFor();
@@ -173,7 +246,8 @@ function mockApiRoute(page, origin, stateRef) {
     // 3. Chat & Memory/Tasks/Reminders Drawer (index.html)
     if (!externalBase) {
       const chat = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-      chat.on('pageerror', (e) => errors.push(`index.html: ${e.message}`));
+      activePage = chat;
+      attachDiagnostics(chat, 'index.html', errors, consoleErrors, failedResponses);
       await mockApiRoute(chat, origin, stateRef);
       await chat.goto(`${base}/index.html`);
       await chat.locator('#memBtn').click();
@@ -181,23 +255,24 @@ function mockApiRoute(page, origin, stateRef) {
       await chat.locator('#remindersView').getByText(/Stand up and stretch/).waitFor();
       await chat.locator('#facts').getByText(/Safe fact/).waitFor();
       assert.equal(await chat.evaluate(() => window.INJECTED), undefined, 'XSS executed in memory drawer');
+      if (screenshotDir) await chat.screenshot({ path: path.join(screenshotDir, 'index-drawer-1280.png'), fullPage: true });
+      await chat.locator('#closeDrawer').click();
       for (const width of [1280, 768, 390]) {
         await chat.setViewportSize({ width, height: 900 });
         assert.equal(await chat.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `index.html horizontal overflow at ${width}`);
       }
-      await chat.setViewportSize({ width: 1280, height: 900 });
-      if (screenshotDir) await chat.screenshot({ path: path.join(screenshotDir, 'index-drawer-1280.png'), fullPage: true });
       passed.push('index.html: memory/tasks/reminders drawer, XSS-safe rendering, 1280/768/390 layout');
     }
 
-    // 4. Static Conversation Preview (cosmic.html?demo=1) & Voice Surface (voice.html)
+    // 4. Static Conversation Preview (cosmic.html?demo=1), Visualizer & Voice Surface
     for (const screen of [
       { file: 'cosmic.html?demo=1', shot: 'cosmic-demo-1280.png' },
       { file: 'visualizer.html', shot: 'visualizer-1280.png' },
       { file: 'voice.html', shot: 'voice-1280.png' },
     ]) {
       const p = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-      p.on('pageerror', (e) => errors.push(`${screen.file}: ${e.message}`));
+      activePage = p;
+      attachDiagnostics(p, screen.file, errors, consoleErrors, failedResponses);
       if (!externalBase) await mockApiRoute(p, origin, stateRef);
       const resp = await p.goto(`${base}/${screen.file}`);
       if (resp && resp.status() === 404) {
@@ -211,7 +286,7 @@ function mockApiRoute(page, origin, stateRef) {
       await p.close();
     }
 
-    assert.deepEqual(errors, []);
+    assert.deepEqual(errors, [], `pageerrors: ${errors.join('; ')}`);
     console.log(JSON.stringify({
       status: 'pass',
       environment: {
@@ -221,10 +296,27 @@ function mockApiRoute(page, origin, stateRef) {
         backend: externalBase ? `external (${externalBase})` : 'synthetic loopback mock server; no native host/model',
       },
       passed,
+      consoleErrors,
+      failedResponses,
       limitations: [
         'Automated Chromium checks are not proof of native Windows voice host, microphone hardware, or screen-reader pass.',
       ],
     }, null, 2));
+  } catch (err) {
+    if (activePage) {
+      const snap = await activePage.evaluate(() => ({
+        url: location.href,
+        connection: document.querySelector('#connection')?.textContent,
+        result: document.querySelector('#result')?.textContent,
+        resultKind: document.querySelector('#resultKind')?.textContent,
+        notice: document.querySelector('#notice')?.textContent,
+      })).catch(() => ({}));
+      console.error('UI_FAILURE_DIAGNOSTICS:', JSON.stringify({ dom: snap, errors, consoleErrors, failedResponses }, null, 2));
+      if (screenshotDir) {
+        await activePage.screenshot({ path: path.join(screenshotDir, 'failure-state.png'), fullPage: true }).catch(() => {});
+      }
+    }
+    throw err;
   } finally {
     await browser?.close();
     if (server) await new Promise((resolve) => server.close(resolve));
