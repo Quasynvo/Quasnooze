@@ -216,7 +216,7 @@ const mdLines = [
   ``,
   `| Category | Status | Summary |`,
   `| --- | --- | --- |`,
-  ...categories.map((c) => `| ${c.label} | **${c.status}** | ${c.summary.replace(/\|/g, "\\|")} |`),
+  ...categories.map((c) => `| ${c.label} | **${c.status}** | ${c.summary.replace(/\\/g, "\\\\").replace(/\|/g, "\\|")} |`),
   ``,
   `## Conditions preventing advancement to next tier / PRODUCTION_READY`,
   ``,
