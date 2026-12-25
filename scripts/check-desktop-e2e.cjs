@@ -215,16 +215,53 @@ function readJsonFile(filePath, fallback) {
     await chat.locator('#remindersView').getByText(/Disposable reminder/).waitFor();
     await chat.locator('#remindersView button[aria-label="Remove reminder: Disposable reminder"]').click();
     await chat.waitForFunction(() => !document.querySelector('#remindersView')?.textContent?.includes('Disposable reminder'));
+    await chat.locator('#remindersView button[aria-label="Edit reminder: Test microphone on Windows"]').click();
+    await chat.locator('#remindersView input[aria-label="Updated reminder text"]').fill('Test mic & speakers on Windows');
+    await chat.locator('#remindersView button[aria-label="Save reminder edit"]').click();
+    await chat.locator('#remindersView').getByText(/Test mic & speakers on Windows/).waitFor();
     const remDisk = readJsonFile(path.join(dataDir, 'reminders.json'), []);
     assert.equal(remDisk.length, 1, 'reminders.json should hold only the kept reminder');
-    assert.match(remDisk[0].text, /Test microphone on Windows/);
+    assert.match(remDisk[0].text, /Test mic & speakers on Windows/);
     if (screenshotDir) await chat.screenshot({ path: path.join(screenshotDir, 'e2e-index-crud.png'), fullPage: true });
-    passed.push('Journey 5: Reminder create, cancel & reminders.json persistence verified');
+    passed.push('Journey 5: Reminder create, inline edit, cancel & reminders.json persistence verified');
 
     // Journey 11 (UI): Empty task validation error shown honestly
     await chat.locator('#taskForm button[type="submit"]').click();
     await chat.locator('#drawerError').getByText(/Enter a task title/).waitFor();
     passed.push('Journey 11 (UI): Invalid empty form shows inline alert without crashing');
+
+    // Phase 3: Real Interactive Voice Setup & Calibration Wizard (6 steps + disk persistence)
+    const wizard = await context.newPage();
+    activePage = wizard;
+    wizard.on('pageerror', (e) => errors.push(`voice-setup.html: ${e.message}`));
+    wizard.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(`voice-setup.html: ${m.text()}`); });
+    await wizard.goto(`${base}/voice-setup.html`);
+    await wizard.getByText('Voice Setup & Calibration', { exact: true }).waitFor();
+    assert.equal(await wizard.locator('#liveMicLabel').textContent(), 'MIC OFF');
+    if (screenshotDir) await wizard.screenshot({ path: path.join(screenshotDir, 'e2e-voice-setup-step1.png'), fullPage: true });
+    // Step 4: Speech recognition diff scoring (dry-run; never executes real commands)
+    await wizard.locator('.step-tab[data-step="3"]').click();
+    await wizard.locator('#phraseTarget').getByText('What time is it?').waitFor();
+    await wizard.locator('#transcriptInput').fill('what time is it');
+    await wizard.locator('#scoreTranscriptBtn').click();
+    await wizard.locator('#phraseScore').getByText(/100%.*Dry-run only/).waitFor();
+    if (screenshotDir) await wizard.screenshot({ path: path.join(screenshotDir, 'e2e-voice-setup-step4.png'), fullPage: true });
+    // Step 5: Tuning speaking speed
+    await wizard.locator('.step-tab[data-step="4"]').click();
+    await wizard.locator('#speechRate').fill('1.15');
+    await wizard.locator('#speechRate').dispatchEvent('input');
+    // Step 6: Summary & persist to real /api/voice/calibration -> voice-calibration.json
+    await wizard.locator('.step-tab[data-step="5"]').click();
+    await wizard.locator('#summaryGrid').getByText(/100%.*manual-transcript/).waitFor();
+    await wizard.locator('#saveCalibBtn').click();
+    await wizard.locator('#saveFeedback').getByText(/Saved locally/).waitFor();
+    if (screenshotDir) await wizard.screenshot({ path: path.join(screenshotDir, 'e2e-voice-setup-step6.png'), fullPage: true });
+    const calDisk = readJsonFile(path.join(dataDir, 'voice-calibration.json'), null);
+    assert.ok(calDisk, 'voice-calibration.json not written');
+    assert.equal(calDisk.speechRate, 1.15);
+    assert.equal(calDisk.localOnly, true);
+    assert.equal(calDisk.evidence, 'manual-transcript');
+    passed.push('Phase 3: Voice Calibration Wizard 6 steps, dry-run diff scoring & voice-calibration.json persistence verified');
 
     // Journey 13: FULL SERVER RESTART & persisted state recovery!
     await stopBackend(backend);
@@ -234,9 +271,11 @@ function readJsonFile(filePath, fallback) {
     await chat.locator('#memBtn').click();
     await chat.locator('#facts').getByText('Prefers concise IST updates').waitFor();
     await chat.locator('#tasksView').getByText('Prepare Alpha demo').waitFor();
-    await chat.locator('#remindersView').getByText(/Test microphone on Windows/).waitFor();
+    await chat.locator('#remindersView').getByText(/Test mic & speakers on Windows/).waitFor();
     if (screenshotDir) await chat.screenshot({ path: path.join(screenshotDir, 'e2e-after-restart.png'), fullPage: true });
-    passed.push('Journey 13: Memory, completed task, and pending reminder survived full backend restart');
+    const calAfter = await (await fetch(`${base}/api/voice/calibration`)).json();
+    assert.equal(calAfter.profile.speechRate, 1.15);
+    passed.push('Journey 13: Memory, task, edited reminder & voice calibration survived full backend restart');
 
     assert.deepEqual(errors, [], `pageerrors: ${errors.join('; ')}`);
     await context.tracing.stop();

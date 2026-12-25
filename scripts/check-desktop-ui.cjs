@@ -264,11 +264,12 @@ function mockApiRoute(page, origin, stateRef) {
       passed.push('index.html: memory/tasks/reminders drawer, XSS-safe rendering, 1280/768/390 layout');
     }
 
-    // 4. Static Conversation Preview (cosmic.html?demo=1), Visualizer & Voice Surface
+    // 4. Static Conversation Preview (cosmic.html?demo=1), Visualizer, Voice Surface & Calibration Wizard
     for (const screen of [
       { file: 'cosmic.html?demo=1', shot: 'cosmic-demo-1280.png' },
       { file: 'visualizer.html', shot: 'visualizer-1280.png' },
       { file: 'voice.html', shot: 'voice-1280.png' },
+      { file: 'voice-setup.html', shot: 'voice-setup-1280.png' },
     ]) {
       const p = await browser.newPage({ viewport: { width: 1280, height: 900 } });
       activePage = p;
