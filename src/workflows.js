@@ -836,11 +836,17 @@ export function createWorkflowEngine({
         }
         const target = resolve(join(folder, fileName));
         if (!isWithin(folder, target)) return { ok: false, verified: false, error: "Report filename escaped target folder." };
-        if (existsSync(target)) return { ok: false, verified: false, error: "Report file already exists; refusing to silently overwrite." };
         mkdirSync(dirname(target), { recursive: true });
-        writeFileSync(target, ctx.lastSummary || "No summary generated.", { flag: "wx", encoding: "utf8" });
-        const exists = existsSync(target);
-        return { ok: exists, verified: exists, evidence: exists ? `Verified report written to ${fileName}.` : "Report read-back failed.", summary: `Saved ${fileName}`, data: { path: target } };
+        try {
+          writeFileSync(target, ctx.lastSummary || "No summary generated.", { flag: "wx", encoding: "utf8" });
+        } catch (err) {
+          if (err?.code === "EEXIST") {
+            return { ok: false, verified: false, error: "Report file already exists; refusing to silently overwrite." };
+          }
+          return { ok: false, verified: false, error: `Failed to write report: ${err.message}` };
+        }
+        const readBack = existsSync(target);
+        return { ok: readBack, verified: readBack, evidence: readBack ? `Verified report written to ${fileName}.` : "Report read-back failed.", summary: `Saved ${fileName}`, data: { path: target } };
       }
       default:
         return { ok: false, verified: false, error: `Unsupported action "${step.action}".` };
