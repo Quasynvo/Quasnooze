@@ -11,6 +11,8 @@ import {
 } from "./onboarding.js";
 import { createDocumentLibrary } from "./document-library.js";
 import { createFileOrganizer } from "./file-organizer.js";
+import { createWorkflowEngine } from "./workflows.js";
+import { spawnSync } from "node:child_process";
 import { ROOT } from "./config.js";
 /**
  * server.js — Quasnooze's local HTTP surface: web panel, REST API, SSE stream.
@@ -36,6 +38,7 @@ import {
   loadOnboardingState, saveOnboardingState,
   loadDocumentLibrary, saveDocumentLibrary,
   loadOrganizeState, saveOrganizeState,
+  loadWorkflowsState, saveWorkflowsState,
 } from "./store.js";
 
 const docLibrary = createDocumentLibrary({
@@ -47,6 +50,28 @@ const fileOrganizer = createFileOrganizer({
   loadState: loadOrganizeState,
   saveState: saveOrganizeState,
   onFilesystemChange: async () => docLibrary.reindex({ force: true }),
+});
+
+const workflowStudio = createWorkflowEngine({
+  loadState: loadWorkflowsState,
+  saveState: saveWorkflowsState,
+  services: {
+    loadTasks,
+    saveTask,
+    pendingReminders,
+    loadMemory: () => loadMemory({ scope: config.memoryScope }),
+    docSearch: (opts) => docLibrary.search(opts),
+    docCompare: (opts) => docLibrary.compare(opts),
+    organizePlan: (opts) => fileOrganizer.createPlan(opts),
+    organizeExecute: (opts) => fileOrganizer.executePlan(opts),
+    hasOrganizeFolder: (idOrPath) => fileOrganizer.getOverview().folders.some((f) => f.id === idOrPath || f.path === idOrPath),
+    isApprovedFolder: (p) => {
+      const target = String(p || "");
+      const docFolders = docLibrary.getState().folders || [];
+      const orgFolders = fileOrganizer.getOverview().folders || [];
+      return [...docFolders, ...orgFolders].some((f) => target === f.path || target.startsWith(f.path + (process.platform === "win32" ? "\\" : "/")));
+    },
+  },
 });
 import { registerSender } from "./outbound.js";
 import { normalizeStages, stats as turnStats } from "./telemetry.js";
@@ -1078,6 +1103,158 @@ async function handleApi(req, res, url) {
       return json(res, 200, await fileOrganizer.retryFailed(String(body?.batchId || "")));
     } catch (err) {
       return json(res, 400, { error: err.message });
+    }
+  }
+
+  // Native Windows folder picker (cleanly falls back to manual path input on Linux/macOS/headless)
+  if (path === "/api/organize/pick-folder" && req.method === "POST") {
+    if (process.platform !== "win32") {
+      return json(res, 200, { supported: false, message: "Native folder picker is available on Windows desktop; enter or paste the full folder path instead." });
+    }
+    try {
+      const ps = [
+        "Add-Type -AssemblyName System.Windows.Forms",
+        "$d = New-Object System.Windows.Forms.FolderBrowserDialog",
+        "$d.Description = 'Select a folder to approve for Quasnooze'",
+        "$d.ShowNewFolderButton = $false",
+        "if ($d.ShowDialog() -eq 'OK') { Write-Output $d.SelectedPath }",
+      ].join("; ");
+      const r = spawnSync("powershell.exe", ["-NoProfile", "-STA", "-Command", ps], { encoding: "utf8", timeout: 60_000 });
+      const selected = String(r.stdout || "").trim();
+      return json(res, 200, { supported: true, path: selected, cancelled: !selected });
+    } catch (err) {
+      return json(res, 500, { supported: true, error: err.message });
+    }
+  }
+
+  /* ───────────── Phase 5C: Teachable, Verified Personal Workflows ───────────── */
+
+  if (path === "/api/workflows" && req.method === "GET") {
+    return json(res, 200, workflowStudio.getOverview());
+  }
+
+  if (path === "/api/workflows" && req.method === "POST") {
+    const body = await readBody(req, 64_000);
+    try {
+      const workflow = workflowStudio.createWorkflow(body || {});
+      return json(res, 201, { workflow, overview: workflowStudio.getOverview() });
+    } catch (err) {
+      return json(res, 400, { error: err.message });
+    }
+  }
+
+  if (path === "/api/workflows/parse" && req.method === "POST") {
+    const body = await readBody(req, 8_000);
+    return json(res, 200, workflowStudio.parseWorkflowRequest(String(body?.request || "")));
+  }
+
+  if (path === "/api/workflows/import" && req.method === "POST") {
+    const body = await readBody(req, 64_000);
+    try {
+      const workflow = workflowStudio.importWorkflow(body || {});
+      return json(res, 201, { workflow, overview: workflowStudio.getOverview() });
+    } catch (err) {
+      return json(res, 400, { error: err.message });
+    }
+  }
+
+  if (path === "/api/workflows/schedules/control" && req.method === "POST") {
+    const body = await readBody(req, 4_000);
+    if (body?.action === "emergency_stop") {
+      return json(res, 200, { ...workflowStudio.emergencyStopAll(), overview: workflowStudio.getOverview() });
+    }
+    return json(res, 200, { ...workflowStudio.setAllSchedulesPaused(Boolean(body?.paused)), overview: workflowStudio.getOverview() });
+  }
+
+  if (path === "/api/workflows/teach/start" && req.method === "POST") {
+    const body = await readBody(req, 4_000);
+    return json(res, 200, { session: workflowStudio.startTeaching(String(body?.name || "Taught workflow")) });
+  }
+
+  if (path === "/api/workflows/teach/record" && req.method === "POST") {
+    const body = await readBody(req, 16_000);
+    try {
+      return json(res, 200, { session: workflowStudio.recordTaughtAction(body || {}) });
+    } catch (err) {
+      return json(res, 400, { error: err.message });
+    }
+  }
+
+  if (path === "/api/workflows/teach/stop" && req.method === "POST") {
+    const body = await readBody(req, 8_000);
+    try {
+      const out = workflowStudio.stopTeaching({ save: body?.save === true, description: String(body?.description || "") });
+      return json(res, 200, { ...out, overview: workflowStudio.getOverview() });
+    } catch (err) {
+      return json(res, 400, { error: err.message });
+    }
+  }
+
+  if (path.startsWith("/api/workflows/runs/") && path.endsWith("/control") && req.method === "POST") {
+    const execId = decodeURIComponent(path.slice("/api/workflows/runs/".length, -"/control".length));
+    const body = await readBody(req, 4_000);
+    return json(res, 200, workflowStudio.controlRun(execId, String(body?.action || "")));
+  }
+
+  if (path.startsWith("/api/workflows/")) {
+    const rest = path.slice("/api/workflows/".length);
+    const parts = rest.split("/").filter(Boolean);
+    const id = decodeURIComponent(parts[0] || "");
+    const sub = parts[1] || "";
+
+    if (!sub && req.method === "PATCH") {
+      const body = await readBody(req, 64_000);
+      try {
+        const workflow = workflowStudio.updateWorkflow(id, body || {}, body?.changeSummary || "Updated workflow");
+        return json(res, 200, { workflow, overview: workflowStudio.getOverview() });
+      } catch (err) {
+        return json(res, 400, { error: err.message });
+      }
+    }
+    if (!sub && req.method === "DELETE") {
+      const removed = workflowStudio.deleteWorkflow(id);
+      return json(res, removed ? 200 : 404, { removed, overview: workflowStudio.getOverview() });
+    }
+    if (sub === "export" && req.method === "GET") {
+      try {
+        return json(res, 200, workflowStudio.exportWorkflow(id));
+      } catch (err) {
+        return json(res, 404, { error: err.message });
+      }
+    }
+    if (sub === "duplicate" && req.method === "POST") {
+      try {
+        const workflow = workflowStudio.duplicateWorkflow(id);
+        return json(res, 201, { workflow, overview: workflowStudio.getOverview() });
+      } catch (err) {
+        return json(res, 404, { error: err.message });
+      }
+    }
+    if (sub === "restore" && req.method === "POST") {
+      const body = await readBody(req, 4_000);
+      try {
+        const workflow = workflowStudio.restoreVersion(id, Number(body?.version || 1));
+        return json(res, 200, { workflow, overview: workflowStudio.getOverview() });
+      } catch (err) {
+        return json(res, 400, { error: err.message });
+      }
+    }
+    if (sub === "run" && req.method === "POST") {
+      const body = await readBody(req, 32_000);
+      try {
+        const execution = await workflowStudio.executeWorkflow({
+          workflowId: id,
+          params: body?.params || {},
+          approved: body?.approved === true,
+          dryRun: body?.dryRun === true,
+          triggerSource: body?.triggerSource === "schedule" ? "schedule" : "manual",
+          resumeExecutionId: body?.resumeExecutionId || null,
+          idempotencyKey: String(body?.idempotencyKey || ""),
+        });
+        return json(res, 200, { execution, overview: workflowStudio.getOverview() });
+      } catch (err) {
+        return json(res, 400, { error: err.message });
+      }
     }
   }
 

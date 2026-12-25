@@ -91,6 +91,7 @@
   <a class="navlink" href="/desktop.html">Command Deck</a>
   <a class="navlink" href="/documents.html">Documents</a>
   <a class="navlink active" href="/organize.html" aria-current="page">Organize files</a>
+  <a class="navlink" href="/workflows.html">Workflows</a>
   <a class="navlink" href="/index.html">Chat</a>
   <a class="navlink" href="/onboarding.html">Setup</a>
 </header>
@@ -106,7 +107,10 @@
         <input type="text" id="folderPath" placeholder="Full folder path (e.g. C:\Users\You\Downloads)">
         <label class="sr-only" for="folderLabel">Folder label</label>
         <input type="text" id="folderLabel" placeholder="Friendly label (optional)">
-        <button type="submit" class="primary" id="addFolderBtn">+ Approve folder</button>
+        <div class="row" style="gap:8px">
+          <button type="button" id="browseFolderBtn">Browse…</button>
+          <button type="submit" class="primary" id="addFolderBtn" style="flex:1">+ Approve folder</button>
+        </div>
       </form>
       <div id="dropZone" class="dropzone" tabindex="0" role="region" aria-label="Drop a folder path">
         Drag a folder path here (note: browsers restrict raw OS paths — paste full path above if needed).

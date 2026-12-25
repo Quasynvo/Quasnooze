@@ -933,6 +933,19 @@ export function saveOrganizeState(state) {
   return state;
 }
 
+/* ─────────────────────── workflow studio state ──────────────────────────── */
+
+const WORKFLOWS_FILE = join(DATA, "workflows.json");
+
+export function loadWorkflowsState() {
+  return readJson(WORKFLOWS_FILE, null);
+}
+
+export function saveWorkflowsState(state) {
+  atomicWrite(WORKFLOWS_FILE, JSON.stringify(state, null, 2));
+  return state;
+}
+
 /* ─────────────────── file-action journal (the undo record) ────────────── */
 
 /**

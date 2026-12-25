@@ -22,11 +22,13 @@
  *   `/model openai/<name>` once the endpoint is configured.
  */
 
+import { DEFAULT_OLLAMA_MODEL } from "./model-choice.js";
+
 export const PROVIDER_PRESETS = Object.freeze({
   // ── local first: no key, no account, nothing leaves the machine ──────
   ollama: Object.freeze({
     label: "Ollama (local)", transport: "ollama", local: true,
-    baseUrl: "http://127.0.0.1:11434", keyEnv: null, defaultModel: "qwen2.5-coder:7b",
+    baseUrl: "http://127.0.0.1:11434", keyEnv: null, defaultModel: DEFAULT_OLLAMA_MODEL,
     note: "Default. Runs models on your machine; the native Ollama provider, not the compatible transport.",
   }),
   lmstudio: Object.freeze({

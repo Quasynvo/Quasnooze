@@ -1185,20 +1185,136 @@ export function createFileOrganizer({
     return { batch, docReconcile };
   }
 
+  function classifyJournalState(entry) {
+    const srcExists = existsSync(entry.source);
+    const dstExists = existsSync(entry.destination);
+    if (entry.kind === "undo") {
+      if (!srcExists && dstExists) {
+        return {
+          classification: "confirmed_restored",
+          known: "File is present at the original location and absent from the moved location.",
+          actions: ["Mark undo resolved after owner review (no replay needed)."],
+        };
+      }
+      if (srcExists && !dstExists) {
+        return {
+          classification: "confirmed_not_applied",
+          known: "Undo did not move the file; it still sits at the moved location.",
+          actions: ["Preview undo again to restore safely."],
+        };
+      }
+      if (srcExists && dstExists) {
+        return {
+          classification: "conflicting_filesystem_state",
+          known: "Files exist at BOTH the moved and original locations.",
+          actions: ["Compare both files manually before deciding which copy to keep; never auto-overwrite."],
+        };
+      }
+      return {
+        classification: "unknown",
+        known: "Neither the moved path nor the original path currently exists.",
+        actions: ["Check external backups or Recycle Bin before taking action."],
+      };
+    }
+    // kind === "apply"
+    if (!srcExists && dstExists) {
+      return {
+        classification: "confirmed_applied",
+        known: "File is already at the destination and absent from the source.",
+        actions: ["Accept completed move into batch history (do NOT replay)."],
+      };
+    }
+    if (srcExists && !dstExists) {
+      return {
+        classification: "confirmed_not_applied",
+        known: "File is still at its original source; destination does not exist.",
+        actions: ["Refresh preview and re-approve if you still want to move it."],
+      };
+    }
+    if (srcExists && dstExists) {
+      return {
+        classification: "conflicting_filesystem_state",
+        known: "Both source and destination exist (possible interrupted cross-volume copy or external edit).",
+        actions: ["Compare SHA-256 checksums manually before removing either copy."],
+      };
+    }
+    return {
+      classification: "unknown",
+      known: "Neither source nor destination exists on disk.",
+      actions: ["Check Recycle Bin or backup storage; Quasnooze will NOT replay automatically."],
+    };
+  }
+
   function listRecoveryIssues() {
     const entries = journalApi.loadFileJournal();
-    return entries
-      .filter((e) => e.status === "pending")
-      .map((e) => ({
+    const state = getState();
+    const issues = [];
+
+    for (const e of entries) {
+      if (e.status !== "pending") continue;
+      const recon = classifyJournalState(e);
+      issues.push({
         journalId: e.id,
         batchId: e.batchId,
+        kind: e.kind,
         action: e.action,
         source: e.source,
         destination: e.destination,
         at: e.at,
-        status: "interrupted_unknown",
-        instructions: "An operation was interrupted before completion. Quasnooze will NOT replay it automatically — check whether the file exists at the source or destination path before retrying.",
-      }));
+        status: recon.classification,
+        known: recon.known,
+        actions: recon.actions,
+        requiresConfirmation: true,
+        autoReplayed: false,
+        instructions: `${recon.known} Quasnooze will NOT replay uncertain operations automatically.`,
+      });
+    }
+
+    // Surface any persisted batch operations stuck in verification_failed / recovery_required
+    for (const b of state.batches) {
+      for (const op of (b.operations || [])) {
+        if (op.recoveryRequired || op.status === "verification_failed") {
+          issues.push({
+            journalId: op.journalId || "",
+            batchId: b.batchId,
+            kind: "verify",
+            action: op.action,
+            source: op.source,
+            destination: op.destination,
+            at: op.undoneAttemptAt || b.executedAt,
+            status: "verification_failed",
+            known: op.reason || "Post-operation SHA-256 integrity verification failed.",
+            actions: ["Inspect both source and destination manually before marking resolved."],
+            requiresConfirmation: true,
+            autoReplayed: false,
+            instructions: "Independent SHA-256 verification failed. The original operation was NOT marked undone.",
+          });
+        }
+      }
+      if (b.status === "partial" || b.status === "partially_completed") {
+        // Also flag unrecorded or partially completed batches only if no op-level issue already listed
+        const hasPendingOrFail = issues.some((i) => i.batchId === b.batchId);
+        if (!hasPendingOrFail && (b.counts?.failed || 0) > 0) {
+          issues.push({
+            journalId: "",
+            batchId: b.batchId,
+            kind: "batch",
+            action: "batch",
+            source: b.folderPath,
+            destination: b.folderPath,
+            at: b.executedAt,
+            status: "partially_completed",
+            known: `${b.counts.applied} applied, ${b.counts.failed} failed, ${b.counts.skipped} skipped.`,
+            actions: ["Retry eligible failed items or preview undo for completed items."],
+            requiresConfirmation: true,
+            autoReplayed: false,
+            instructions: "Batch completed only partially; inspect details before retrying or rolling back.",
+          });
+        }
+      }
+    }
+
+    return issues;
   }
 
   async function previewUndo(batchId) {
@@ -1298,21 +1414,77 @@ export function createFileOrganizer({
 
       try {
         await moveOne(op.destination, op.source, op.beforeSha256 || curHash);
+        if (!existsSync(op.source)) {
+          throw new Error("Restored file is missing after move — recovery required.");
+        }
         const restoredHash = await ops.hashFile(op.source);
-        const verified = !op.beforeSha256 || restoredHash === op.beforeSha256;
-        journalApi.updateFileJournalEntry(undoJournalId, { status: verified ? "applied" : "failed" });
-        if (op.journalId) journalApi.updateFileJournalEntry(op.journalId, { status: "undone" });
-        op.undone = verified;
+        const verified = Boolean(restoredHash) && (!op.beforeSha256 || restoredHash === op.beforeSha256);
+
+        if (!verified) {
+          // CRITICAL P0 FIX: NEVER mark the original journal entry "undone" when verification fails!
+          try { journalApi.updateFileJournalEntry(undoJournalId, { status: "failed" }); } catch { /* surface below */ }
+          op.undone = false;
+          op.recoveryRequired = true;
+          op.status = "verification_failed";
+          op.undoneAttemptAt = new Date().toISOString();
+          op.reason = `Post-restoration SHA-256 mismatch (expected ${String(op.beforeSha256).slice(0, 12)}, got ${String(restoredHash).slice(0, 12)}). Original entry NOT marked undone.`;
+          results.push({
+            opId: op.opId,
+            status: "recovery_required",
+            verified: false,
+            source: op.source,
+            destination: op.destination,
+            reason: op.reason,
+          });
+          continue;
+        }
+
+        // Only after independent post-restore SHA-256 verification succeeds do we update journal records.
+        let journalOk = true;
+        try {
+          const u1 = journalApi.updateFileJournalEntry(undoJournalId, { status: "applied" });
+          const u2 = op.journalId ? journalApi.updateFileJournalEntry(op.journalId, { status: "undone" }) : true;
+          journalOk = Boolean(u1 && u2);
+        } catch {
+          journalOk = false;
+        }
+
+        if (!journalOk) {
+          op.undone = false;
+          op.recoveryRequired = true;
+          op.undoneAttemptAt = new Date().toISOString();
+          op.reason = "File bytes were restored and verified, but journal persistence failed — owner confirmation required.";
+          results.push({
+            opId: op.opId,
+            status: "recovery_required",
+            verified: false,
+            source: op.source,
+            destination: op.destination,
+            reason: op.reason,
+          });
+          continue;
+        }
+
+        op.undone = true;
+        op.recoveryRequired = false;
         op.undoneAt = new Date().toISOString();
         movedPaths.push(op.destination, op.source);
-        results.push({ opId: op.opId, status: verified ? "restored" : "failed", verified, source: op.source, destination: op.destination });
+        results.push({ opId: op.opId, status: "restored", verified: true, source: op.source, destination: op.destination });
       } catch (err) {
-        journalApi.updateFileJournalEntry(undoJournalId, { status: "failed" });
-        results.push({ opId: op.opId, status: "failed", reason: `Rollback failed: ${err.message}` });
+        try { journalApi.updateFileJournalEntry(undoJournalId, { status: "failed" }); } catch { /* ignore */ }
+        op.recoveryRequired = true;
+        op.undone = false;
+        op.undoneAttemptAt = new Date().toISOString();
+        op.reason = `Rollback failed: ${err.message}`;
+        results.push({ opId: op.opId, status: "failed", verified: false, reason: op.reason });
       }
     }
 
     batch.counts.undone = batch.operations.filter((o) => o.undone).length;
+    if (batch.operations.some((o) => o.recoveryRequired)) {
+      batch.status = "recovery_required";
+      batch.verified = false;
+    }
     persist(state);
 
     let docReconcile = null;
@@ -1324,12 +1496,18 @@ export function createFileOrganizer({
       }
     }
 
+    const recoveryRequired = results.filter((r) => r.status === "recovery_required").length;
+    const failed = results.filter((r) => r.status === "failed").length;
+    const status = recoveryRequired > 0 ? "recovery_required" : (failed > 0 ? "partial" : "undone");
     return {
       batchId,
+      status,
       durationMs: Number((performance.now() - t0).toFixed(2)),
       restored: results.filter((r) => r.status === "restored").length,
       skipped: results.filter((r) => r.status === "skipped").length,
-      failed: results.filter((r) => r.status === "failed").length,
+      failed,
+      recoveryRequired,
+      verified: recoveryRequired === 0 && failed === 0,
       results,
       docReconcile,
     };

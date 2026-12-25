@@ -6,7 +6,7 @@
 > test fails — the speech and retrieval baselines are compared byte-for-byte
 > against their runners.
 
-Measured 5 November 2026; re-verified 25 December 2026 (full suite and every evaluator re-run). The current headline test-suite count is **1392 tests, 1392 passed, 0 failed**
+Measured 5 November 2026; re-verified 25 December 2026 (full suite and every evaluator re-run). The current headline test-suite count is **1397 tests, 1397 passed, 0 failed**
 (`node --test`, ~30 s, 106 test files; the project requires Node ≥ 22 — see `package.json`).
 Earlier measurements are retained below as historical evidence, not current totals.
 
@@ -23,7 +23,7 @@ Earlier measurements are retained below as historical evidence, not current tota
 | 7 | Retrieval Recall@1 / Recall@5, MRR@5; no-answer | **0.93 / 1.00, 1.00; 3/3 empty, 0 false positives** (coverage gate) | 7 answerable + 3 no-answer queries | `node scripts/evaluate-retrieval.js` | [RETRIEVAL-BASELINE-V1.md](RETRIEVAL-BASELINE-V1.md) |
 | 8 | Speech command accuracy (synthetic text hypotheses) | **79.2% overall, 9.7% WER** (digit-group joining: numbers-names 60% → 70%) | 48 utterances | `node scripts/evaluate-speech.js` (`npm run speech`) | [SPEECH-BASELINE-V1.md](SPEECH-BASELINE-V1.md) |
 | 9 | Physical-microphone acceptance (Windows host) | **withheld — not yet run on hardware** | 0 spoken trials | `node scripts/evaluate-voice-hardware.js` (`npm run speech:hardware`) | [VOICE-HARDWARE-V1.md](VOICE-HARDWARE-V1.md) |
-| 10 | Full regression suite | **1392/1392 passed** | 110 test files | `node --test --test-concurrency=4` | §4 below |
+| 10 | Full regression suite | **1397/1397 passed** | 111 test files | `node --test --test-concurrency=4` | §4 below |
 
 ## 2. Speech, by condition — including where it is worst
 
@@ -72,7 +72,7 @@ quoted next to the synthetic ones above, never instead of them.
 
 ```bash
 git clone https://github.com/Quasynvo/Quasnooze.git && cd Quasnooze
-node --test --test-concurrency=4        # 1392 tests
+node --test --test-concurrency=4        # 1397 tests
 node scripts/fast-path-eval.js          # rows 1–2
 node scripts/evaluate-conversation.js   # row 4 (runs in well under a minute)
 node scripts/evaluate-retrieval.js      # row 7

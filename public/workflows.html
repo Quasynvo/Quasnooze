@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Quasnooze · Workflow Studio</title>
+  <link rel="icon" href="/brand/voice-engine.svg" type="image/svg+xml">
+  <style>
+    :root{
+      --bg:#090d1b;--panel:#11192a;--panel2:#0d1424;--line:#29334d;
+      --text:#f3eae4;--muted:#a7adc4;--cyan:#83f5ed;--violet:#ba9dff;
+      --ok:#7ce7aa;--warn:#ffd27d;--bad:#ff8fa3;--mono:ui-monospace,SFMono-Regular,Consolas,monospace;
+    }
+    *{box-sizing:border-box}
+    body{margin:0;background:radial-gradient(circle at 18% 0%,#26305a55,transparent 48%),var(--bg);color:var(--text);font:14px/1.5 'Segoe UI',system-ui,sans-serif;min-height:100vh}
+    a{color:inherit;text-decoration:none}
+    button,input,select,textarea{font:inherit;color:inherit}
+    button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+    header{display:flex;align-items:center;gap:14px;padding:14px 24px;border-bottom:1px solid var(--line);background:#0c1222e6;backdrop-filter:blur(10px);position:sticky;top:0;z-index:10;flex-wrap:wrap}
+    .brand{font-size:18px;font-weight:650;letter-spacing:-.4px}
+    .sub{font-size:12px;color:var(--muted)}
+    .spacer{flex:1}
+    .navlink{padding:7px 12px;border-radius:8px;border:1px solid transparent;color:var(--muted);font-size:13px}
+    .navlink:hover{border-color:var(--line);color:var(--text)}
+    .navlink.active{color:var(--cyan);border-color:#83f5ed44;background:#83f5ed0d}
+    .wrap{max-width:1460px;margin:auto;padding:18px 24px;display:flex;flex-direction:column;gap:16px}
+    .panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+    .panel h2{margin:0 0 8px;font-size:15px;font-weight:650}
+    .muted{color:var(--muted);font-size:12px;margin:0}
+    .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+    .grid-2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px}
+    .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+    .kpi{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:12px}
+    .kpi .val{font-size:20px;font-weight:650;color:var(--cyan)}
+    .kpi .lbl{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.7px}
+    input[type=text],input[type=number],select,textarea{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 10px;width:100%;font-size:13px}
+    textarea{min-height:80px;resize:vertical}
+    button{background:#18233a;border:1px solid var(--line);border-radius:8px;padding:8px 12px;font-size:13px;cursor:pointer}
+    button:hover:not(:disabled){border-color:var(--cyan)}
+    button:disabled{opacity:.45;cursor:not-allowed}
+    button.primary{background:var(--cyan);border-color:var(--cyan);color:#06232f;font-weight:650}
+    button.danger{border-color:#ff8fa366;color:var(--bad)}
+    button.small{padding:5px 9px;font-size:12px}
+    .tabs{display:flex;gap:8px;border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:14px;flex-wrap:wrap}
+    .tab{padding:6px 12px;border-radius:8px;border:1px solid transparent;background:none;color:var(--muted);font-size:13px}
+    .tab.active{color:var(--cyan);border-color:#83f5ed44;background:#83f5ed0d}
+    .card{border:1px solid var(--line);border-radius:12px;padding:14px;background:var(--panel2);display:flex;flex-direction:column;gap:8px}
+    .badge{display:inline-flex;align-items:center;font:11px var(--mono);padding:2px 8px;border-radius:99px;border:1px solid var(--line);color:var(--muted);background:#141e35}
+    .badge.ok{color:var(--ok);border-color:#7ce7aa55}
+    .badge.warn{color:var(--warn);border-color:#ffd27d55}
+    .badge.bad{color:var(--bad);border-color:#ff8fa355}
+    .badge.cyan{color:var(--cyan);border-color:#83f5ed55}
+    .notice{border:1px solid #ffd27d55;background:#ffd27d12;color:var(--warn);padding:10px 12px;border-radius:9px;font-size:12px}
+    .notice.ok{border-color:#7ce7aa55;background:#7ce7aa12;color:var(--ok)}
+    .notice.bad{border-color:#ff8fa355;background:#ff8fa314;color:var(--bad)}
+    .step-item{border:1px solid var(--line);border-radius:10px;padding:10px;background:#0f172a;display:flex;flex-direction:column;gap:6px}
+    .mono{font-family:var(--mono);font-size:11px;word-break:break-all}
+    pre{background:#080c17;border:1px solid var(--line);border-radius:8px;padding:10px;white-space:pre-wrap;font:12px var(--mono);margin:0;max-height:260px;overflow:auto}
+    dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:14px;padding:20px;width:min(680px,94vw)}
+    dialog::backdrop{background:#000a;backdrop-filter:blur(4px)}
+    .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
+  </style>
+</head>
+<body>
+<header>
+  <img src="/brand/voice-engine.svg" width="32" height="32" alt="">
+  <div>
+    <div class="brand">Workflow Studio</div>
+    <div class="sub">Teach, preview, schedule, and independently verify reusable personal routines</div>
+  </div>
+  <span class="spacer"></span>
+  <a class="navlink" href="/desktop.html">Command Deck</a>
+  <a class="navlink" href="/documents.html">Documents</a>
+  <a class="navlink" href="/organize.html">Organize files</a>
+  <a class="navlink active" href="/workflows.html" aria-current="page">Workflows</a>
+  <a class="navlink" href="/index.html">Chat</a>
+  <a class="navlink" href="/onboarding.html">Setup</a>
+</header>
+
+<main class="wrap">
+  <section class="panel">
+    <div class="row" style="justify-content:space-between;margin-bottom:10px">
+      <div class="kpis" style="flex:1">
+        <div class="kpi"><div class="val" id="kpiTotal">0</div><div class="lbl">My workflows</div></div>
+        <div class="kpi"><div class="val" id="kpiScheduled">0</div><div class="lbl">Scheduled</div></div>
+        <div class="kpi"><div class="val" id="kpiApprovals">0</div><div class="lbl">Awaiting approval</div></div>
+        <div class="kpi"><div class="val" id="kpiRecovery">0</div><div class="lbl">Recovery / failed</div></div>
+        <div class="kpi"><div class="val" id="kpiRuns">0</div><div class="lbl">Total runs</div></div>
+      </div>
+      <div class="row">
+        <button type="button" id="togglePauseAllBtn">Pause all schedules</button>
+        <button type="button" class="danger" id="emergencyStopBtn">Emergency stop</button>
+      </div>
+    </div>
+    <div id="globalNotice" class="notice" hidden role="status"></div>
+  </section>
+
+  <section class="panel">
+    <div class="tabs" role="tablist" aria-label="Workflow studio sections">
+      <button class="tab active" role="tab" aria-selected="true" data-tab="list" id="tabList">My workflows</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="builder" id="tabBuilder">Create &amp; teach</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="templates" id="tabTemplates">Templates (5)</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="history" id="tabHistory">Execution history</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="approvals" id="tabApprovals">Approval queue</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="recovery" id="tabRecovery">Recovery center</button>
+    </div>
+
+    <!-- TAB 1: MY WORKFLOWS -->
+    <div id="paneList">
+      <div class="row" style="margin-bottom:12px">
+        <label class="sr-only" for="wfSearch">Search workflows</label>
+        <input type="text" id="wfSearch" placeholder="Search workflows by name, description, or action…" style="flex:1;min-width:220px">
+        <select id="wfFilter" style="width:190px">
+          <option value="all">All statuses</option>
+          <option value="scheduled">Scheduled (enabled)</option>
+          <option value="disabled">Disabled / paused</option>
+          <option value="failed">Failed / recovery</option>
+          <option value="imported">Imported (needs review)</option>
+        </select>
+        <button type="button" id="importWfBtn">Import JSON</button>
+      </div>
+      <div id="workflowsGrid" class="grid-2">
+        <p class="muted">No workflows saved yet. Start from a Template or teach a routine in “Create &amp; teach”.</p>
+      </div>
+    </div>
+
+    <!-- TAB 2: CREATE & TEACH -->
+    <div id="paneBuilder" hidden>
+      <div class="grid-2">
+        <div class="card">
+          <h2 style="margin:0">Method A — Natural language</h2>
+          <p class="muted">Describe your routine; Quasnooze drafts editable steps and a schedule for review.</p>
+          <label class="sr-only" for="nlWfInput">Natural language workflow request</label>
+          <textarea id="nlWfInput" placeholder="Every morning at 9 AM, show my pending tasks, find documents modified yesterday and prepare a daily summary."></textarea>
+          <button type="button" class="primary" id="parseNlBtn">Draft workflow from request</button>
+        </div>
+
+        <div class="card">
+          <h2 style="margin:0">Method C — Explicit teaching mode</h2>
+          <p class="muted">Explicit start/stop capture of deliberate Quasnooze actions only. Never captures keystrokes, credentials, or screen contents.</p>
+          <div class="row">
+            <input type="text" id="teachName" placeholder="Taught routine name" style="flex:1">
+            <button type="button" id="startTeachBtn">Start teaching</button>
+            <button type="button" id="stopTeachBtn" disabled>Stop &amp; review</button>
+          </div>
+          <div id="teachControls" class="row" hidden>
+            <select id="teachActionSelect" style="flex:1"></select>
+            <button type="button" class="small" id="recordTeachBtn">+ Record action</button>
+          </div>
+          <div id="teachLog" class="muted">Teaching session inactive.</div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:14px">
+        <h2 style="margin:0">Method B — Guided visual builder</h2>
+        <div class="grid-2">
+          <div>
+            <label class="muted" for="wfName">Workflow name</label>
+            <input type="text" id="wfName" placeholder="e.g. Friday Project Digest">
+          </div>
+          <div>
+            <label class="muted" for="wfTrigger">Trigger (Manual, daily at 09:00, weekly on fri at 18:00, monthly)</label>
+            <input type="text" id="wfTrigger" value="Manual">
+          </div>
+        </div>
+        <div>
+          <label class="muted" for="wfDesc">Description</label>
+          <input type="text" id="wfDesc" placeholder="What this routine accomplishes">
+        </div>
+        <div class="row" style="justify-content:space-between;margin-top:6px">
+          <strong>Steps (<span id="stepCount">0</span>)</strong>
+          <div class="row">
+            <select id="addStepSelect" style="width:260px"></select>
+            <button type="button" id="addStepBtn">+ Add step</button>
+          </div>
+        </div>
+        <div id="builderSteps" style="display:flex;flex-direction:column;gap:8px"></div>
+        <div class="row" style="justify-content:flex-end;margin-top:8px">
+          <button type="button" id="clearBuilderBtn">Clear draft</button>
+          <button type="button" class="primary" id="saveWfBtn">Save workflow</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 3: TEMPLATES -->
+    <div id="paneTemplates" hidden>
+      <p class="muted" style="margin-bottom:10px">All 5 templates execute against your real local tasks, reminders, memory, documents, and file organizer — zero mock outputs.</p>
+      <div id="templatesGrid" class="grid-2"></div>
+    </div>
+
+    <!-- TAB 4: EXECUTION HISTORY -->
+    <div id="paneHistory" hidden>
+      <div id="historyList" style="display:flex;flex-direction:column;gap:10px">
+        <p class="muted">No executions recorded yet.</p>
+      </div>
+    </div>
+
+    <!-- TAB 5: APPROVAL QUEUE -->
+    <div id="paneApprovals" hidden>
+      <p class="muted" style="margin-bottom:10px">Workflows paused at consequential checkpoints wait here for explicit owner approval.</p>
+      <div id="approvalsList" style="display:flex;flex-direction:column;gap:10px">
+        <p class="muted">No workflows currently awaiting approval.</p>
+      </div>
+    </div>
+
+    <!-- TAB 6: RECOVERY CENTER -->
+    <div id="paneRecovery" hidden>
+      <p class="muted" style="margin-bottom:10px">Drifted, failed, or partially completed workflow runs. Uncertain consequential steps are never repeated automatically.</p>
+      <div id="recoveryList" style="display:flex;flex-direction:column;gap:10px">
+        <p class="muted">No recovery actions pending.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<dialog id="runDialog" aria-labelledby="runDialogTitle">
+  <div class="row" style="justify-content:space-between;margin-bottom:8px">
+    <h2 id="runDialogTitle" style="margin:0">Run Workflow</h2>
+    <button type="button" class="small" id="closeRunDialog" aria-label="Close">×</button>
+  </div>
+  <p class="muted" id="runDialogPerms"></p>
+  <div id="runParamsWrap" style="display:flex;flex-direction:column;gap:8px;margin:10px 0"></div>
+  <label class="row" style="font-size:12px;margin:8px 0">
+    <input type="checkbox" id="runApproveCheck">
+    <span>I approve consequential steps (such as approved file moves or task creation) for this run.</span>
+  </label>
+  <div class="row" style="justify-content:flex-end">
+    <button type="button" id="runPreviewBtn">Dry-run preview</button>
+    <button type="button" class="primary" id="runExecuteBtn">Run now</button>
+  </div>
+  <pre id="runOutput" hidden style="margin-top:10px"></pre>
+</dialog>
+
+<dialog id="importDialog" aria-labelledby="importTitle">
+  <div class="row" style="justify-content:space-between;margin-bottom:8px">
+    <h2 id="importTitle" style="margin:0">Import Workflow JSON</h2>
+    <button type="button" class="small" id="closeImportDialog" aria-label="Close">×</button>
+  </div>
+  <p class="muted">Imported workflows remain <strong>disabled</strong> until you review their steps and permissions.</p>
+  <textarea id="importJsonText" style="min-height:180px;margin:10px 0" placeholder='{"name":"My routine","steps":[{"action":"tasks.list"}]}'></textarea>
+  <div class="row" style="justify-content:flex-end">
+    <button type="button" class="primary" id="confirmImportBtn">Import (disabled)</button>
+  </div>
+</dialog>
+
+<script src="/workflows.js" defer></script>
+</body>
+</html>

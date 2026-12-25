@@ -240,7 +240,7 @@ test("interrupted pending journal entries surface as recovery issues & EXDEV/ENO
     });
     const issues = org.listRecoveryIssues();
     assert.equal(issues.length, 1);
-    assert.equal(issues[0].status, "interrupted_unknown");
+    assert.equal(issues[0].status, "unknown");
 
     const folder = org.approveFolder(dir, "Recovery");
     const plan = await org.createPlan({ folderId: folder.id, strategy: "category" });
