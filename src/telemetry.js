@@ -15,7 +15,7 @@
  */
 import { appendFileSync, statSync, renameSync, openSync, readSync, closeSync, fstatSync } from "node:fs";
 import { join } from "node:path";
-import { config } from "./config.js";
+import { config, loadEnv } from "./config.js";
 import { sanitizeTelemetryEvent } from "./guard.js";
 
 const FILE = join(config.dataDir, "telemetry.ndjson");
@@ -142,6 +142,21 @@ function rotate() {
   }
 }
 
+/**
+ * Issue #173: the per-stage waterfall can be switched off with
+ * `QUASNOOZE_TELEMETRY_STAGES=off` (the legacy `PINCH_` spelling reaches it
+ * too). A record then matches the pre-stage format exactly — no `stages` key,
+ * not a null object — because a disabled feature that leaves its shadow in the
+ * log is a feature nobody can turn off. The .env file is read once, here; a
+ * shell export is checked at record time so a one-off run can flip it without
+ * a fresh import.
+ */
+const fileStageFlag = loadEnv().QUASNOOZE_TELEMETRY_STAGES ?? "";
+function stageRecordingDisabled() {
+  const raw = process.env.QUASNOOZE_TELEMETRY_STAGES ?? process.env.PINCH_TELEMETRY_STAGES ?? fileStageFlag;
+  return /^(0|false|off|no)$/i.test(String(raw ?? "").trim());
+}
+
 /** Record one turn. Never throws: instrumentation must not break the product. */
 export function record(event) {
   const safe = sanitizeTelemetryEvent(event);
@@ -151,6 +166,7 @@ export function record(event) {
   if (event && typeof event === "object" && Object.hasOwn(event, "stages")) {
     entry.stages = normalizeStages(event.stages);
   }
+  if (entry.stages && stageRecordingDisabled()) delete entry.stages;
   ring.push(entry);
   if (ring.length > RING) ring.shift();
   try {
@@ -163,6 +179,19 @@ export function record(event) {
 }
 
 const pct = (sorted, p) => (sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor((p / 100) * sorted.length))] : null);
+
+/**
+ * The rolling window for per-stage percentiles (issue #173): p50/p95 over the
+ * last 50 turns, never over the whole ring. A waterfall that averages in a
+ * turn from three days ago cannot say whether yesterday's change helped.
+ */
+export const STAGE_WINDOW = 50;
+
+/** The last `limit` turn records, in order. Loads the ring once, as ever. */
+function recentTurns(limit = STAGE_WINDOW) {
+  loadTail();
+  return ring.filter((record) => record.kind === "turn").slice(-limit);
+}
 
 /**
  * Per-stage p50/p95 over the records that actually carry that stage.
@@ -202,12 +231,100 @@ export function stageStats(records) {
 
 /** The block `quasnooze health --json` prints. Local measurements, one machine. */
 export function latencyReport() {
-  loadTail();
+  const turns = recentTurns();
+  const stages = stageStats(turns);
+  // The slowest stage is named, with its sample count: a waterfall that does
+  // not say where to look is a table. Only stages with samples compete — a
+  // stage whose mark never happened is missing, not fast.
+  let slowest = null;
+  for (const stage of STAGES) {
+    const row = stages[stage];
+    if (row.samples > 0 && Number.isFinite(row.p50) && (!slowest || row.p50 > slowest.p50)) {
+      slowest = { stage, p50: row.p50, samples: row.samples };
+    }
+  }
   return {
-    source: "data/telemetry.ndjson (in-memory ring of the last 200 records)",
+    source: `data/telemetry.ndjson (rolling window of the last ${STAGE_WINDOW} turns from the in-memory ring)`,
     scope: "local measurements from this machine; not a cross-device benchmark",
-    stages: stageStats(),
+    window: STAGE_WINDOW,
+    turns: turns.length,
+    marked: turns.filter((turn) => STAGES.some((stage) => typeof turn.stages?.[stage] === "number")).length,
+    stages,
+    slowest,
   };
+}
+
+/**
+ * Issue #173 — the regression gate. A stage has regressed when its p50 sits
+ * more than `tolerance` above the baseline's. Both sides need `minSamples`
+ * turns: a p50 over four turns is four turns, and a gate that fires on noise
+ * teaches people to ignore it. Stages the baseline never measured are skipped,
+ * not guessed.
+ */
+export function stageRegressions(current, baseline, { tolerance = 0.2, minSamples = 50 } = {}) {
+  const regressions = [];
+  for (const stage of STAGES) {
+    const now = current?.[stage];
+    const was = baseline?.[stage];
+    if (!now || !was) continue;
+    if (!Number.isFinite(now.p50) || !Number.isFinite(was.p50)) continue;
+    if ((now.samples ?? 0) < minSamples || (was.samples ?? 0) < minSamples) continue;
+    if (was.p50 <= 0) continue;
+    if (now.p50 > was.p50 * (1 + tolerance)) {
+      regressions.push({
+        stage,
+        baselineP50: was.p50,
+        currentP50: now.p50,
+        samples: now.samples,
+        overByPercent: Math.round((now.p50 / was.p50 - 1) * 1000) / 10,
+      });
+    }
+  }
+  return regressions;
+}
+
+/**
+ * The verdict `npm run health -- --stages-check` acts on. Four states, because
+ * they fail differently: no baseline is a setup mistake (loud), too few samples
+ * is an honest skip (quiet), ok is the goal, regressed names the stage.
+ */
+export function evaluateStageCheck({ current, baseline, tolerance = 0.2, minSamples = 50 } = {}) {
+  if (!baseline || typeof baseline !== "object") {
+    return { status: "no-baseline", checked: [], regressions: [], tolerance, minSamples };
+  }
+  const checked = STAGES.filter((stage) => {
+    const now = current?.[stage];
+    const was = baseline?.[stage];
+    return Boolean(
+      now && was &&
+      Number.isFinite(now.p50) && Number.isFinite(was.p50) &&
+      (now.samples ?? 0) >= minSamples && (was.samples ?? 0) >= minSamples &&
+      was.p50 > 0,
+    );
+  });
+  if (!checked.length) {
+    return { status: "insufficient", checked: [], regressions: [], tolerance, minSamples };
+  }
+  const regressions = stageRegressions(current, baseline, { tolerance, minSamples });
+  return { status: regressions.length ? "regressed" : "ok", checked, regressions, tolerance, minSamples };
+}
+
+export const STAGE_BASELINE_KIND = "quasnooze-stage-baseline";
+
+/**
+ * The committed/local stage baseline: durations only — p50, p95 and the sample
+ * count per stage — never a target (targets live in code) and never a raw
+ * value from a turn (this document is meant to be committed and read).
+ */
+export function stageBaselineDocument(stages, { window = STAGE_WINDOW, recordedAt = new Date().toISOString() } = {}) {
+  const out = {};
+  for (const stage of STAGES) {
+    const row = stages?.[stage];
+    out[stage] = row
+      ? { p50: row.p50 ?? null, p95: row.p95 ?? null, samples: row.samples ?? 0 }
+      : { p50: null, p95: null, samples: 0 };
+  }
+  return { kind: STAGE_BASELINE_KIND, schema_version: 1, recorded_at: recordedAt, window, stages: out };
 }
 
 /**
@@ -250,9 +367,10 @@ export function stats() {
     // total tool calls, something is wrong with the classifier.
     autoTotal: turns.reduce((n, t) => n + (t.auto || 0), 0),
     avgTokens: Math.round(turns.reduce((n, t) => n + (t.tokens || 0), 0) / turns.length),
-    // Where the turn spent its time. Same turns, five rows, each with its own
-    // sample count — see stageStats() for why the count travels with the number.
-    stages: stageStats(turns),
+    // Where the turn spent its time. Rolling window (issue #173): the last 50
+    // turns, five rows, each with its own sample count — see stageStats() for
+    // why the count travels with the number.
+    stages: stageStats(recentTurns()),
   };
 }
 

@@ -69,7 +69,7 @@ Thirty capabilities, grouped. "Today" is honest: **have**, **partial**, or
 | 6 | It asks instead of guessing on ambiguous speech | have (dangerous actions from speech only: one bounded question with the two readings, chosen reading echoed before anything runs, approval still applies) | `voice-06` |
 | 7 | Speech accuracy is measured, not asserted | **missing** | `voice-05` |
 | 8 | "Do it again", "the second one" work | **missing** | `voice-07` |
-| 9 | Response latency is measured stage by stage | partial (total only) | `voice-01-latency-budget`, `voice-08-latency-waterfall` |
+| 9 | Response latency is measured stage by stage | have (five stages p50/p95 with sample counts over the rolling last-50-turn window; `npm run health` prints the waterfall and names the slowest stage; a >20% regression against the stage baseline exits 1) | `voice-01-latency-budget`, `voice-08-latency-waterfall` |
 | 10 | It speaks back on every surface, not just Windows | **missing** | *deferred — see §6* |
 
 ### 3.2 Acting on the machine

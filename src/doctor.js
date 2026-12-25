@@ -391,20 +391,28 @@ export function renderDoctor(report) {
     lines.push(`  ${mark} ${row.id.padEnd(17)} ${row.detail}${row.regressed ? "  ← regressed" : ""}`);
     if (row.hint && row.status !== STATUS.OK) lines.push(`      ${"\x1b[2m"}${row.hint}\x1b[0m`);
   }
-  // Per-stage voice latency, when the caller collected it (scripts/doctor.js
-  // does). The sample count is printed next to every percentile: a p95 over four
-  // turns is four turns, and a reader who cannot see that will believe it.
+  // The per-stage waterfall (issue #173), when the caller collected it
+  // (scripts/doctor.js does). Rows run in pipeline order, every percentile
+  // carries its sample count — a p95 over four turns is four turns — and the
+  // slowest stage is named, because a waterfall that does not say where to
+  // look is a table.
   if (report.latency?.stages) {
     const rows = Object.entries(report.latency.stages).filter(([, row]) => row.samples > 0);
     lines.push("");
     if (!rows.length) {
-      lines.push(`  voice latency  no turns recorded yet — run something, then re-run`);
+      lines.push(`  latency waterfall  no turns recorded yet — run something, then re-run`);
     } else {
-      lines.push(`  voice latency  ${rows.map(([stage, row]) => `${stage.replace(/Ms$/, "")} ${fmt(row.p50)}/${fmt(row.p95)}`).join(" · ")}  (p50/p95 ms)`);
+      const window = report.latency.window ?? "50";
+      const marked = Number.isFinite(report.latency.marked) ? report.latency.marked : rows.length;
+      lines.push(`  latency waterfall  last ${window} turns (${marked} with marks)`);
       for (const [stage, row] of rows) {
         const target = row.targetMs === null ? "no target" : `target ${row.targetMs} ms`;
         const missed = row.overTarget ? ` — ${row.overTarget}/${row.samples} over` : "";
         lines.push(`      ${"\x1b[2m"}${stage.padEnd(14)} n=${row.samples}  p50 ${fmt(row.p50)}  p95 ${fmt(row.p95)}  ${target}${missed}\x1b[0m`);
+      }
+      if (report.latency.slowest) {
+        const { stage, p50, samples } = report.latency.slowest;
+        lines.push(`      slowest: ${stage} — p50 ${fmt(p50)} ms over ${samples} turns`);
       }
     }
   }

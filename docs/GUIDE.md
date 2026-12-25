@@ -1038,7 +1038,7 @@ Listed because the absence of this section is usually a lie:
 Issues and PRs welcome. The bar is simple:
 
 ```bash
-node --test     # full suite (1317 tests, 103 files), must stay green
+node --test     # full suite (1324 tests, 103 files), must stay green
 ```
 
 - New tool? Add a test, and mark it `dangerous: true` if it changes anything.
