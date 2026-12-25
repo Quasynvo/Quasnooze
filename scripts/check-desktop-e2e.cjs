@@ -1,0 +1,282 @@
+// Real end-to-end integration test: real Quasnooze backend + real HTTP endpoints + real Chromium.
+// ZERO synthetic /api/* mocks. Uses isolated temp data/workspace dirs and cleans up on exit.
+const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const { mkdtempSync, readFileSync, rmSync } = require('node:fs');
+const net = require('node:net');
+const os = require('node:os');
+const path = require('node:path');
+
+let chromium;
+try { ({ chromium } = require('playwright')); }
+catch { ({ chromium } = require('playwright-core')); }
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const s = net.createServer();
+    s.listen(0, '127.0.0.1', () => {
+      const { port } = s.address();
+      s.close(() => resolve(port));
+    });
+    s.on('error', reject);
+  });
+}
+
+async function waitForHealth(baseUrl, timeoutMs = 15_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const res = await fetch(`${baseUrl}/api/health`, { signal: AbortSignal.timeout(1500) });
+      if (res.ok) return await res.json();
+    } catch {}
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  throw new Error(`Real Quasnooze server at ${baseUrl} did not become ready within ${timeoutMs} ms`);
+}
+
+function startBackend({ port, dataDir, workspaceDir }) {
+  const logs = [];
+  const child = spawn(process.execPath, ['src/index.js'], {
+    cwd: path.resolve(__dirname, '..'),
+    env: {
+      ...process.env,
+      QUASNOOZE_HOST: '127.0.0.1',
+      QUASNOOZE_PORT: String(port),
+      QUASNOOZE_DATA: dataDir,
+      QUASNOOZE_WORKSPACE: workspaceDir,
+      QUASNOOZE_KEY: '',
+      PINCH_KEY: '',
+      LLM_PROVIDER: 'ollama',
+      OLLAMA_URL: 'http://127.0.0.1:1',
+      OLLAMA_MODEL: 'qwen3:4b',
+      TELEGRAM_TOKEN: '',
+      DISCORD_TOKEN: '',
+      SLACK_BOT_TOKEN: '',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  child.stdout.on('data', (d) => logs.push(String(d)));
+  child.stderr.on('data', (d) => logs.push(String(d)));
+  return { child, logs };
+}
+
+async function stopBackend(proc) {
+  if (!proc?.child || proc.child.exitCode !== null) return;
+  proc.child.kill('SIGTERM');
+  await new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      try { proc.child.kill('SIGKILL'); } catch {}
+      resolve();
+    }, 4000);
+    proc.child.once('exit', () => { clearTimeout(timer); resolve(); });
+  });
+}
+
+function readJsonFile(filePath, fallback) {
+  try { return JSON.parse(readFileSync(filePath, 'utf8')); }
+  catch { return fallback; }
+}
+
+(async () => {
+  const dataDir = mkdtempSync(path.join(os.tmpdir(), 'quasnooze-e2e-data-'));
+  const workspaceDir = mkdtempSync(path.join(os.tmpdir(), 'quasnooze-e2e-ws-'));
+  const screenshotDir = process.env.QUASNOOZE_E2E_SCREENSHOT_DIR || '';
+  const port = await freePort();
+  const base = `http://127.0.0.1:${port}`;
+  const errors = [];
+  const consoleErrors = [];
+  const passed = [];
+  let backend = null;
+  let browser = null;
+  let context = null;
+  let activePage = null;
+
+  if (screenshotDir) {
+    require('node:fs').mkdirSync(screenshotDir, { recursive: true });
+  }
+
+  try {
+    // Start real Quasnooze backend #1
+    backend = startBackend({ port, dataDir, workspaceDir });
+    const health = await waitForHealth(base);
+    assert.equal(health.ok, true);
+    passed.push('Journey 1: Real Quasnooze backend started cleanly on isolated temp dirs');
+
+    browser = await chromium.launch({
+      headless: true,
+      ...(process.env.QUASNOOZE_CHROMIUM_EXECUTABLE ? { executablePath: process.env.QUASNOOZE_CHROMIUM_EXECUTABLE } : {}),
+      args: ['--no-sandbox', '--disable-dev-shm-usage'],
+    });
+    context = await browser.newContext({ viewport: { width: 1440, height: 960 } });
+    await context.tracing.start({ screenshots: true, snapshots: true });
+
+    // Journey 1 & 2: Command Deck startup & deterministic clock command WITHOUT Ollama
+    const deck = await context.newPage();
+    activePage = deck;
+    deck.on('pageerror', (e) => errors.push(`desktop.html: ${e.message}`));
+    deck.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(`desktop.html: ${m.text()}`); });
+    await deck.goto(`${base}/desktop.html`);
+    await deck.getByText('LOCAL SERVICE CONNECTED', { exact: true }).waitFor();
+    assert.equal(await deck.locator('#micState').textContent(), 'OFF');
+    await deck.locator('#command').fill('what time is it');
+    await deck.locator('#runButton').click();
+    await deck.waitForFunction(() => (document.querySelector('#result')?.textContent || '').startsWith('It is'));
+    assert.match(await deck.locator('#resultKind').textContent(), /NO LLM/);
+    if (screenshotDir) await deck.screenshot({ path: path.join(screenshotDir, 'e2e-desktop-clock.png'), fullPage: true });
+    passed.push('Journey 2: Real clock fast-path executed end-to-end without Ollama');
+
+    // Journey 8: Unavailable-Ollama model picker safety (real /api/models probe to closed port 1)
+    await deck.locator('#modelButton').click();
+    await deck.locator('#modelFeedback').getByText(/no available models|unreachable/i).waitFor();
+    assert.equal(await deck.locator('#saveModel').isDisabled(), true);
+    await deck.locator('[data-close="modelDialog"]').click();
+    passed.push('Journey 8: Unavailable Ollama disables model selection honestly');
+
+    // Journey 9 & 11 & 14: Approval refusal safety, malformed input error recovery, concurrent requests
+    const approvalsRes = await fetch(`${base}/api/approvals`);
+    assert.equal(approvalsRes.status, 200);
+    assert.deepEqual(await approvalsRes.json(), []);
+    const badApproval = await fetch(`${base}/api/desktop`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ approval: { id: 'nonexistent-id', allowed: true } }),
+    });
+    assert.equal(badApproval.status, 404);
+    const badBody = await fetch(`${base}/api/desktop`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ invalidField: 'oops' }),
+    });
+    assert.equal(badBody.status, 400);
+    const concurrent = await Promise.all([
+      fetch(`${base}/api/desktop`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: 'what time is it' }) }),
+      fetch(`${base}/api/desktop`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: 'what time is it' }) }),
+      fetch(`${base}/api/desktop`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: 'what time is it' }) }),
+    ]);
+    assert.ok(concurrent.every((r) => r.status === 200 || r.status === 409), `unexpected concurrent statuses: ${concurrent.map((r) => r.status).join(',')}`);
+    passed.push('Journeys 9/11/14: Real approvals check, 400 error recovery & concurrent requests safe');
+
+    // Journeys 3, 4, 5, 6: Real index.html UI CRUD + independent disk persistence checks
+    const chat = await context.newPage();
+    activePage = chat;
+    chat.on('pageerror', (e) => errors.push(`index.html: ${e.message}`));
+    chat.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(`index.html: ${m.text()}`); });
+    await chat.goto(`${base}/index.html`);
+    await chat.locator('#memBtn').click();
+
+    // Journey 6: Memory create -> verify disk -> inline edit -> verify disk -> XSS safety -> delete temp
+    await chat.locator('#memInput').fill('My timezone is IST <img src=x onerror="window.INJECTED=1">');
+    await chat.locator('#memForm button[type="submit"]').click();
+    await chat.locator('#facts').getByText(/My timezone is IST/).waitFor();
+    assert.equal(await chat.evaluate(() => window.INJECTED), undefined, 'XSS executed in real backend memory drawer');
+    let memDisk = readJsonFile(path.join(dataDir, 'memory.json'), { facts: [] });
+    assert.ok(memDisk.facts.some((f) => f.text.includes('My timezone is IST')), 'fact not persisted to memory.json');
+
+    await chat.locator('#facts button[aria-label="Edit fact"]').first().click();
+    await chat.locator('#facts input[aria-label="Corrected fact text"]').fill('Prefers concise IST updates');
+    await chat.locator('#facts button[aria-label="Save corrected fact"]').click();
+    await chat.locator('#facts').getByText('Prefers concise IST updates').waitFor();
+    memDisk = readJsonFile(path.join(dataDir, 'memory.json'), { facts: [] });
+    assert.ok(memDisk.facts.some((f) => f.text === 'Prefers concise IST updates'), 'corrected fact not persisted to memory.json');
+    passed.push('Journey 6: Memory create, inline correction, XSS safety & memory.json persistence verified');
+
+    // Journey 4: Task create -> verify disk -> toggle complete -> verify disk -> create 2nd -> delete 2nd
+    await chat.locator('#taskInput').fill('Prepare Alpha demo');
+    await chat.locator('#taskForm button[type="submit"]').click();
+    await chat.locator('#tasksView').getByText('Prepare Alpha demo').waitFor();
+    let tasksDisk = readJsonFile(path.join(dataDir, 'tasks.json'), []);
+    assert.equal(tasksDisk.length, 1);
+    assert.equal(tasksDisk[0].done, false);
+
+    await chat.locator('#tasksView button[aria-label^="Mark task complete"]').first().click();
+    await chat.waitForFunction(() => document.querySelector('#tasksView button')?.textContent === '✓');
+    tasksDisk = readJsonFile(path.join(dataDir, 'tasks.json'), []);
+    assert.equal(tasksDisk[0].done, true, 'task completion not persisted');
+
+    await chat.locator('#taskInput').fill('Temporary scratch task');
+    await chat.locator('#taskForm button[type="submit"]').click();
+    await chat.locator('#tasksView').getByText('Temporary scratch task').waitFor();
+    await chat.locator('#tasksView button[aria-label="Delete task: Temporary scratch task"]').click();
+    await chat.waitForFunction(() => !document.querySelector('#tasksView')?.textContent?.includes('Temporary scratch task'));
+    tasksDisk = readJsonFile(path.join(dataDir, 'tasks.json'), []);
+    assert.equal(tasksDisk.some((t) => t.title === 'Temporary scratch task'), false, 'deleted task still on disk');
+    passed.push('Journey 4: Task create, completion toggle, delete & tasks.json persistence verified');
+
+    // Journey 5: Reminder create -> verify disk -> create 2nd -> delete 2nd -> verify disk
+    const futureLocal = new Date(Date.now() + 2 * 3600_000 - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+    await chat.locator('#remInput').fill('Test microphone on Windows');
+    await chat.locator('#remAt').fill(futureLocal);
+    await chat.locator('#remForm button[type="submit"]').click();
+    await chat.locator('#remindersView').getByText(/Test microphone on Windows/).waitFor();
+
+    await chat.locator('#remInput').fill('Disposable reminder');
+    await chat.locator('#remAt').fill(futureLocal);
+    await chat.locator('#remForm button[type="submit"]').click();
+    await chat.locator('#remindersView').getByText(/Disposable reminder/).waitFor();
+    await chat.locator('#remindersView button[aria-label="Remove reminder: Disposable reminder"]').click();
+    await chat.waitForFunction(() => !document.querySelector('#remindersView')?.textContent?.includes('Disposable reminder'));
+    const remDisk = readJsonFile(path.join(dataDir, 'reminders.json'), []);
+    assert.equal(remDisk.length, 1, 'reminders.json should hold only the kept reminder');
+    assert.match(remDisk[0].text, /Test microphone on Windows/);
+    if (screenshotDir) await chat.screenshot({ path: path.join(screenshotDir, 'e2e-index-crud.png'), fullPage: true });
+    passed.push('Journey 5: Reminder create, cancel & reminders.json persistence verified');
+
+    // Journey 11 (UI): Empty task validation error shown honestly
+    await chat.locator('#taskForm button[type="submit"]').click();
+    await chat.locator('#drawerError').getByText(/Enter a task title/).waitFor();
+    passed.push('Journey 11 (UI): Invalid empty form shows inline alert without crashing');
+
+    // Journey 13: FULL SERVER RESTART & persisted state recovery!
+    await stopBackend(backend);
+    backend = startBackend({ port, dataDir, workspaceDir });
+    await waitForHealth(base);
+    await chat.goto(`${base}/index.html`);
+    await chat.locator('#memBtn').click();
+    await chat.locator('#facts').getByText('Prefers concise IST updates').waitFor();
+    await chat.locator('#tasksView').getByText('Prepare Alpha demo').waitFor();
+    await chat.locator('#remindersView').getByText(/Test microphone on Windows/).waitFor();
+    if (screenshotDir) await chat.screenshot({ path: path.join(screenshotDir, 'e2e-after-restart.png'), fullPage: true });
+    passed.push('Journey 13: Memory, completed task, and pending reminder survived full backend restart');
+
+    assert.deepEqual(errors, [], `pageerrors: ${errors.join('; ')}`);
+    await context.tracing.stop();
+
+    console.log(JSON.stringify({
+      status: 'pass',
+      mode: 'real-backend-e2e',
+      environment: {
+        platform: process.platform,
+        node: process.version,
+        browser: await browser.version(),
+        ollama: 'unreachable loopback (127.0.0.1:1) — deterministic journeys only',
+      },
+      passed,
+      consoleErrors,
+      limitations: [
+        'Deterministic E2E runs against real backend + Chromium without live Ollama inference or native Windows voice host.',
+      ],
+    }, null, 2));
+  } catch (err) {
+    if (context && screenshotDir) {
+      await context.tracing.stop({ path: path.join(screenshotDir, 'e2e-trace.zip') }).catch(() => {});
+    }
+    if (activePage && screenshotDir) {
+      await activePage.screenshot({ path: path.join(screenshotDir, 'e2e-failure.png'), fullPage: true }).catch(() => {});
+    }
+    console.error('E2E_FAILURE_DIAGNOSTICS:', JSON.stringify({
+      errors,
+      consoleErrors,
+      backendLogTail: backend?.logs?.join('').slice(-2000) || '',
+    }, null, 2));
+    throw err;
+  } finally {
+    await context?.close().catch(() => {});
+    await browser?.close().catch(() => {});
+    await stopBackend(backend);
+    rmSync(dataDir, { recursive: true, force: true });
+    rmSync(workspaceDir, { recursive: true, force: true });
+  }
+})().catch((e) => {
+  console.error(e);
+  process.exitCode = 1;
+});

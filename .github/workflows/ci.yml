@@ -265,3 +265,32 @@ jobs:
           path: /tmp/quasnooze-ui-screenshots
           retention-days: 7
 
+  desktop-e2e:
+    name: Real backend + Chromium E2E integration tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "22"
+      - name: Install playwright-core and Chromium in CI temp directory (not a runtime dependency)
+        run: |
+          mkdir -p /tmp/quasnooze-pw
+          npm --prefix /tmp/quasnooze-pw install --no-save playwright-core
+          /tmp/quasnooze-pw/node_modules/.bin/playwright-core install chromium
+          /tmp/quasnooze-pw/node_modules/.bin/playwright-core install-deps chromium
+      - name: Run real-backend E2E integration suite (zero synthetic API mocks)
+        env:
+          NODE_PATH: /tmp/quasnooze-pw/node_modules
+          QUASNOOZE_E2E_SCREENSHOT_DIR: /tmp/quasnooze-e2e-screenshots
+        run: node scripts/check-desktop-e2e.cjs
+      - name: Upload E2E screenshots and traces
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: desktop-e2e-screenshots
+          path: /tmp/quasnooze-e2e-screenshots
+          retention-days: 7
+
