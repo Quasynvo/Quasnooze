@@ -74,7 +74,6 @@ let uiSummary;
 let a11yStatus;
 let a11ySummary;
 let e2eStatus;
-let e2eSummary;
 
 if (playwrightReady) {
   const ui = runStep(process.execPath, ["scripts/check-desktop-ui.cjs"]);
@@ -85,14 +84,12 @@ if (playwrightReady) {
   a11ySummary = a11y.ok ? "Keyboard Tab order and dialog focus checks passed." : a11y.tail;
   const e2e = runStep(process.execPath, ["scripts/check-desktop-e2e.cjs"]);
   e2eStatus = e2e.ok ? "PASS" : "FAIL";
-  e2eSummary = e2e.ok ? "Real-backend Chromium E2E passed." : e2e.tail;
 } else {
   uiStatus = "BLOCKED";
   uiSummary = "Playwright/Chromium not installed in this environment (runs in CI desktop-ui job).";
   a11yStatus = "BLOCKED";
   a11ySummary = "Playwright/Chromium not installed in this environment (runs in CI desktop-ui job).";
   e2eStatus = "BLOCKED";
-  e2eSummary = "Playwright/Chromium not installed in this environment (runs in CI desktop-e2e job).";
 }
 
 const installerFilesExist = existsSync("installer/windows/Quasnooze.iss")
