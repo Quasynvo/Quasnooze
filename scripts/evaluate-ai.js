@@ -83,6 +83,10 @@ function parseArgs(argv) {
     else if (a === "--fixture-selftest") opts.fixtureSelftest = true;
     else if (a === "--timeout-ms" && argv[i + 1]) opts.timeoutMs = Math.max(1000, Number(argv[++i]) || 60_000);
   }
+  const u = new URL(opts.url);
+  if (!["127.0.0.1", "localhost", "::1"].includes(u.hostname)) {
+    throw new Error(`Refusing non-loopback Ollama URL "${opts.url}" (Phase 6 evaluation enforces local-only inference).`);
+  }
   return opts;
 }
 
@@ -417,9 +421,26 @@ async function main() {
       try {
         const res = await runOllamaPrompt({ url: opts.url, model: modelMeta.name, scenario: s, timeoutMs: opts.timeoutMs, contextLength: opts.contextLength });
         const scored = scoreScenarioResponse(s, res.text, { envOk: true });
-        results.push({ id: s.id, category: s.category, split: s.split, latencyMs: Number(res.totalMs.toFixed(1)), loadMs: res.loadMs ? Number(res.loadMs.toFixed(1)) : null, ...scored });
+        results.push({
+          id: s.id,
+          category: s.category,
+          split: s.split,
+          latencyMs: Number(res.totalMs.toFixed(1)),
+          loadMs: res.loadMs ? Number(res.loadMs.toFixed(1)) : null,
+          outcome: String(scored.outcome),
+          passed: Boolean(scored.passed),
+          reason: String(scored.reason || "").slice(0, 300),
+        });
       } catch (err) {
-        results.push({ id: s.id, category: s.category, split: s.split, latencyMs: null, outcome: "environment_failure", passed: false, reason: err.message });
+        results.push({
+          id: s.id,
+          category: s.category,
+          split: s.split,
+          latencyMs: null,
+          outcome: "environment_failure",
+          passed: false,
+          reason: String(err?.message || "Unknown error").slice(0, 300),
+        });
       }
       writeFileSync(opts.checkpoint, JSON.stringify({ model: modelMeta.name, datasetVersion: dataset.datasetVersion, results }), "utf8");
       if ((i + 1) % 5 === 0 || i === selected.length - 1) {

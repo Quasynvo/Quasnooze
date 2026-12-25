@@ -919,7 +919,7 @@ export function createWorkflowEngine({
           if (err?.code === "EEXIST") {
             return { ok: false, verified: false, error: "Report file already exists; refusing to silently overwrite." };
           }
-          if (created && existsSync(target)) {
+          if (created) {
             try { unlinkSync(target); } catch { /* surface error below */ }
           }
           return { ok: false, verified: false, error: `Interrupted or failed report write: ${err.message}` };
