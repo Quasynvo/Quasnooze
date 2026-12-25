@@ -170,13 +170,38 @@ export function extractXlsxText(buffer) {
   }
 }
 
+function stripTagBlock(html, tagName) {
+  const lower = html.toLowerCase();
+  const openToken = `<${tagName}`;
+  const closeToken = `</${tagName}`;
+  let out = "";
+  let pos = 0;
+  while (pos < html.length) {
+    const start = lower.indexOf(openToken, pos);
+    if (start === -1) {
+      out += html.slice(pos);
+      break;
+    }
+    const afterOpen = lower[start + openToken.length];
+    if (afterOpen && !/[\s>\/]/.test(afterOpen)) {
+      out += html.slice(pos, start + openToken.length);
+      pos = start + openToken.length;
+      continue;
+    }
+    out += html.slice(pos, start) + " ";
+    const closeStart = lower.indexOf(closeToken, start + openToken.length);
+    if (closeStart === -1) break;
+    const closeEnd = html.indexOf(">", closeStart + closeToken.length);
+    pos = closeEnd === -1 ? html.length : closeEnd + 1;
+  }
+  return out;
+}
+
 export function extractDocumentText(buffer, fileName) {
   const ext = extname(fileName).toLowerCase();
   if (ext === ".xlsx") return extractXlsxText(buffer);
   if (ext === ".html" || ext === ".htm") {
-    const raw = buffer.toString("utf8")
-      .replace(/<script[\s\S]*?<\/script>/gi, " ")
-      .replace(/<style[\s\S]*?<\/style>/gi, " ");
+    const raw = stripTagBlock(stripTagBlock(buffer.toString("utf8"), "script"), "style");
     return { text: decodeEntities(stripTags(raw)).replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim(), kind: "html" };
   }
   if (ext === ".pdf" || ext === ".docx") {
