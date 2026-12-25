@@ -22,6 +22,7 @@
     "brain": "node scripts/braincheck.js",
     "speech": "node scripts/evaluate-speech.js",
     "speech:hardware": "node scripts/evaluate-voice-hardware.js",
+    "semantic-turn": "node scripts/evaluate-semantic-turn.js",
     "service": "node scripts/service.js",
     "supervise": "node scripts/supervise.js",
     "audit": "node scripts/audit.js",

@@ -1,0 +1,45 @@
+{
+  "name": "semantic-turn-endpointing",
+  "version": 1,
+  "synthetic": true,
+  "license": "CC0-1.0",
+  "provenance": "Hand-authored frame scripts, released CC0. There are no recordings of real people and no audio files: each turn is a script of analyser-frame levels, pitch proxies and partial transcripts, plus the moment the speaker actually stopped (the last voiced frame). That makes the corpus redistributable and the runner offline, and it means these rates measure the fixture and the shipped endpointers, not a real microphone in a real room.",
+  "frameMs": 60,
+  "kinds": {
+    "clear-done": "a sentence-final pitch drop and a word-final partial transcript: the speaker is finished",
+    "pause-continue": "a mid-sentence pause on a continuation word, then the speaker goes on: the true end is later",
+    "uncertain": "the speaker stops with a flat pitch and no transcript: the classifier has no confident signal",
+    "blip": "a cough shorter than the minimum speech: endpointed and discarded",
+    "monologue": "a long utterance with a quiet dip mid-sentence (hysteresis), then a sentence-final drop"
+  },
+  "turns": [
+    { "id": "clear-01", "kind": "clear-done", "script": [[0.3, 500, 200, "open the garage door"], [0.3, 100, 100, "open the garage door"], [0.01, 500, 0, null]] },
+    { "id": "clear-02", "kind": "clear-done", "script": [[0.3, 480, 220, "what is the time"], [0.3, 120, 110, "what is the time"], [0.01, 500, 0, null]] },
+    { "id": "clear-03", "kind": "clear-done", "script": [[0.3, 520, 190, "set a timer for ten"], [0.3, 100, 95, "set a timer for ten"], [0.01, 500, 0, null]] },
+    { "id": "clear-04", "kind": "clear-done", "script": [[0.3, 500, 210, "play some music"], [0.3, 100, 105, "play some music"], [0.01, 500, 0, null]] },
+    { "id": "clear-05", "kind": "clear-done", "script": [[0.3, 490, 200, "turn off the light"], [0.3, 110, 90, "turn off the light"], [0.01, 500, 0, null]] },
+    { "id": "clear-06", "kind": "clear-done", "script": [[0.3, 510, 205, "how is the weather"], [0.3, 100, 100, "how is the weather"], [0.01, 500, 0, null]] },
+    { "id": "clear-07", "kind": "clear-done", "script": [[0.3, 500, 195, "add a task today"], [0.3, 100, 98, "add a task today"], [0.01, 500, 0, null]] },
+    { "id": "clear-08", "kind": "clear-done", "script": [[0.3, 480, 215, "read my messages"], [0.3, 120, 108, "read my messages"], [0.01, 500, 0, null]] },
+    { "id": "clear-09", "kind": "clear-done", "script": [[0.3, 500, 200, "start a timer"], [0.3, 100, 100, "start a timer"], [0.01, 500, 0, null]] },
+    { "id": "clear-10", "kind": "clear-done", "script": [[0.3, 520, 198, "close the window"], [0.3, 100, 99, "close the window"], [0.01, 500, 0, null]] },
+    { "id": "clear-11", "kind": "clear-done", "script": [[0.3, 490, 202, "what is on my calendar"], [0.3, 110, 101, "what is on my calendar"], [0.01, 500, 0, null]] },
+    { "id": "clear-12", "kind": "clear-done", "script": [[0.3, 500, 200, "call mom later"], [0.3, 100, 100, "call mom later"], [0.01, 500, 0, null]] },
+
+    { "id": "pause-01", "kind": "pause-continue", "script": [[0.3, 400, 200, "open the"], [0.01, 500, 0, "open the and"], [0.3, 400, 150, "open the garage"], [0.01, 500, 0, "open the garage"]] },
+    { "id": "pause-02", "kind": "pause-continue", "script": [[0.3, 400, 210, "set a"], [0.01, 500, 0, "set a and"], [0.3, 420, 160, "set a reminder"], [0.01, 500, 0, "set a reminder"]] },
+    { "id": "pause-03", "kind": "pause-continue", "script": [[0.3, 380, 200, "turn off"], [0.01, 500, 0, "turn off and"], [0.3, 420, 150, "turn off the light"], [0.01, 500, 0, "turn off the light"]] },
+    { "id": "pause-04", "kind": "pause-continue", "script": [[0.3, 400, 195, "play"], [0.01, 500, 0, "play and"], [0.3, 400, 155, "play some music"], [0.01, 500, 0, "play some music"]] },
+    { "id": "pause-05", "kind": "pause-continue", "script": [[0.3, 420, 205, "what is"], [0.01, 500, 0, "what is and"], [0.3, 400, 150, "what is the time"], [0.01, 500, 0, "what is the time"]] },
+
+    { "id": "uncertain-01", "kind": "uncertain", "script": [[0.3, 500, 200, null], [0.01, 1600, 0, null]] },
+    { "id": "uncertain-02", "kind": "uncertain", "script": [[0.3, 520, 210, null], [0.01, 1600, 0, null]] },
+
+    { "id": "blip-01", "kind": "blip", "script": [[0.3, 120, 0, null], [0.01, 800, 0, null]] },
+    { "id": "blip-02", "kind": "blip", "script": [[0.3, 100, 0, null], [0.01, 800, 0, null]] },
+
+    { "id": "monologue-01", "kind": "monologue", "script": [[0.3, 700, 200, null], [0.05, 300, 0, null], [0.3, 700, 100, null], [0.01, 500, 0, null]] },
+    { "id": "monologue-02", "kind": "monologue", "script": [[0.3, 720, 210, null], [0.05, 300, 0, null], [0.3, 680, 105, null], [0.01, 500, 0, null]] },
+    { "id": "monologue-03", "kind": "monologue", "script": [[0.3, 700, 195, null], [0.05, 300, 0, null], [0.3, 700, 98, null], [0.01, 500, 0, null]] }
+  ]
+}
