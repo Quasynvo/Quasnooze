@@ -14,7 +14,7 @@
  *   - Never automatically repeats uncertain operations after crash/restart.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { constants, createReadStream, createWriteStream, existsSync, lstatSync, mkdirSync, realpathSync, statSync } from "node:fs";
+import { createReadStream, createWriteStream, existsSync, lstatSync, mkdirSync, realpathSync, statSync } from "node:fs";
 import { readdir, rename, unlink } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, extname, join, parse, relative, resolve, sep } from "node:path";
