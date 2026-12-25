@@ -499,3 +499,33 @@ test("replay p50 stays under 300 ms across 50 runs (n=50, fake execution)", asyn
   assert.ok(p50 < 300, `replay p50 was ${p50} ms over 50 runs — contract is < 300 ms with zero model calls`);
   deleteSkill("draft-report");
 });
+
+test("saveSkill and approveSkill write owner-only 0o600 files atomically and refuse symlink overwrites", async () => {
+  const { readdirSync, statSync, symlinkSync, writeFileSync, unlinkSync } = await import("node:fs");
+  const { skillsDir } = await import("../src/skills/registry.js");
+  saveSkill(compileSkill(turn([okWrite, okRead, okNote])));
+  approveSkill("draft-report");
+  const dir = skillsDir();
+  const files = readdirSync(dir);
+  assert.ok(files.includes("draft-report.json"));
+  assert.ok(files.includes("approvals.json"));
+  assert.ok(!files.some((f) => f.endsWith(".tmp")), "no leftover tmp files");
+  if (process.platform !== "win32") {
+    assert.equal(statSync(join(dir, "draft-report.json")).mode & 0o777, 0o600);
+    assert.equal(statSync(join(dir, "approvals.json")).mode & 0o777, 0o600);
+  }
+  deleteSkill("draft-report");
+
+  const decoy = join(dir, "..", "decoy-skill.txt");
+  const linked = join(dir, "symlinked-skill.json");
+  writeFileSync(decoy, "untouched");
+  symlinkSync(decoy, linked);
+  try {
+    const manifest = { ...compileSkill(turn([okWrite, okRead, okNote])), name: "symlinked-skill" };
+    assert.throws(() => saveSkill(manifest), /symbolic link/i);
+    assert.equal(readFileSync(decoy, "utf8"), "untouched");
+  } finally {
+    try { unlinkSync(linked); } catch {}
+    try { unlinkSync(decoy); } catch {}
+  }
+});

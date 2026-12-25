@@ -11,8 +11,8 @@
  * Storage: <data>/skills/<name>.json plus <data>/skills/approvals.json —
  * local files under PINCH_DATA like every other piece of state, mode 0600.
  */
-import { readFileSync, writeFileSync, mkdirSync, readdirSync, lstatSync, unlinkSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { readFileSync, writeFileSync, mkdirSync, readdirSync, lstatSync, openSync, fchmodSync, fsyncSync, closeSync, renameSync, unlinkSync } from "node:fs";
+import { join, resolve, sep } from "node:path";
 import { config } from "../config.js";
 import { SkillError, NAME_PATTERN, validateSkill, skillDigest } from "./manifest.js";
 
@@ -23,28 +23,25 @@ export function skillsDir() {
   return SKILLS_DIR;
 }
 
+/** True only when `abs` is strictly inside `SKILLS_ROOT` (never a sibling sharing the prefix). */
+function isStrictlyInsideSkills(abs) {
+  return abs.startsWith(SKILLS_ROOT + sep);
+}
+
 /** The skills root itself, re-resolved and re-proven to be itself. Every
  *  directory-level file sink (readdir, mkdir) takes this value — never the
  *  raw configured constant. */
 function skillsRoot() {
   const root = resolve(SKILLS_DIR);
-  if (root.indexOf(SKILLS_ROOT) !== 0) return null;
+  if (root !== SKILLS_ROOT) return null;
   return root;
 }
 
-/** Build a path under the skills root and prove it stays there.
- *
- *  Every path this module hands to a file sink passes through here. The
- *  proof is the containment pattern from the CodeQL tainted-path model:
- *  the joined value is re-resolved and must start at the root — anything
- *  else is rejected before any syscall sees it. Segments are additionally
- *  constrained at the call sites (name shape, directory-entry equality),
- *  so no caller-controlled byte becomes a path component unchecked.
- */
+/** Build a path under the skills root and prove it stays strictly inside it. */
 function insideSkills(segment) {
   const file = join(SKILLS_ROOT, segment);
   const abs = resolve(file);
-  if (abs.indexOf(SKILLS_ROOT) !== 0) return null;
+  if (!isStrictlyInsideSkills(abs)) return null;
   return abs;
 }
 
@@ -109,12 +106,38 @@ function readApprovals() {
   return out;
 }
 
+function atomicWriteSkillFile(dir, target, content, label) {
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const abs = resolve(target);
+  if (!isStrictlyInsideSkills(abs)) throw new SkillError(`refusing to write ${label}: outside the skills directory`);
+  try {
+    if (lstatSync(abs).isSymbolicLink()) throw new SkillError(`refusing to overwrite ${label}: symbolic link`);
+  } catch (err) {
+    if (err instanceof SkillError) throw err;
+    if (err?.code !== "ENOENT") throw err;
+  }
+  const tmp = `${abs}.${process.pid}.tmp`;
+  try {
+    const fd = openSync(tmp, "w", 0o600);
+    try {
+      try { fchmodSync(fd, 0o600); } catch { /* Windows ACLs handle user ownership */ }
+      writeFileSync(fd, content, "utf8");
+      try { fsyncSync(fd); } catch { /* some filesystems refuse fsync */ }
+    } finally {
+      closeSync(fd);
+    }
+    renameSync(tmp, abs);
+  } catch (err) {
+    try { unlinkSync(tmp); } catch { /* best-effort tmp cleanup */ }
+    throw err;
+  }
+}
+
 function writeApprovals(doc) {
   const dir = skillsRoot();
   const path = approvalsPath();
   if (dir === null || path === null) throw new SkillError("invalid skills directory");
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(path, `${JSON.stringify(doc, null, 2)}\n`, { mode: 0o600 });
+  atomicWriteSkillFile(dir, path, `${JSON.stringify(doc, null, 2)}\n`, "approvals.json");
 }
 
 /** Read a skill file the careful way: a regular file, not a symlink out. */
@@ -131,7 +154,7 @@ function readSkillFile(name) {
     throw new SkillError(`refusing to load ${file}: not a regular file`);
   }
   const abs = resolve(file);
-  if (abs.indexOf(SKILLS_ROOT) !== 0) {
+  if (!isStrictlyInsideSkills(abs)) {
     throw new SkillError(`refusing to load ${String(name ?? "")}: outside the skills directory`);
   }
   return readFileSync(abs, "utf8");
@@ -145,8 +168,7 @@ export function saveSkill(manifest) {
   const skill = validateSkill(manifest);
   const dir = skillsRoot();
   if (dir === null) throw new SkillError("invalid skills directory");
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(skillPath(skill.name), `${JSON.stringify(skill, null, 2)}\n`, { mode: 0o600 });
+  atomicWriteSkillFile(dir, skillPath(skill.name), `${JSON.stringify(skill, null, 2)}\n`, `skill ${skill.name}`);
   return { name: skill.name, digest: skillDigest(skill) };
 }
 
@@ -253,7 +275,7 @@ export function deleteSkill(name) {
   let deleted = false;
   if (file !== null) {
     const abs = resolve(file);
-    if (abs.indexOf(SKILLS_ROOT) !== 0) {
+    if (!isStrictlyInsideSkills(abs)) {
       throw new SkillError(`refusing to delete ${String(name ?? "")}: outside the skills directory`);
     }
     unlinkSync(abs);
