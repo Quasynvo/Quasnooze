@@ -88,8 +88,7 @@ if (playwrightReady) {
   e2eSummary = e2e.ok ? "Real-backend Chromium E2E passed." : e2e.tail;
 } else {
   uiStatus = "BLOCKED";
-const installerFilesExist =
-  existsSync("desktop/QuasnoozeLauncher.cs")
+  uiSummary = "Playwright/Chromium not installed in this environment (runs in CI desktop-ui job).";
   a11yStatus = "BLOCKED";
   a11ySummary = "Playwright/Chromium not installed in this environment (runs in CI desktop-ui job).";
   e2eStatus = "BLOCKED";
