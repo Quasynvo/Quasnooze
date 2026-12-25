@@ -32,6 +32,7 @@
     "radar": "node scripts/tech-radar.js",
     "growth": "node scripts/growth.js",
     "verify": "node --test && node scripts/audit.js && node scripts/bench.js --check --no-suite",
+    "test:e2e": "node scripts/check-desktop-e2e.cjs",
     "benchmark:real": "node scripts/benchmark-real.js",
     "validate:product": "node scripts/validate-product.js",
     "desktop": "node scripts/desktop.js",

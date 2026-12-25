@@ -9,7 +9,7 @@ import { resolveStream, describeFallback, transcribeStream, VoiceStreamError, ST
  * cookie the panel sets after one successful load).
  */
 import { createServer } from "node:http";
-import { timingSafeEqual } from "node:crypto";
+import { timingSafeEqual, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join, normalize, extname, resolve, sep } from "node:path";
 import { networkInterfaces } from "node:os";
@@ -19,8 +19,8 @@ import { brain, modelCommand } from "./brain.js";
 import { runAgent, answerApproval, pendingApprovals, pendingApprovalsFor, answerApprovalFor } from "./agent.js";
 import {
   ensureData, loadMemory, saveMemory, remember, forget, correctMemory,
-  listSessions, loadSession, deleteSession, loadTasks,
-  loadReminders, pendingReminders, removeReminder,
+  listSessions, loadSession, deleteSession, loadTasks, saveTask, deleteTask,
+  loadReminders, pendingReminders, addReminder, updateReminder, removeReminder,
 } from "./store.js";
 import { registerSender } from "./outbound.js";
 import { normalizeStages, stats as turnStats } from "./telemetry.js";
@@ -658,10 +658,47 @@ async function handleApi(req, res, url) {
         recent: loadReminders().filter((r) => r.fired).slice(-10),
       });
     }
+    if (req.method === "POST") {
+      const body = await readBody(req);
+      if (!body || typeof body !== "object" || Array.isArray(body)) {
+        return json(res, 400, { error: "Send a JSON reminder object." });
+      }
+      if (body.id) {
+        const patch = {};
+        if (typeof body.text === "string") {
+          const t = body.text.trim();
+          if (!t || t.length > 500) return json(res, 400, { error: "Reminder text must be 1–500 characters." });
+          patch.text = t;
+        }
+        if (body.at !== undefined) {
+          const ts = Date.parse(String(body.at));
+          if (!Number.isFinite(ts) || ts <= Date.now()) return json(res, 400, { error: "Reminder time must be a valid future date/time." });
+          patch.at = new Date(ts).toISOString();
+        }
+        if (typeof body.cancelled === "boolean") patch.cancelled = body.cancelled;
+        const updated = updateReminder(String(body.id), patch);
+        return updated ? json(res, 200, updated) : json(res, 404, { error: "Reminder not found." });
+      }
+      const text = typeof body.text === "string" ? body.text.trim() : "";
+      if (!text || text.length > 500) return json(res, 400, { error: "Reminder text must be 1–500 characters." });
+      const ts = Date.parse(String(body.at || ""));
+      if (!Number.isFinite(ts) || ts <= Date.now()) return json(res, 400, { error: "Reminder time must be a valid future date/time." });
+      const reminder = addReminder({
+        id: `rem-${Date.now().toString(36)}-${randomBytes(3).toString("hex")}`,
+        text,
+        at: new Date(ts).toISOString(),
+        channel: "web",
+        fired: false,
+        cancelled: false,
+        createdAt: new Date().toISOString(),
+      });
+      return json(res, 201, reminder);
+    }
     if (req.method === "DELETE") {
       const id = url.searchParams.get("id");
       return json(res, 200, { removed: id ? removeReminder(id) : 0 });
     }
+    return json(res, 405, { error: "Use GET, POST or DELETE." });
   }
 
   if (path === "/api/approvals" && req.method === "GET") {
@@ -692,7 +729,40 @@ async function handleApi(req, res, url) {
   }
 
   if (path === "/api/tasks") {
-    return json(res, 200, loadTasks());
+    if (req.method === "GET") return json(res, 200, loadTasks());
+    if (req.method === "POST") {
+      const body = await readBody(req);
+      if (!body || typeof body !== "object" || Array.isArray(body)) {
+        return json(res, 400, { error: "Send a JSON task object." });
+      }
+      if (body.id) {
+        const existing = loadTasks().find((t) => t.id === String(body.id));
+        if (!existing) return json(res, 404, { error: "Task not found." });
+        const next = { ...existing };
+        if (typeof body.done === "boolean") next.done = body.done;
+        if (typeof body.title === "string") {
+          const title = body.title.trim();
+          if (!title || title.length > 300) return json(res, 400, { error: "Task title must be 1–300 characters." });
+          next.title = title;
+        }
+        next.updatedAt = new Date().toISOString();
+        return json(res, 200, saveTask(next));
+      }
+      const title = typeof body.title === "string" ? body.title.trim() : "";
+      if (!title || title.length > 300) return json(res, 400, { error: "Task title must be 1–300 characters." });
+      const task = saveTask({
+        id: `task-${Date.now().toString(36)}-${randomBytes(3).toString("hex")}`,
+        title,
+        done: false,
+        createdAt: new Date().toISOString(),
+      });
+      return json(res, 201, task);
+    }
+    if (req.method === "DELETE") {
+      const id = url.searchParams.get("id");
+      return json(res, 200, { removed: id ? deleteTask(id) : 0 });
+    }
+    return json(res, 405, { error: "Use GET, POST or DELETE." });
   }
 
   return json(res, 404, { error: "unknown endpoint" });

@@ -292,8 +292,18 @@
     <div id="costView" style="display:flex;flex-direction:column;gap:7px"></div>
     <h4>Tasks</h4>
     <div id="tasksView" style="display:flex;flex-direction:column;gap:7px"></div>
+    <form class="memform" id="taskForm">
+      <input id="taskInput" aria-label="New task title" placeholder="Add a task…" maxlength="300" />
+      <button class="hbtn" type="submit" aria-label="Add task">+</button>
+    </form>
     <h4>Reminders</h4>
     <div id="remindersView" style="display:flex;flex-direction:column;gap:7px"></div>
+    <form class="memform" id="remForm" style="flex-wrap:wrap">
+      <input id="remInput" aria-label="New reminder text" placeholder="Remind me to…" maxlength="500" style="flex:1 1 160px" />
+      <input id="remAt" type="datetime-local" aria-label="Reminder date and time" style="flex:1 1 160px" />
+      <button class="hbtn" type="submit" aria-label="Add reminder">+</button>
+    </form>
+    <div id="drawerError" role="alert" style="color:var(--brand, #ffb18c);font-size:.78rem;min-height:1em"></div>
     <h4>Remembered facts</h4>
     <div id="facts" style="display:flex;flex-direction:column;gap:7px"></div>
     <form class="memform" id="memForm">
@@ -1742,27 +1752,63 @@ async function loadCost() {
 }
 
 /* ──────────────────────────────── memory ──────────────────────────────── */
+function showDrawerError(msg) {
+  const el = $("drawerError");
+  if (el) el.textContent = msg || "";
+}
+
 async function loadTasksAndReminders() {
   const tasksBox = $("tasksView");
   const remBox = $("remindersView");
   if (tasksBox) {
     try {
       const res = await fetch("/api/tasks", { headers: headers() });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const tasks = await res.json();
       tasksBox.replaceChildren();
-      const rows = Array.isArray(tasks) ? tasks.slice().reverse() : [];
+      const rows = Array.isArray(tasks) ? tasks.slice() : [];
       if (!rows.length) {
         const empty = document.createElement("div");
         empty.style.cssText = "color:var(--faint);font-size:.8rem";
-        empty.textContent = "No tasks yet. Ask Quasnooze to add one.";
+        empty.textContent = "No tasks yet. Add one below.";
         tasksBox.appendChild(empty);
       }
       for (const t of rows.slice(0, 20)) {
         const el = document.createElement("div");
         el.className = "fact";
+        el.dataset.taskId = String(t.id || "");
+        const toggle = document.createElement("button");
+        toggle.type = "button";
+        toggle.textContent = t.done ? "✓" : "○";
+        toggle.title = t.done ? "Mark incomplete" : "Mark complete";
+        toggle.setAttribute("aria-label", t.done ? `Mark task incomplete: ${t.title}` : `Mark task complete: ${t.title}`);
+        toggle.style.marginRight = "6px";
+        toggle.onclick = async () => {
+          showDrawerError("");
+          const r = await fetch("/api/tasks", {
+            method: "POST",
+            headers: headers(),
+            body: JSON.stringify({ id: t.id, done: !t.done }),
+          });
+          if (!r.ok) showDrawerError((await r.json().catch(() => ({}))).error || "Failed to update task.");
+          loadTasksAndReminders();
+        };
         const span = document.createElement("span");
-        span.textContent = `${t.done ? "✓ " : "○ "}${String(t.title || t.text || t.id || "")}`;
-        el.appendChild(span);
+        span.textContent = String(t.title || t.text || t.id || "");
+        span.style.flex = "1";
+        if (t.done) span.style.textDecoration = "line-through";
+        const del = document.createElement("button");
+        del.type = "button";
+        del.title = "Delete task";
+        del.setAttribute("aria-label", `Delete task: ${t.title}`);
+        del.textContent = "✕";
+        del.onclick = async () => {
+          showDrawerError("");
+          const r = await fetch(`/api/tasks?id=${encodeURIComponent(t.id || "")}`, { method: "DELETE", headers: headers() });
+          if (!r.ok) showDrawerError((await r.json().catch(() => ({}))).error || "Failed to delete task.");
+          loadTasksAndReminders();
+        };
+        el.append(toggle, span, del);
         tasksBox.appendChild(el);
       }
     } catch {
@@ -1772,6 +1818,7 @@ async function loadTasksAndReminders() {
   if (remBox) {
     try {
       const res = await fetch("/api/reminders", { headers: headers() });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       remBox.replaceChildren();
       const pending = Array.isArray(data?.pending) ? data.pending : [];
@@ -1784,16 +1831,20 @@ async function loadTasksAndReminders() {
       for (const r of pending.slice(0, 20)) {
         const el = document.createElement("div");
         el.className = "fact";
+        el.dataset.reminderId = String(r.id || "");
         const span = document.createElement("span");
         const when = r.at ? new Date(r.at).toLocaleString() : "";
         span.textContent = when ? `${String(r.text || "")} — ${when}` : String(r.text || "");
+        span.style.flex = "1";
         const del = document.createElement("button");
         del.type = "button";
         del.title = "Remove reminder";
-        del.setAttribute("aria-label", "Remove reminder");
+        del.setAttribute("aria-label", `Remove reminder: ${r.text}`);
         del.textContent = "✕";
         del.onclick = async () => {
-          await fetch(`/api/reminders?id=${encodeURIComponent(r.id || "")}`, { method: "DELETE", headers: headers() });
+          showDrawerError("");
+          const resDel = await fetch(`/api/reminders?id=${encodeURIComponent(r.id || "")}`, { method: "DELETE", headers: headers() });
+          if (!resDel.ok) showDrawerError((await resDel.json().catch(() => ({}))).error || "Failed to remove reminder.");
           loadTasksAndReminders();
         };
         el.append(span, del);
@@ -1804,6 +1855,32 @@ async function loadTasksAndReminders() {
     }
   }
 }
+
+$("taskForm").onsubmit = async (e) => {
+  e.preventDefault();
+  showDrawerError("");
+  const title = $("taskInput").value.trim();
+  if (!title) { showDrawerError("Enter a task title first."); return; }
+  const res = await fetch("/api/tasks", { method: "POST", headers: headers(), body: JSON.stringify({ title }) });
+  if (!res.ok) { showDrawerError((await res.json().catch(() => ({}))).error || "Could not create task."); return; }
+  $("taskInput").value = "";
+  loadTasksAndReminders();
+};
+
+$("remForm").onsubmit = async (e) => {
+  e.preventDefault();
+  showDrawerError("");
+  const text = $("remInput").value.trim();
+  const rawAt = $("remAt").value;
+  if (!text) { showDrawerError("Enter reminder text first."); return; }
+  const at = rawAt ? new Date(rawAt).toISOString() : "";
+  if (!at || Number.isNaN(Date.parse(at))) { showDrawerError("Pick a valid future date and time."); return; }
+  const res = await fetch("/api/reminders", { method: "POST", headers: headers(), body: JSON.stringify({ text, at }) });
+  if (!res.ok) { showDrawerError((await res.json().catch(() => ({}))).error || "Could not create reminder."); return; }
+  $("remInput").value = "";
+  $("remAt").value = "";
+  loadTasksAndReminders();
+};
 
 async function loadMemory() {
   try {
@@ -1821,18 +1898,49 @@ async function loadMemory() {
     for (const f of facts) {
       const el = document.createElement("div");
       el.className = "fact";
+      el.dataset.factId = String(f.id || "");
       const span = document.createElement("span");
       span.textContent = String(f.text || "");
+      span.style.flex = "1";
+      const editBtn = document.createElement("button");
+      editBtn.type = "button";
+      editBtn.title = "edit";
+      editBtn.setAttribute("aria-label", "Edit fact");
+      editBtn.textContent = "✎";
+      editBtn.onclick = () => {
+        if (!f.id) return;
+        const input = document.createElement("input");
+        input.type = "text";
+        input.value = String(f.text || "");
+        input.setAttribute("aria-label", "Corrected fact text");
+        input.style.flex = "1";
+        const saveBtn = document.createElement("button");
+        saveBtn.type = "button";
+        saveBtn.textContent = "Save";
+        saveBtn.setAttribute("aria-label", "Save corrected fact");
+        saveBtn.onclick = async () => {
+          const next = input.value.trim();
+          if (!next) { showDrawerError("Fact cannot be empty."); return; }
+          showDrawerError("");
+          const r = await fetch("/api/memory", { method: "POST", headers: headers(), body: JSON.stringify({ correct: { id: f.id, fact: next } }) });
+          if (!r.ok) { showDrawerError((await r.json().catch(() => ({}))).error || "Failed to update fact."); return; }
+          loadMemory();
+        };
+        el.replaceChildren(input, saveBtn);
+        input.focus();
+      };
       const btn = document.createElement("button");
       btn.type = "button";
       btn.title = "forget";
       btn.setAttribute("aria-label", "Forget fact");
       btn.textContent = "✕";
       btn.onclick = async () => {
-        await fetch("/api/memory", { method: "POST", headers: headers(), body: JSON.stringify({ forget: f.text }) });
+        showDrawerError("");
+        const r = await fetch("/api/memory", { method: "POST", headers: headers(), body: JSON.stringify({ forget: f.text }) });
+        if (!r.ok) showDrawerError((await r.json().catch(() => ({}))).error || "Failed to forget fact.");
         loadMemory();
       };
-      el.append(span, btn);
+      el.append(span, editBtn, btn);
       box.appendChild(el);
     }
   } catch {}
@@ -1840,10 +1948,12 @@ async function loadMemory() {
 
 $("memForm").onsubmit = async (e) => {
   e.preventDefault();
+  showDrawerError("");
   const fact = $("memInput").value.trim();
   if (!fact) return;
   $("memInput").value = "";
-  await fetch("/api/memory", { method: "POST", headers: headers(), body: JSON.stringify({ fact }) });
+  const r = await fetch("/api/memory", { method: "POST", headers: headers(), body: JSON.stringify({ fact }) });
+  if (!r.ok) showDrawerError((await r.json().catch(() => ({}))).error || "Failed to remember fact.");
   loadMemory();
 };
 

@@ -874,6 +874,13 @@ export function saveTask(task) {
   return task;
 }
 
+export function deleteTask(id) {
+  const tasks = loadTasks();
+  const next = tasks.filter((t) => t.id !== id);
+  atomicWrite(TASKS_FILE, JSON.stringify(next, null, 2));
+  return tasks.length - next.length;
+}
+
 /* ─────────────────── file-action journal (the undo record) ────────────── */
 
 /**
