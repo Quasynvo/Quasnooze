@@ -553,7 +553,7 @@ function frameStream(session) {
   const tick = () => {
     if (finished) return;
     const sample = session.sample();
-    if (sample) queue.push({ level: sample.level, at: sample.timestamp });
+    if (sample) queue.push({ level: sample.level, at: sample.timestamp, pitch: sample.pitch });
     const resume = wake; wake = null; resume?.();
     requestAnimationFrame(tick);
   };

@@ -62,7 +62,19 @@ export async function startAudioAnalysis({ fftSize = 1024, deviceId, signal, onE
           for (let bin = low; bin <= high; bin++) energy += (bytes[bin] / 255) ** 2;
           bands[band] = Math.sqrt(energy / (high - low + 1));
         }
-        return { source: "spectrum", level: Math.min(1, rms * 5), bands, timestamp: performance.now() };
+        // A pitch *proxy* from the same bands, so the semantic turn detector has
+        // a falling-fundamental signal without a separate f0 estimator. Voice
+        // fundamentals and their first harmonics live in the low bands, so a
+        // low-band energy-weighted centroid is a usable "pitch" for a heuristic
+        // drop. It is a proxy, not a true f0 — see docs/VOICE.md.
+        let centroidHz = 0, centroidWeight = 0;
+        for (let band = 0; band < 12; band++) {
+          const centre = (edges[band] + edges[band + 1]) / 2;
+          centroidHz += centre * bands[band];
+          centroidWeight += bands[band];
+        }
+        const pitch = centroidWeight > 0 ? centroidHz / centroidWeight : 0;
+        return { source: "spectrum", level: Math.min(1, rms * 5), bands, pitch, timestamp: performance.now() };
       },
       stop: cleanup,
       get active() { return !stopped && track?.readyState === "live"; },
@@ -164,6 +176,234 @@ export function createEndpointer(options = {}) {
   };
 }
 
+/* ── semantic end-of-turn detection (issue #177) ──────────────────────────
+   Silence is a bad proxy for "finished": people pause mid-sentence, and they
+   also stop talking without pausing. A fixed silence window picks one failure
+   and lives with it. This layer reads the *same* local features the endpointer
+   already has — trailing-silence length, recent speech rate, whether the
+   partial transcript ends in a conjunction/preposition/article, and the pitch
+   drop from the analyser — and returns two numbers, `likelyDone` and
+   `confidence`, so the UI can show that it is still waiting.
+
+   It is a heuristic, not comprehension, and it never sends audio or text off
+   the machine. The safety rule is the whole design: a wrong endpoint is worse
+   than a slow one, so when it is uncertain it waits — and a hard ceiling
+   (~1.5 s) means it can never hold a turn open indefinitely. With no semantic
+   signal at all it falls back to the exact voice-02 silence window rather than
+   guessing, and `enabled: false` restores that behaviour bit-for-bit.          */
+
+/** Words that mean the speaker is mid-phrase, not finished. */
+export const CONTINUATION_WORDS = Object.freeze(new Set([
+  "and", "but", "or", "so", "because", "then", "also", "just", "very",
+  "the", "a", "an", "of", "to", "in", "on", "at", "with", "for", "that",
+  "which", "when", "while", "more", "most", "some", "any", "about",
+]));
+
+export const SEMANTIC_TURN_DEFAULTS = Object.freeze({
+  // Off by default in the sense that it only acts when it has a signal; but the
+  // layer is on unless a caller passes `enabled: false`.
+  enabled: true,
+  // The hard ceiling: even an uncertain classifier must end the turn by here.
+  ceilingMs: 1500,
+  // Confidence at or above this gates an early semantic endpoint.
+  confidenceThreshold: 0.6,
+  // Minimum trailing silence before a semantic endpoint may fire at all.
+  earlySilenceMs: 120,
+  // A pitch drop of at least this fraction of the window peak reads as
+  // sentence-final.
+  pitchDropRatio: 0.25,
+});
+
+/** Last word of a transcript, lowercased and stripped of punctuation. */
+export function lastWordOf(transcript) {
+  const words = String(transcript ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().split(/\s+/).filter(Boolean);
+  return words.at(-1) || "";
+}
+
+/**
+ * The on-device classifier. Pure over its inputs: same features, same verdict,
+ * no clock of its own and nothing leaves the machine.
+ *
+ * @param {{enabled?: boolean, ceilingMs?: number, confidenceThreshold?: number,
+ *          earlySilenceMs?: number, pitchDropRatio?: number}} [options]
+ */
+export function createSemanticTurnDetector(options = {}) {
+  const cfg = { ...SEMANTIC_TURN_DEFAULTS, ...options };
+  let peakPitch = 0, lastPitch = 0, hasPitch = false;
+  let lastWord = "", hasWord = false;
+  let wordCount = 0, firstWordAt = 0;
+
+  const reset = () => {
+    peakPitch = 0; lastPitch = 0; hasPitch = false;
+    lastWord = ""; hasWord = false; wordCount = 0; firstWordAt = 0;
+  };
+
+  return {
+    reset,
+    get lastWord() { return lastWord; },
+    get hasSignal() { return hasPitch || hasWord; },
+    /**
+     * @param {{trailingSilenceMs?: number, speechMs?: number, transcript?: string,
+     *          pitch?: number, at?: number}} f
+     * @returns {{likelyDone: boolean, confidence: number, reason: string, hasSignal: boolean}}
+     */
+    push(f = {}) {
+      const at = Number.isFinite(f.at) ? f.at : 0;
+      const pitch = Number.isFinite(f.pitch) && f.pitch > 0 ? f.pitch : 0;
+      if (pitch > 0) {
+        if (!hasPitch || pitch > peakPitch) peakPitch = pitch;
+        lastPitch = pitch;
+        hasPitch = true;
+      }
+      const transcript = String(f.transcript ?? "").trim();
+      if (transcript) {
+        const word = lastWordOf(transcript);
+        if (word && word !== lastWord) {
+          wordCount += 1;
+          if (firstWordAt === 0) firstWordAt = at;
+        }
+        lastWord = word;
+        hasWord = true;
+      }
+      const hasSignal = hasPitch || hasWord;
+      if (!cfg.enabled || !hasSignal) {
+        // No semantic signal (or disabled): the honest answer is "don't guess".
+        // The endpointer falls back to the fixed silence window here.
+        return { likelyDone: false, confidence: 0, reason: cfg.enabled ? "no-signal" : "disabled", hasSignal };
+      }
+
+      const trailingSilenceMs = Math.max(0, Number(f.trailingSilenceMs) || 0);
+      const speechMs = Math.max(0, Number(f.speechMs) || 0);
+      const spanMs = firstWordAt > 0 ? Math.max(0, at - firstWordAt) : speechMs;
+      const speechRate = spanMs > 0 ? wordCount / (spanMs / 1000) : 0;
+
+      let score = 0;
+      const reasons = [];
+
+      // A falling pitch near the end of an utterance is a strong sentence-final
+      // cue. Measured as the drop from the window peak to the last voiced pitch.
+      if (hasPitch && peakPitch > 0) {
+        const drop = (peakPitch - lastPitch) / peakPitch;
+        if (drop >= cfg.pitchDropRatio) { score += 0.4; reasons.push("pitch-drop"); }
+        else if (drop > 0) { score += 0.4 * (drop / cfg.pitchDropRatio); reasons.push("pitch-partial"); }
+      }
+
+      // The last word: a continuation word means the phrase is still open.
+      if (hasWord) {
+        if (CONTINUATION_WORDS.has(lastWord)) {
+          score -= 0.25;
+          reasons.push("continuation");
+        } else {
+          score += 0.4;
+          reasons.push("word-final");
+        }
+      }
+
+      // Trailing silence: more silence strengthens "done", but the endpointer
+      // enforces the minimum before this can fire.
+      score += 0.25 * Math.min(1, trailingSilenceMs / cfg.earlySilenceMs);
+      reasons.push("silence");
+
+      // A slowing speech rate (few words over the recent span) weakly supports
+      // "winding down", but never enough on its own to end a turn.
+      if (speechRate > 0 && speechRate < 1.5) { score += 0.1; reasons.push("slow-rate"); }
+
+      const confidence = Math.max(0, Math.min(1, score));
+      return { likelyDone: confidence >= cfg.confidenceThreshold, confidence, reason: reasons.join("+"), hasSignal };
+    },
+  };
+}
+
+/**
+ * The endpointer with the semantic layer composed on top. Same interface as
+ * `createEndpointer` — `push(level, at, frame)`, `speaking`, `speechMs`,
+ * `reset` — so the pipelines can swap it in without changing their shape.
+ *
+ * `push` takes an optional third `frame` carrying the local features the
+ * classifier reads (`pitch`, `transcript`); absent features mean "no signal",
+ * which falls back to the fixed silence window, never to a guess.
+ *
+ * With `enabled: false` every call delegates to the plain endpointer, so the
+ * events are exactly voice-02's.
+ *
+ * @param {object} [options] endpointer options plus the semantic-turn options.
+ */
+export function createSemanticEndpointer(options = {}) {
+  const cfg = { ...ENDPOINTER_DEFAULTS, ...SEMANTIC_TURN_DEFAULTS, ...options };
+  const base = createEndpointer(cfg);
+  const detector = createSemanticTurnDetector(cfg);
+  let speaking = false, loud = 0, speechStart = 0, lastVoiceAt = 0, silenceSince = 0, now = 0;
+
+  const reset = () => { base.reset(); detector.reset(); speaking = false; loud = 0; speechStart = 0; lastVoiceAt = 0; silenceSince = 0; };
+  const end = (reason, at, semantic = null) => {
+    const speechMs = Math.max(0, lastVoiceAt - speechStart);
+    const event = {
+      type: "endpoint", reason, at, speechMs,
+      endpointMs: Math.max(0, at - lastVoiceAt),
+      discarded: speechMs < cfg.minSpeechMs,
+    };
+    if (semantic) { event.confidence = semantic.confidence ?? null; event.semanticReason = semantic.reason ?? null; }
+    reset();
+    return event;
+  };
+
+  return {
+    /**
+     * @param {number} level 0..1
+     * @param {number} at milliseconds
+     * @param {{pitch?: number, transcript?: string}} [frame]
+     */
+    push(level, at, frame = {}) {
+      if (!cfg.enabled) return base.push(level, at);
+      now = Number.isFinite(at) ? at : now;
+      const value = Number.isFinite(level) ? Math.max(0, level) : 0;
+      if (!speaking) {
+        if (value < cfg.speechThreshold) { loud = 0; return null; }
+        if (loud === 0) speechStart = now;
+        loud += 1;
+        if (loud < cfg.onsetFrames) return null;
+        speaking = true; lastVoiceAt = now; silenceSince = 0;
+        return { type: "speech-start", at: now };
+      }
+      if (value >= cfg.silenceThreshold) { lastVoiceAt = now; silenceSince = 0; }
+      else if (silenceSince === 0) silenceSince = now;
+      if (lastVoiceAt - speechStart >= cfg.maxUtteranceMs) return end("max-length", now);
+
+      const trailing = silenceSince !== 0 ? now - lastVoiceAt : 0;
+      // Always update the classifier so its pitch/word history stays current.
+      const verdict = detector.push({
+        trailingSilenceMs: trailing,
+        speechMs: Math.max(0, lastVoiceAt - speechStart),
+        transcript: frame?.transcript,
+        pitch: frame?.pitch,
+        at: now,
+      });
+
+      if (silenceSince !== 0) {
+        // The ceiling holds even when the classifier is uncertain: it can never
+        // keep a turn open forever.
+        if (trailing >= cfg.ceilingMs) return end("ceiling", now, { confidence: 0, reason: "ceiling" });
+        if (verdict.hasSignal) {
+          // Signal present: only end on a confident "done", otherwise wait.
+          if (verdict.likelyDone && trailing >= cfg.earlySilenceMs) {
+            return end("semantic", now, { confidence: verdict.confidence, reason: verdict.reason });
+          }
+          return null;
+        }
+        // No signal at all: the exact voice-02 silence window, not a guess.
+        if (trailing >= cfg.silenceMs) return end("silence", now);
+      }
+      return null;
+    },
+    get speaking() { return speaking; },
+    get speechMs() { return speaking ? Math.max(0, lastVoiceAt - speechStart) : 0; },
+    get hasSemanticSignal() { return detector.hasSignal; },
+    get lastWord() { return detector.lastWord; },
+    setTranscript(text, at) { detector.push({ transcript: text, at }); },
+    reset,
+  };
+}
+
 /**
  * A provisional transcript that cannot become a message by accident.
  *
@@ -217,7 +457,7 @@ export async function startLocalDictation({
   if (typeof takeAudio !== "function" || typeof post !== "function" || !frames) {
     throw new TypeError("Local dictation needs frames, takeAudio and post.");
   }
-  const endpointer = createEndpointer();
+  const endpointer = createSemanticEndpointer();
   const buffer = createProvisionalTranscript();
   let prompt = null, sinceUpload = 0, previousAt = null;
   onStatus({ state: "listening", streaming: Boolean(streaming), chunkMs });
@@ -234,12 +474,12 @@ export async function startLocalDictation({
     const delta = previousAt === null ? 0 : Math.max(0, at - previousAt);
     previousAt = at;
 
-    const event = endpointer.push(frame?.level, at);
+    const event = endpointer.push(frame?.level, at, frame);
     if (event?.type === "speech-start") onStatus({ state: "speech" });
     sinceUpload = endpointer.speaking ? sinceUpload + delta : 0;
 
     if (event?.type === "endpoint") {
-      onStatus({ state: "endpoint", reason: event.reason, endpointMs: event.endpointMs, speechMs: event.speechMs });
+      onStatus({ state: "endpoint", reason: event.reason, endpointMs: event.endpointMs, speechMs: event.speechMs, confidence: event.confidence ?? null });
       if (event.discarded) {
         buffer.discard();
         onStatus({ state: "discarded", reason: "too-short" });
@@ -276,6 +516,9 @@ export async function startLocalDictation({
         if (text) {
           prompt = text;
           onPartial(buffer.update(text));
+          // Feed the partial transcript to the semantic layer so its
+          // continuation-word feature sees the words as they arrive.
+          endpointer.setTranscript?.(text, at);
         }
       } catch (error) {
         // A failed partial is a slow turn, not a lost turn: the final POST still runs.
@@ -402,7 +645,7 @@ export async function startLocalSpeechStream({
     throw error;
   }
 
-  const endpointer = createEndpointer();
+  const endpointer = createSemanticEndpointer();
   const buffer = createProvisionalTranscript();
   const send = post || (async (blob, { prompt, final, seq, mime }) => {
     const bytes = new Uint8Array(await blob.arrayBuffer());
@@ -430,7 +673,7 @@ export async function startLocalSpeechStream({
   onRecording({ state: MIC_STATES.RECORDING, recording: true });
   onStatus({ state: 'listening', chunkMs });
 
-  const submit = async (final) => {
+  const submit = async (final, at = 0) => {
     const current = seq++;
     const blob = takeAudio();
     const type = (blob && blob.type) || 'audio/webm';
@@ -444,7 +687,7 @@ export async function startLocalSpeechStream({
         onStatus({ state: 'final' });
         return { text: committed.text };
       }
-      if (result.text) { prompt = result.text; onPartial(buffer.update(result.text)); }
+      if (result.text) { prompt = result.text; onPartial(buffer.update(result.text)); endpointer.setTranscript?.(result.text, at); }
       return { text: null };
     } catch (error) {
       if (final) {
@@ -469,12 +712,12 @@ export async function startLocalSpeechStream({
     if (!Number.isFinite(at)) continue;
     const delta = previousAt === null ? 0 : Math.max(0, at - previousAt);
     previousAt = at;
-    const event = endpointer.push(frame?.level, at);
+    const event = endpointer.push(frame?.level, at, frame);
     if (event?.type === 'speech-start') onStatus({ state: 'speech' });
     sinceUpload = endpointer.speaking ? sinceUpload + delta : 0;
 
     if (event?.type === 'endpoint') {
-      onStatus({ state: 'endpoint', reason: event.reason, endpointMs: event.endpointMs, speechMs: event.speechMs });
+      onStatus({ state: 'endpoint', reason: event.reason, endpointMs: event.endpointMs, speechMs: event.speechMs, confidence: event.confidence ?? null });
       if (event.discarded) {
         buffer.discard();
         onStatus({ state: 'discarded', reason: 'too-short' });
@@ -482,7 +725,7 @@ export async function startLocalSpeechStream({
         return { text: null, events, endpoint: event };
       }
       onRecording({ state: MIC_STATES.STOPPING, recording: false });
-      const result = await submit(true);
+      const result = await submit(true, at);
       onRecording({ state: MIC_STATES.MUTED, recording: false });
       return { text: result.text, events, endpoint: event, error: result.error };
     }
@@ -490,7 +733,7 @@ export async function startLocalSpeechStream({
     const voiced = (Number.isFinite(frame?.level) ? frame.level : 0) >= ENDPOINTER_DEFAULTS.silenceThreshold;
     if (voiced && endpointer.speaking && endpointer.speechMs >= ENDPOINTER_DEFAULTS.minSpeechMs && sinceUpload >= chunkMs) {
       sinceUpload = 0;
-      await submit(false);
+      await submit(false, at);
     }
   }
 
@@ -738,7 +981,7 @@ export async function startWakeListening({
     return { text: null, sent: false, reason: 'disarmed' };
   }
 
-  const endpointer = createEndpointer();
+  const endpointer = createSemanticEndpointer();
   let awakeAt = null;
   let previousAt = null;
   let spoke = false;
@@ -759,7 +1002,7 @@ export async function startWakeListening({
     if (awakeAt !== null) {
       const delta = previousAt === null ? 0 : Math.max(0, at - previousAt);
       previousAt = at;
-      const event = endpointer.push(frame?.level, at);
+      const event = endpointer.push(frame?.level, at, frame);
       if (event?.type === 'speech-start') spoke = true;
       const elapsed = at - awakeAt;
 
