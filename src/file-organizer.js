@@ -1440,7 +1440,7 @@ export function createFileOrganizer({
         }
 
         // Only after independent post-restore SHA-256 verification succeeds do we update journal records.
-        let journalOk = true;
+        let journalOk;
         try {
           const u1 = journalApi.updateFileJournalEntry(undoJournalId, { status: "applied" });
           const u2 = op.journalId ? journalApi.updateFileJournalEntry(op.journalId, { status: "undone" }) : true;
