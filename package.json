@@ -34,6 +34,7 @@
     "verify": "node --test && node scripts/audit.js && node scripts/bench.js --check --no-suite",
     "test:e2e": "node scripts/check-desktop-e2e.cjs",
     "benchmark:real": "node scripts/benchmark-real.js",
+    "evaluate:ai": "node scripts/evaluate-ai.js",
     "validate:product": "node scripts/validate-product.js",
     "desktop": "node scripts/desktop.js",
     "desktop:doctor": "node scripts/desktop-doctor.js",

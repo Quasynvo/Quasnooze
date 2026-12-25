@@ -304,3 +304,172 @@ test("Phase 5C UI XSS hygiene: public/workflows.js uses zero innerHTML", () => {
   assert.equal(/\.outerHTML\s*=/.test(src), false, "workflows.js must not assign outerHTML");
   assert.equal(/insertAdjacentHTML/.test(src), false, "workflows.js must not use insertAdjacentHTML");
 });
+
+/* ──────────── Phase 6 Step 0: Durable idempotency & report integrity ───── */
+
+test("Phase 6 Step 0: durable triggerRecords survive restart, >500 runs, concurrent triggers, version change & interruption", async () => {
+  await withTemp(async (dir) => {
+    const statePath = join(dir, "workflows.json");
+    const makeEngine = () => createWorkflowEngine({
+      loadState: () => (existsSync(statePath) ? JSON.parse(readFileSync(statePath, "utf8")) : null),
+      saveState: (s) => writeFileSync(statePath, JSON.stringify(s)),
+      services: {
+        loadTasks: () => [{ id: "t1", text: "One task", done: false }],
+        pendingReminders: () => [],
+        loadMemory: () => ({ facts: [] }),
+      },
+    });
+
+    const e1 = makeEngine();
+    const wf = e1.createWorkflow({ name: "Durable", enabled: true, steps: [{ id: "s1", action: "tasks.list" }] });
+
+    // 1. Run with trigger key "sched-001", then run 510 more distinct trigger keys
+    const r0 = await e1.executeWorkflow({ workflowId: wf.id, idempotencyKey: "sched-001", triggerSource: "schedule", approved: false });
+    assert.equal(r0.status, "VERIFIED");
+    const rFirst = await e1.executeWorkflow({ workflowId: wf.id, idempotencyKey: "sched-keep-1", triggerSource: "schedule" });
+    assert.equal(rFirst.status, "VERIFIED");
+    for (let i = 0; i < 510; i++) {
+      await e1.executeWorkflow({ workflowId: wf.id, idempotencyKey: `sched-bulk-${i}`, triggerSource: "schedule" });
+    }
+
+    // 2. Simulate full application restart with a fresh engine instance!
+    const e2 = makeEngine();
+    const dupAfterRestart = await e2.executeWorkflow({ workflowId: wf.id, idempotencyKey: "sched-keep-1", triggerSource: "schedule" });
+    assert.equal(dupAfterRestart.skipped, true, "trigger key must survive restart AND >500 runs");
+    assert.equal(dupAfterRestart.duplicate, true);
+    assert.equal(dupAfterRestart.priorExecutionId, rFirst.executionId);
+
+    // 3. Repeated request with identical explicit executionId is also blocked durably
+    const exA = await e2.executeWorkflow({ workflowId: wf.id, executionId: "custom-exec-42" });
+    assert.equal(exA.executionId, "custom-exec-42");
+    const exB = await e2.executeWorkflow({ workflowId: wf.id, executionId: "custom-exec-42" });
+    assert.equal(exB.skipped, true);
+    assert.equal(exB.duplicate, true);
+
+    // 4. Legitimate repeated manual runs (no idempotencyKey) still work!
+    const man1 = await e2.executeWorkflow({ workflowId: wf.id });
+    const man2 = await e2.executeWorkflow({ workflowId: wf.id });
+    assert.notEqual(man1.executionId, man2.executionId);
+
+    // 5. Concurrent simultaneous triggers execute once, duplicate skipped
+    const [c1, c2] = await Promise.all([
+      e2.executeWorkflow({ workflowId: wf.id, idempotencyKey: "race-key-9" }),
+      e2.executeWorkflow({ workflowId: wf.id, idempotencyKey: "race-key-9" }),
+    ]);
+    assert.equal([c1, c2].filter((x) => x.duplicate).length, 1);
+
+    // 6. Simulate crash leaving an execution stuck in RUNNING with an in_flight trigger record
+    const raw = JSON.parse(readFileSync(statePath, "utf8"));
+    raw.executions.push({
+      executionId: "exec-crashed-1",
+      workflowId: wf.id,
+      workflowName: wf.name,
+      workflowVersion: wf.version,
+      triggerSource: "manual",
+      triggerKey: "crashed-trigger-1",
+      status: "RUNNING",
+      startedAt: new Date().toISOString(),
+      finishedAt: null,
+      stepResults: [],
+      checkpoint: { nextIndex: 0, inFlightStep: { stepId: "s1", action: "organize.execute" } },
+      verified: false,
+    });
+    raw.triggerRecords["crashed-trigger-1"] = {
+      triggerKey: "crashed-trigger-1",
+      executionId: "exec-crashed-1",
+      workflowId: wf.id,
+      workflowVersion: wf.version,
+      status: "in_flight",
+      startedAt: new Date().toISOString(),
+      finishedAt: null,
+    };
+    writeFileSync(statePath, JSON.stringify(raw));
+
+    const e3 = makeEngine();
+    const ov = e3.getOverview();
+    const crashed = ov.executions.find((e) => e.executionId === "exec-crashed-1");
+    assert.equal(crashed.status, "RECOVERY_REQUIRED", "interrupted run must reconcile to RECOVERY_REQUIRED");
+    assert.equal(crashed.verified, false);
+    const replayAttempt = await e3.executeWorkflow({ workflowId: wf.id, idempotencyKey: "crashed-trigger-1" });
+    assert.equal(replayAttempt.skipped, true, "uncertain interrupted trigger must NEVER auto-replay");
+    assert.equal(replayAttempt.priorStatus, "recovery_required");
+
+    // 7. Changed workflow version refuses resume of older checkpoint
+    const wfV = e3.createWorkflow({
+      name: "Versioned",
+      steps: [
+        { id: "s1", action: "tasks.list" },
+        { id: "s2", action: "approval.gate" },
+        { id: "s3", action: "summary.build" },
+      ],
+    });
+    const paused = await e3.executeWorkflow({ workflowId: wfV.id, approved: false });
+    assert.equal(paused.status, "AWAITING_APPROVAL");
+    e3.updateWorkflow(wfV.id, { steps: [{ id: "s1", action: "reminders.list" }] }, "Changed steps");
+    await assert.rejects(
+      () => e3.executeWorkflow({ workflowId: wfV.id, approved: true, resumeExecutionId: paused.executionId }),
+      /workflow changed from v1 to v2/i,
+    );
+  });
+});
+
+test("Phase 6 Step 0: report.save performs real SHA-256 verification and distinguishes optional vs required skips", async () => {
+  await withTemp(async (dir) => {
+    let wfState = null;
+    const engine = createWorkflowEngine({
+      loadState: () => wfState,
+      saveState: (s) => { wfState = s; },
+      services: {
+        loadTasks: () => [{ id: "t1", text: "Write docs", done: false }],
+        isApprovedFolder: (p) => String(p).startsWith(dir),
+      },
+    });
+
+    // 1. Optional missing folder -> skipped (NOT verified) -> COMPLETED_UNVERIFIED
+    const wfOpt = engine.createWorkflow({
+      name: "OptionalReport",
+      steps: [
+        { id: "s1", action: "summary.build", required: true },
+        { id: "s2", action: "report.save", args: { folder: "" }, required: false },
+      ],
+    });
+    const exOpt = await engine.executeWorkflow({ workflowId: wfOpt.id });
+    const rOpt = exOpt.stepResults.find((r) => r.action === "report.save");
+    assert.equal(rOpt.status, "skipped");
+    assert.equal(rOpt.verified, false, "skipped report step must NEVER be marked verified");
+
+    // 2. Required missing folder -> FAILED (never verified!)
+    const wfReq = engine.createWorkflow({
+      name: "RequiredReport",
+      steps: [
+        { id: "s1", action: "summary.build", required: true },
+        { id: "s2", action: "report.save", args: { folder: "" }, required: true },
+      ],
+    });
+    const exReq = await engine.executeWorkflow({ workflowId: wfReq.id });
+    assert.equal(exReq.status, "PARTIALLY_COMPLETED");
+    assert.equal(exReq.verified, false);
+
+    // 3. Real approved report write -> fsynced + SHA-256 verified!
+    const wfSave = engine.createWorkflow({
+      name: "SaveReal",
+      steps: [
+        { id: "s1", action: "tasks.list", required: true },
+        { id: "s2", action: "summary.build", required: true },
+        { id: "s3", action: "report.save", args: { folder: dir, fileName: "verified-report.md" }, required: true },
+      ],
+    });
+    const exSave = await engine.executeWorkflow({ workflowId: wfSave.id });
+    assert.equal(exSave.status, "VERIFIED");
+    assert.equal(exSave.verified, true);
+    const savedStep = exSave.stepResults.find((r) => r.action === "report.save");
+    assert.match(savedStep.evidence, /sha256:/);
+    assert.match(savedStep.evidence, /fsynced/);
+    assert.equal(existsSync(join(dir, "verified-report.md")), true);
+
+    // 4. Re-running to same path refuses silent overwrite!
+    const exDup = await engine.executeWorkflow({ workflowId: wfSave.id });
+    assert.equal(exDup.verified, false);
+    assert.match(exDup.stepResults.find((r) => r.action === "report.save").error, /already exists/i);
+  });
+});
