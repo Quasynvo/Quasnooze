@@ -13,7 +13,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { constants, existsSync, lstatSync, realpathSync, statSync } from "node:fs";
 import { open, readdir } from "node:fs/promises";
-import { basename, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, extname, join, relative, resolve, sep } from "node:path";
 import { decodeEntities, extract, stripTags, unzipEntry } from "./attachments.js";
 import { SKIP_DIRS } from "./scan.js";
 import { citedIds, validateCitations } from "./citations.js";
@@ -693,16 +693,22 @@ export function createDocumentLibrary({ loadState, saveState }) {
     const folder = isPathAllowed(targetPath, state.folders);
     if (!folder) throw new Error("Access denied: file is outside approved document folders.");
     const full = resolve(String(targetPath));
-    if (!existsSync(full)) {
-      docs.delete(full);
-      return { deleted: true, stale: true, path: full, message: "This file was deleted or moved since indexing." };
+    let handle;
+    try {
+      handle = await open(full, constants.O_RDONLY | (constants.O_NOFOLLOW || 0));
+    } catch (err) {
+      if (err && err.code === "ENOENT") {
+        docs.delete(full);
+        return { deleted: true, stale: true, path: full, message: "This file was deleted or moved since indexing." };
+      }
+      if (err && err.code === "ELOOP") {
+        throw new Error("Only regular files can be previewed.");
+      }
+      throw err;
     }
-    const lstat = lstatSync(full);
-    if (lstat.isSymbolicLink() || !lstat.isFile()) throw new Error("Only regular files can be previewed.");
-
-    const handle = await open(full, constants.O_RDONLY | (constants.O_NOFOLLOW || 0));
     try {
       const stat = await handle.stat();
+      if (!stat.isFile()) throw new Error("Only regular files can be previewed.");
       if (stat.size > LIBRARY_LIMITS.maxFileBytes) throw new Error("File exceeds preview limit.");
       const buf = Buffer.alloc(stat.size);
       if (stat.size > 0) await handle.read(buf, 0, stat.size, 0);

@@ -195,7 +195,7 @@ jobs:
           $memAfter = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/memory"
           if (-not ($memAfter.facts | Where-Object { $_.text -like "*Prefers dark mode*" })) { throw "UPGRADE LOST memory fact!" }
           $remAfter = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/reminders"
-          if (-not ($remAfter | Where-Object { $_.text -eq "Upgrade test reminder" })) { throw "UPGRADE LOST reminder!" }
+          if (-not ($remAfter.pending | Where-Object { $_.text -eq "Upgrade test reminder" })) { throw "UPGRADE LOST reminder!" }
           $onbAfter = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/onboarding"
           if ($onbAfter.state.completed -ne $true) { throw "UPGRADE LOST onboarding preferences!" }
           $calAfter = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/voice/calibration"
