@@ -5,6 +5,9 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "no
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createServer } from "node:net";
+import { createDocumentLibrary } from "../src/document-library.js";
+import { createFileOrganizer } from "../src/file-organizer.js";
+import { createWorkflowEngine } from "../src/workflows.js";
 import { createBetaFlagshipDemo } from "../src/beta-flagship.js";
 
 function freePort() {
@@ -145,18 +148,34 @@ test("Phase 9F: real backend handles model-offline readiness, demo isolation, co
   }
 });
 
-test("Phase 9F: flagship demo detects file modified externally after propose", () => {
+test("Phase 9F / 10: flagship demo detects file modified externally after propose via production organizer planHash", async () => {
   const dir = mkdtempSync(join(tmpdir(), "quasnooze-p9f-mod-"));
+  let ds = null; let os = null; let ws = null;
   try {
-    const flagship = createBetaFlagshipDemo({ dataDir: dir });
-    const prop = flagship.propose({ ollamaReachable: false });
+    const docLibrary = createDocumentLibrary({ loadState: () => ds, saveState: (x) => { ds = structuredClone(x); } });
+    const fileOrganizer = createFileOrganizer({ loadState: () => os, saveState: (x) => { os = structuredClone(x); } });
+    const workflowStudio = createWorkflowEngine({
+      loadState: () => ws,
+      saveState: (x) => { ws = structuredClone(x); },
+      services: {
+        docSearch: (o) => docLibrary.search(o),
+        docCompare: (o) => docLibrary.compare(o),
+        organizePlan: (o) => fileOrganizer.createPlan(o),
+        organizeExecute: (o) => fileOrganizer.executePlan(o),
+        hasOrganizeFolder: (id) => fileOrganizer.getOverview().folders.some((f) => f.id === id),
+        isApprovedFolder: (p) => fileOrganizer.getOverview().folders.some((f) => String(p).startsWith(f.path)),
+      },
+    });
+    const flagship = createBetaFlagshipDemo({ dataDir: dir, docLibrary, fileOrganizer, workflowStudio });
+    const prop = await flagship.propose({ ollamaReachable: false });
     // Simulate external user edit after preview
     const target = join(flagship.sandboxDir, "files", "bench-project-v2.md");
     writeFileSync(target, "EXTERNALLY MODIFIED BY USER\n");
-    const res = flagship.executeApproved({ planId: prop.planId, approved: true });
-    assert.equal(res.report.allVerified, false, "SHA-256 verification must catch external modification");
-    const moved = readFileSync(join(flagship.sandboxDir, "files", "project-docs", "bench-project-v2.md"), "utf8");
-    assert.equal(moved, "EXTERNALLY MODIFIED BY USER\n", "user edit must be preserved without silent overwrite");
+    const res = await flagship.executeApproved({ planId: prop.executionId, approved: true });
+    const execStep = res.report.stepSummary.find((s) => s.action === "organize.execute");
+    assert.ok(execStep && /skipped 1/i.test(execStep.evidence), `expected skipped 1 for externally modified file, got: ${execStep?.evidence}`);
+    assert.equal(existsSync(target), true, "externally modified file must remain untouched at original path");
+    assert.equal(readFileSync(target, "utf8"), "EXTERNALLY MODIFIED BY USER\n", "user edit must be preserved without silent overwrite");
     assert.equal(flagship.cleanup().sandboxRemoved, true);
     assert.equal(existsSync(flagship.sandboxDir), false);
   } finally {

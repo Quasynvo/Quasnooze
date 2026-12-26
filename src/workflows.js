@@ -15,7 +15,7 @@
  *   - Imported workflows remain disabled until reviewed.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { closeSync, fsyncSync, fstatSync, mkdirSync, openSync, readSync, unlinkSync, writeSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, fstatSync, mkdirSync, openSync, readSync, unlinkSync, writeSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { isProtectedPath, isSensitiveEnvFile, isWithin } from "./path-containment.js";
 import { DAYS, parseCadence } from "./schedules.js";
@@ -919,7 +919,12 @@ export function createWorkflowEngine({
       }
       case "docs.search": {
         if (!services.docSearch) return { ok: false, verified: false, error: "Document Intelligence unavailable." };
-        const res = await services.docSearch({ query: String(args.query || ""), days: Number(args.days || 0), limit: Number(args.limit || 5) });
+        const res = await services.docSearch({
+          query: String(args.query || ""),
+          days: Number(args.days || 0),
+          limit: Number(args.limit || 5),
+          ...(args.folderId ? { folderId: String(args.folderId) } : {}),
+        });
         const hits = res.hits || [];
         return {
           ok: true,
@@ -942,7 +947,12 @@ export function createWorkflowEngine({
       }
       case "organize.plan": {
         if (!services.organizePlan) return { ok: false, verified: false, error: "File organizer unavailable." };
-        const plan = await services.organizePlan({ folderId: String(args.folderId || ""), strategy: String(args.strategy || "category") });
+        const plan = await services.organizePlan({
+          folderId: String(args.folderId || ""),
+          strategy: String(args.strategy || "category"),
+          ...(args.request ? { request: String(args.request) } : {}),
+          ...(args.excludeExts ? { excludeExts: Array.isArray(args.excludeExts) ? args.excludeExts : String(args.excludeExts).split(",").map((s) => s.trim()).filter(Boolean) } : {}),
+        });
         ctx.lastPlan = plan;
         return {
           ok: Boolean(plan?.planId),

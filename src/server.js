@@ -30,6 +30,7 @@ import { timingSafeEqual, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join, normalize, extname, resolve, sep } from "node:path";
 import { networkInterfaces } from "node:os";
+import { monitorEventLoopDelay } from "node:perf_hooks";
 import { extract, putAttachment, takeAttachments, MAX_BYTES } from "./attachments.js";
 import { config } from "./config.js";
 import { brain, modelCommand } from "./brain.js";
@@ -105,19 +106,9 @@ const betaDemo = createBetaDemoManager({
 
 const betaFlagship = createBetaFlagshipDemo({
   dataDir: config.dataDir,
-  addWorkflow: (wf) => {
-    const st = loadWorkflowsState() || { workflows: [], runs: [], schedulesPaused: false };
-    const list = Array.isArray(st.workflows) ? st.workflows : [];
-    st.workflows = [...list.filter((w) => w.id !== wf.id), wf];
-    saveWorkflowsState(st);
-  },
-  deleteWorkflow: (id) => {
-    const st = loadWorkflowsState() || { workflows: [], runs: [], schedulesPaused: false };
-    if (Array.isArray(st.workflows)) {
-      st.workflows = st.workflows.filter((w) => w.id !== id);
-      saveWorkflowsState(st);
-    }
-  },
+  docLibrary,
+  fileOrganizer,
+  workflowStudio,
 });
 
 import { registerSender } from "./outbound.js";
@@ -138,6 +129,9 @@ const MIME = {
 };
 
 const started = Date.now();
+const backendLoopDelay = monitorEventLoopDelay({ resolution: 20 });
+backendLoopDelay.enable();
+let prevBackendCpu = process.cpuUsage();
 export const status = { channels: {} };
 
 /* ────────────────────────── live event bus ─────────────────────────────── */
@@ -1492,6 +1486,29 @@ async function handleApi(req, res, url) {
     return json(res, 405, { error: "Use GET, POST or DELETE." });
   }
 
+  if (path === "/api/beta/runtime-stats" && req.method === "GET") {
+    const mem = process.memoryUsage();
+    const cpuDelta = process.cpuUsage(prevBackendCpu);
+    prevBackendCpu = process.cpuUsage();
+    const stats = {
+      source: "quasnooze_backend_process",
+      pid: process.pid,
+      platform: process.platform,
+      uptimeSec: Math.round(process.uptime() * 10) / 10,
+      rssMb: Math.round((mem.rss / 1048576) * 100) / 100,
+      heapUsedMb: Math.round((mem.heapUsed / 1048576) * 100) / 100,
+      cpuUserMs: Math.round(cpuDelta.user / 1000),
+      cpuSystemMs: Math.round(cpuDelta.system / 1000),
+      eventLoopP50Ms: Math.round((backendLoopDelay.percentile(50) / 1e6) * 100) / 100,
+      eventLoopP99Ms: Math.round((backendLoopDelay.percentile(99) / 1e6) * 100) / 100,
+      activeHandles: typeof process._getActiveHandles === "function" ? process._getActiveHandles().length : null,
+      activeRequests: typeof process._getActiveRequests === "function" ? process._getActiveRequests().length : null,
+      pendingApprovals: pendingApprovals().length,
+    };
+    backendLoopDelay.reset();
+    return json(res, 200, stats);
+  }
+
   if (path === "/api/beta/flagship-demo") {
     if (req.method === "GET") return json(res, 200, betaFlagship.status());
     if (req.method === "POST") {
@@ -1503,14 +1520,18 @@ async function handleApi(req, res, url) {
             calibration: loadVoiceCalibration(),
             rootDir: ROOT,
           });
-          const state = betaFlagship.propose({ ollamaReachable: diag.ollama?.reachable === true });
+          const state = await betaFlagship.propose({ ollamaReachable: diag.ollama?.reachable === true });
           return json(res, 200, state);
         }
         if (body?.action === "execute") {
-          const state = betaFlagship.executeApproved({ planId: body.planId, approved: body.approved });
+          const state = await betaFlagship.executeApproved({ planId: body.planId, approved: body.approved });
           return json(res, 200, state);
         }
-        return json(res, 400, { error: "Use action: propose or execute (with planId and approved: true)." });
+        if (body?.action === "undo") {
+          const undone = await betaFlagship.undoLast();
+          return json(res, 200, { ok: true, undone });
+        }
+        return json(res, 400, { error: "Use action: propose, execute (with planId and approved: true), or undo." });
       } catch (err) {
         return json(res, 400, { error: err.message });
       }
