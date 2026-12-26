@@ -24,6 +24,7 @@ import {
   startIsolatedQuasnoozeServer,
 } from "./evaluate-ai.js";
 import { percentile } from "./benchmark-real.js";
+import { localEvalFetch } from "./eval-http.js";
 
 const DEFAULT_SUITE = join("test-fixtures", "ai-eval", "v1", "acceptance-30.json");
 const DEFAULT_OUT = join("reports", "acceptance-report.json");
@@ -51,12 +52,7 @@ function parseArgs(argv) {
 }
 
 async function apiJson(baseUrl, path, { method = "GET", body = undefined } = {}) {
-  const res = await fetch(`${baseUrl}${path}`, {
-    method,
-    headers: body !== undefined ? { "content-type": "application/json" } : {},
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(15_000),
-  });
+  const res = await localEvalFetch(baseUrl, path, { method, body, timeoutMs: 15_000 });
   const data = await res.json().catch(() => ({}));
   return { ok: res.ok, status: res.status, data };
 }

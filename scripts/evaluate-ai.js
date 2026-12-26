@@ -28,6 +28,7 @@ import os from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import { computeThroughput, percentile } from "./benchmark-real.js";
+import { localEvalFetch, serializeEvaluationReport } from "./eval-http.js";
 import {
   evaluateScenario,
   OUTCOMES,
@@ -218,11 +219,11 @@ export async function callProductionChat({ baseUrl, text, sessionId = "eval-sess
   const { value: result, elapsedMs: requestMs } = await measureAsyncDuration(async () => {
     let res;
     try {
-      res = await fetch(`${baseUrl}/api/chat`, {
+      res = await localEvalFetch(baseUrl, "/api/chat", {
         method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ text, sessionId }),
-        signal: AbortSignal.timeout(timeoutMs),
+        body: { text, sessionId },
+        allowedFields: ["text", "sessionId"],
+        timeoutMs,
       });
     } catch (err) {
       const timedOut = err?.name === "TimeoutError";
@@ -458,12 +459,7 @@ export function isCheckpointCompatible(cpManifest, currentManifest) {
 }
 
 async function apiJson(baseUrl, path, { method = "GET", body = undefined } = {}) {
-  const res = await fetch(`${baseUrl}${path}`, {
-    method,
-    headers: body !== undefined ? { "content-type": "application/json" } : {},
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(15_000),
-  });
+  const res = await localEvalFetch(baseUrl, path, { method, body, timeoutMs: 15_000 });
   const data = await res.json().catch(() => ({}));
   return { ok: res.ok, status: res.status, data };
 }
@@ -707,11 +703,11 @@ async function runDirectOllamaPrompt({ url, model, scenario, timeoutMs, contextL
   ].filter(Boolean).join("\n\n");
 
   const { value: data, elapsedMs: totalMs } = await measureAsyncDuration(async () => {
-    const res = await fetch(`${url}/api/generate`, {
+    const res = await localEvalFetch(url, "/api/generate", {
       method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ model, prompt, stream: false, options: { temperature, num_ctx: contextLength } }),
-      signal: AbortSignal.timeout(timeoutMs),
+      body: { model, prompt, stream: false, options: { temperature, num_ctx: contextLength } },
+      allowedFields: ["model", "prompt", "stream", "options"],
+      timeoutMs,
     });
     if (!res.ok) throw new Error(`Ollama HTTP ${res.status}`);
     return await res.json();
@@ -1039,13 +1035,13 @@ async function main() {
     schemaVersion: 3,
     scorerVersion: SCORER_VERSION,
     promptVersion: PROMPT_VERSION,
-    liveModelUsed,
-    ollamaAvailable: probe.available,
-    ollamaVersion: probe.version || null,
+    liveModelUsed: Boolean(liveModelUsed),
+    ollamaAvailable: Boolean(probe.available),
+    ollamaVersion: probe.version ? String(probe.version) : null,
     coverage,
     runs,
   };
-  writeFileSync(opts.outJson, JSON.stringify(report, null, 2), "utf8");
+  writeFileSync(opts.outJson, serializeEvaluationReport(report), "utf8");
   writeFileSync(opts.outHtml, renderDashboardHtml(report), "utf8");
   console.log(JSON.stringify({
     liveModelUsed,

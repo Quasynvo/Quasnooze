@@ -15,6 +15,7 @@ import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import os from "node:os";
 import { performance } from "node:perf_hooks";
+import { localEvalFetch, serializeEvaluationReport } from "./eval-http.js";
 
 function parseArgs(argv) {
   const opts = {
@@ -329,24 +330,24 @@ async function main() {
   if (!opts.fixture) {
     let tags;
     try {
-      const res = await fetch(`${opts.url}/api/tags`, { signal: AbortSignal.timeout(4000) });
+      const res = await localEvalFetch(opts.url, "/api/tags", { timeoutMs: 4000 });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       tags = await res.json();
     } catch (err) {
       const blocked = {
         status: "BLOCKED",
         mode: "real",
-        reason: `Ollama unreachable at ${opts.url} (${err.message}). No real-model numbers fabricated.`,
+        reason: `Ollama unreachable at ${opts.url} (${String(err.message || err)}). No real-model numbers fabricated.`,
         environment: env,
         windowsPowerShellCommand: `ollama serve; npm run benchmark:real -- --model ${opts.model} --out benchmark-real.json`,
       };
-      if (opts.out) writeFileSync(opts.out, JSON.stringify(blocked, null, 2));
-      console.log(opts.json ? JSON.stringify(blocked, null, 2) : `BLOCKED: ${blocked.reason}\nRun on Windows/local host: ${blocked.windowsPowerShellCommand}`);
+      if (opts.out) writeFileSync(opts.out, serializeEvaluationReport(blocked), "utf8");
+      console.log(opts.json ? serializeEvaluationReport(blocked) : `BLOCKED: ${blocked.reason}\nRun on Windows/local host: ${blocked.windowsPowerShellCommand}`);
       process.exit(2);
     }
     const found = (tags.models || []).find((m) => m.name === opts.model || m.model === opts.model);
     if (!found) {
-      const installed = (tags.models || []).map((m) => m.name);
+      const installed = (tags.models || []).map((m) => String(m.name || "")).filter(Boolean);
       const blocked = {
         status: "BLOCKED",
         mode: "real",
@@ -355,8 +356,8 @@ async function main() {
         environment: env,
         pullCommand: `ollama pull ${opts.model}`,
       };
-      if (opts.out) writeFileSync(opts.out, JSON.stringify(blocked, null, 2));
-      console.log(opts.json ? JSON.stringify(blocked, null, 2) : `BLOCKED: ${blocked.reason}\nInstall: ${blocked.pullCommand}\nInstalled: ${installed.join(", ") || "(none)"}`);
+      if (opts.out) writeFileSync(opts.out, serializeEvaluationReport(blocked), "utf8");
+      console.log(opts.json ? serializeEvaluationReport(blocked) : `BLOCKED: ${blocked.reason}\nInstall: ${blocked.pullCommand}\nInstalled: ${installed.join(", ") || "(none)"}`);
       process.exit(2);
     }
     env.quantization = found?.details?.quantization_level || null;
@@ -445,9 +446,9 @@ async function main() {
     scenarios: results,
   };
 
-  if (opts.out) writeFileSync(opts.out, JSON.stringify(report, null, 2));
+  if (opts.out) writeFileSync(opts.out, serializeEvaluationReport(report), "utf8");
   if (opts.json) {
-    console.log(JSON.stringify(report, null, 2));
+    console.log(serializeEvaluationReport(report));
   } else {
     console.log(`\nQuasnooze Real AI Benchmark [${report.mode.toUpperCase()}] — ${report.status}`);
     console.log(`  model: ${env.model}${env.quantization ? ` (${env.quantization})` : ""} · host: ${env.platform}/${env.arch} · RAM ${env.ramGb} GB · commit ${env.commit}`);

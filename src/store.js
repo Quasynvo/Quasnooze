@@ -40,9 +40,9 @@ function atomicWrite(path, text, { validated = false } = {}) {
   }
   if (typeof text !== "string") throw new TypeError("atomicWrite expects a string");
 
-  // Round-trip raw external payloads when they claim to be JSON. Internal
-  // callers that just ran JSON.stringify() pass { validated: true } to avoid
-  // re-parsing multi-megabyte strings on the main thread.
+  // Generic atomic persistence primitive (owner-only 0o600 + fchmodSync + fsyncSync + rename).
+  // Domain-specific schema validation is performed by callers before passing data here;
+  // untrusted external JSON strings are additionally round-trip parsed below.
   if (!validated && (text.trimStart().startsWith("{") || text.trimStart().startsWith("["))) {
     JSON.parse(text);
   }
