@@ -7,7 +7,7 @@
  * completely removed.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 export const DEMO_STEPS = Object.freeze([
@@ -109,7 +109,10 @@ export function createBetaDemoManager({ dataDir, saveTask, addReminder, remember
         const full = join(dir, entry.name);
         const r = rel ? `${rel}/${entry.name}` : entry.name;
         if (entry.isDirectory()) walk(full, r);
-        else results.push({ rel: r, full, size: statSync(full).size, sha256: sha256(readFileSync(full)) });
+        else {
+          const buf = readFileSync(full);
+          results.push({ rel: r, full, size: buf.length, sha256: sha256(buf) });
+        }
       }
     }
     walk(filesDir, "");

@@ -904,6 +904,8 @@ async function captureStateShots(browser, origin, outDir, shots) {
       '|---|---:|---:|---:|---:|',
       ...perf.map((p) => `| \`${p.page}\` | ${p.fcpMs ?? 'n/a'} | ${p.loadMs ?? 'n/a'} | ${p.cls} | ${p.longTasks ?? 'n/a'} |`),
       '',
+      `- **Organizer 5-run cold FCP probe:** median **${organizerFcpProbe.medianMs ?? 'n/a'} ms**, p95 **${organizerFcpProbe.p95Ms ?? 'n/a'} ms**, samples: \`[${organizerFcpProbe.samplesMs.join(', ')}]\``,
+      '',
     ];
 
     if (darkViolations.length || lightViolations.length) {
