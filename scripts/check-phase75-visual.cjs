@@ -253,7 +253,7 @@ async function auditContrastInPage(page, meta) {
       if (!directText) continue;
 
       // Ignore single-character decorative symbols/arrows/emoji icons
-      if (/^[\s\u2190-\u21FF\u2600-\u27BF\u2300-\u23FF\u25A0-\u25FF\u2200-\u22FF\uD800-\uDFFF×+−•·◎↳∿▤⊞⇄✓◈↗⚙＋↑✧☰👂🔈🧠📎🎙️➤⏹️✕]+$/u.test(directText)) {
+      if (/^[\s\u2190-\u21FF\u2600-\u27BF\u2300-\u23FF\u25A0-\u25FF\u2200-\u22FF\uD800-\uDFFF×+−•·◎↳∿▤⊞⇄✓◈↗⚙＋↑✧☰👂🔈🧠📎🎙➤⏹✕️]+$/u.test(directText)) {
         continue;
       }
 
