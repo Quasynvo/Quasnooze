@@ -230,6 +230,7 @@ function readJsonFile(filePath, fallback) {
     passed.push('Journey 5: Reminder create, inline edit, cancel & reminders.json persistence verified');
 
     // Journey 11 (UI): Empty task validation error shown honestly
+    await chat.locator('#tabTasks').click();
     await chat.locator('#taskForm button[type="submit"]').click();
     await chat.locator('#drawerError').getByText(/Enter a task title/).waitFor();
     passed.push('Journey 11 (UI): Invalid empty form shows inline alert without crashing');

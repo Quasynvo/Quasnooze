@@ -134,8 +134,17 @@
     }
   }
 
+  function restorePaletteFocus() {
+    var target = paletteLastFocus;
+    paletteLastFocus = null;
+    if (target && typeof target.focus === "function" && document.contains(target)) {
+      target.focus();
+    }
+  }
+
   function closePalette(dlg) {
     if (dlg && dlg.open) dlg.close();
+    restorePaletteFocus();
   }
 
   function buildPalette() {
@@ -272,11 +281,7 @@
     });
 
     dlg.addEventListener("close", function () {
-      var target = paletteLastFocus;
-      paletteLastFocus = null;
-      if (target && typeof target.focus === "function" && document.contains(target)) {
-        target.focus();
-      }
+      restorePaletteFocus();
     });
 
     dlg.addEventListener("click", function (e) {

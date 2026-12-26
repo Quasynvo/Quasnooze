@@ -55,7 +55,7 @@ catch { ({ chromium } = require('playwright-core')); }
     const noMicPosts = () => assert.equal(posts.filter(p => ['listen', 'mute'].includes(p.body.control)).length, 0);
     await page.keyboard.press('Tab'); assert.equal(await active(), '#overview'); // skip-to-content link
     await page.keyboard.press('Tab'); assert.equal(await active(), '#overview'); // Home nav link
-    await page.keyboard.press('Tab'); assert.equal(await active(), '/index.html');
+    await page.keyboard.press('Tab'); assert.equal(await active(), 'historyLink'); // Assistant link (has id="historyLink")
     await page.keyboard.press('Tab'); assert.equal(await active(), '/cosmic.html');
     await page.keyboard.press('Tab'); assert.equal(await active(), '/voice-setup.html');
     await page.keyboard.press('Tab'); assert.equal(await active(), '/documents.html');
