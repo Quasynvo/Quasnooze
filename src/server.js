@@ -12,6 +12,9 @@ import {
 import { createDocumentLibrary } from "./document-library.js";
 import { createFileOrganizer } from "./file-organizer.js";
 import { createWorkflowEngine } from "./workflows.js";
+import { createBetaFeedbackStore, FEEDBACK_CATEGORIES, EXCLUDED_BY_DEFAULT } from "./beta-feedback.js";
+import { createBetaMetricsStore } from "./beta-metrics.js";
+import { createBetaDemoManager } from "./beta-demo.js";
 import { spawnSync } from "node:child_process";
 import { ROOT } from "./config.js";
 /**
@@ -73,6 +76,32 @@ const workflowStudio = createWorkflowEngine({
     },
   },
 });
+const betaFeedback = createBetaFeedbackStore(config.dataDir);
+const betaMetrics = createBetaMetricsStore(config.dataDir);
+const betaDemo = createBetaDemoManager({
+  dataDir: config.dataDir,
+  saveTask,
+  listTasks: loadTasks,
+  forgetTask: deleteTask,
+  addReminder,
+  removeReminder,
+  remember,
+  forgetMemory: (fact) => forget(fact),
+  addWorkflow: (wf) => {
+    const st = loadWorkflowsState() || { workflows: [], runs: [], schedulesPaused: false };
+    const list = Array.isArray(st.workflows) ? st.workflows : [];
+    st.workflows = [...list.filter((w) => w.id !== wf.id), wf];
+    saveWorkflowsState(st);
+  },
+  deleteWorkflow: (id) => {
+    const st = loadWorkflowsState() || { workflows: [], runs: [], schedulesPaused: false };
+    if (Array.isArray(st.workflows)) {
+      st.workflows = st.workflows.filter((w) => w.id !== id);
+      saveWorkflowsState(st);
+    }
+  },
+});
+
 import { registerSender } from "./outbound.js";
 import { normalizeStages, stats as turnStats } from "./telemetry.js";
 import { costSummary, costLedger, spendState } from "./cost.js";
@@ -1316,6 +1345,133 @@ async function handleApi(req, res, url) {
     if (req.method === "DELETE") {
       const id = url.searchParams.get("id");
       return json(res, 200, { removed: id ? deleteTask(id) : 0 });
+    }
+    return json(res, 405, { error: "Use GET, POST or DELETE." });
+  }
+
+  if (path === "/api/beta/readiness" && req.method === "GET") {
+    const diag = await collectSystemDiagnostics({
+      config,
+      calibration: loadVoiceCalibration(),
+      rootDir: ROOT,
+    });
+    const onboarding = loadOnboardingState() || defaultOnboardingState();
+    const calibration = loadVoiceCalibration();
+    const ollamaOk = diag.ollama?.reachable === true;
+    const modelPresent = ollamaOk && Array.isArray(diag.ollama?.models) && diag.ollama.models.length > 0;
+    const localVoice = Array.isArray(diag.voiceProviders) && diag.voiceProviders.some((p) => p.local && p.available);
+    const items = [
+      { id: "service", label: "Quasnooze local service", ok: true, detail: "Running on this computer." },
+      { id: "ollama", label: "Local AI engine (Ollama)", ok: ollamaOk, detail: ollamaOk ? "Reachable on localhost." : "Not running — start Ollama for open-ended AI chat.", fix: "Install or start Ollama, then click Re-check." },
+      { id: "model", label: "Local AI model installed", ok: modelPresent, detail: modelPresent ? `${diag.ollama.models.length} model(s) installed.` : "No local model detected yet.", fix: "Pull a recommended model (e.g. ollama pull qwen3:4b) or use Setup." },
+      { id: "voice", label: "Local voice engine", ok: localVoice, detail: localVoice ? "At least one local voice option is available." : "Voice is optional — typed chat always works.", fix: "Run Voice Calibration or start Quasnooze Desktop on Windows." },
+    ];
+    return json(res, 200, {
+      readyForChat: ollamaOk && modelPresent,
+      readyWithoutModel: true,
+      summary: ollamaOk && modelPresent
+        ? "Ready for local AI chat, tools, documents, file organization, and workflows."
+        : "Core tools work now (tasks, reminders, memory, documents, file organizer, workflows). Start Ollama and install a model for open-ended AI answers.",
+      items,
+      worksWithoutModel: [
+        "Time, date, and calculator",
+        "Tasks, reminders, and local memory",
+        "Private document search and citations",
+        "Preview-first file organization and undo",
+        "Manual workflows and verification receipts",
+      ],
+      permissions: onboarding.permissions,
+      privacy: {
+        localOnly: calibration?.localOnly !== false,
+        telemetry: false,
+      },
+      technical: {
+        provider: config.provider,
+        model: config.model,
+        platform: diag.system?.platform || process.platform,
+        memoryGb: diag.system?.totalMemoryGb ?? null,
+        ollamaModels: diag.ollama?.models || [],
+      },
+    });
+  }
+
+  if (path === "/api/beta/feedback") {
+    if (req.method === "GET") {
+      return json(res, 200, { categories: FEEDBACK_CATEGORIES, excludedByDefault: EXCLUDED_BY_DEFAULT, entries: betaFeedback.list() });
+    }
+    if (req.method === "POST") {
+      const body = await readBody(req, 16_000);
+      try {
+        const entry = betaFeedback.add(body, { model: config.model, appVersion: "1.0.0" });
+        betaMetrics.recordEvent("feature_used", { feature: "beta_feedback" });
+        return json(res, 201, { entry });
+      } catch (err) {
+        return json(res, 400, { error: err.message });
+      }
+    }
+    if (req.method === "DELETE") {
+      const id = url.searchParams.get("id");
+      if (id) return json(res, 200, { removed: betaFeedback.remove(id) });
+      betaFeedback.clear();
+      return json(res, 200, { cleared: true });
+    }
+    return json(res, 405, { error: "Use GET, POST or DELETE." });
+  }
+
+  if (path === "/api/beta/feedback/export" && req.method === "POST") {
+    const body = await readBody(req, 8_000);
+    const includeDiagnostics = body?.includeDiagnostics === true;
+    const diagnostics = includeDiagnostics
+      ? await collectSystemDiagnostics({ config, calibration: loadVoiceCalibration(), rootDir: ROOT })
+      : null;
+    const pkg = betaFeedback.buildExportPackage({
+      entryIds: Array.isArray(body?.entryIds) ? body.entryIds : null,
+      includeDiagnostics,
+      diagnostics,
+      appVersion: "1.0.0",
+      model: config.model,
+    });
+    return json(res, 200, pkg);
+  }
+
+  if (path === "/api/beta/metrics") {
+    if (req.method === "GET") return json(res, 200, betaMetrics.summary());
+    if (req.method === "POST") {
+      const body = await readBody(req, 4_000);
+      if (typeof body?.enabled === "boolean") betaMetrics.setEnabled(body.enabled);
+      if (typeof body?.event === "string") betaMetrics.recordEvent(body.event, body.payload || {});
+      return json(res, 200, betaMetrics.summary());
+    }
+    if (req.method === "DELETE") {
+      betaMetrics.clear();
+      return json(res, 200, betaMetrics.summary());
+    }
+    return json(res, 405, { error: "Use GET, POST or DELETE." });
+  }
+
+  if (path === "/api/beta/demo") {
+    if (req.method === "GET") return json(res, 200, betaDemo.status());
+    if (req.method === "POST") {
+      const body = await readBody(req, 4_000);
+      try {
+        if (body?.action === "start" || body?.action === "restart") {
+          const state = betaDemo.start();
+          betaMetrics.recordEvent("feature_used", { feature: "beta_demo" });
+          return json(res, 200, { ...betaDemo.status(), state });
+        }
+        if (body?.action === "step" && typeof body.stepId === "string") {
+          const result = betaDemo.runStep(body.stepId);
+          betaMetrics.recordEvent(result.ok ? "operation_verified" : "operation_failed");
+          if (body.stepId === "org_undo" && result.ok) betaMetrics.recordEvent("recovery_success");
+          return json(res, 200, result);
+        }
+        return json(res, 400, { error: "Use action: start, restart, or step with stepId." });
+      } catch (err) {
+        return json(res, 400, { error: err.message });
+      }
+    }
+    if (req.method === "DELETE") {
+      return json(res, 200, betaDemo.cleanup());
     }
     return json(res, 405, { error: "Use GET, POST or DELETE." });
   }
