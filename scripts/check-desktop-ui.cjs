@@ -252,16 +252,19 @@ function mockApiRoute(page, origin, stateRef) {
       await chat.goto(`${base}/index.html`);
       await chat.locator('#memBtn').click();
       await chat.locator('#tasksView').getByText('Review invoice summary').waitFor();
+      await chat.locator('#tabReminders').click();
       await chat.locator('#remindersView').getByText(/Stand up and stretch/).waitFor();
+      await chat.locator('#tabMemory').click();
       await chat.locator('#facts').getByText(/Safe fact/).waitFor();
       assert.equal(await chat.evaluate(() => window.INJECTED), undefined, 'XSS executed in memory drawer');
       if (screenshotDir) await chat.screenshot({ path: path.join(screenshotDir, 'index-drawer-1280.png'), fullPage: true });
+      await chat.locator('#tabTasks').click();
       await chat.locator('#closeDrawer').click();
       for (const width of [1280, 768, 390]) {
         await chat.setViewportSize({ width, height: 900 });
         assert.equal(await chat.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `index.html horizontal overflow at ${width}`);
       }
-      passed.push('index.html: memory/tasks/reminders drawer, XSS-safe rendering, 1280/768/390 layout');
+      passed.push('index.html: tabbed memory/tasks/reminders/status drawer, XSS-safe rendering, 1280/768/390 layout');
     }
 
     // 4. Static Conversation Preview (cosmic.html?demo=1), Visualizer, Voice Surface & Calibration Wizard
@@ -282,6 +285,38 @@ function mockApiRoute(page, origin, stateRef) {
       }
       await p.waitForTimeout(300);
       assert.equal(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${screen.file} horizontal overflow at 1280`);
+      if (screen.file === 'voice-setup.html') {
+        const geom = await p.evaluate(() => {
+          const bar = document.getElementById('qzShellBar');
+          const main = document.querySelector('main');
+          const barRect = bar.getBoundingClientRect();
+          const mainRect = main.getBoundingClientRect();
+          const vpCenter = window.innerWidth / 2;
+          const mainCenter = mainRect.left + mainRect.width / 2;
+          return {
+            navAboveMain: barRect.bottom <= mainRect.top + 2,
+            barFullWidth: barRect.width >= window.innerWidth - 20,
+            centerOffset: Math.abs(mainCenter - vpCenter),
+            mainWidth: mainRect.width,
+            skipHref: document.querySelector('.qz-skip-link')?.getAttribute('href') || null,
+            nextVisible: Boolean(document.getElementById('nextBtn')?.getBoundingClientRect().width),
+          };
+        });
+        assert.equal(geom.navAboveMain, true, `voice-setup.html: shell bar must sit above <main> (${JSON.stringify(geom)})`);
+        assert.equal(geom.barFullWidth, true, `voice-setup.html: shell bar must span viewport width (${JSON.stringify(geom)})`);
+        assert.equal(geom.centerOffset < 20, true, `voice-setup.html: wizard must be centered (${JSON.stringify(geom)})`);
+        assert.equal(Boolean(geom.skipHref), true, 'voice-setup.html: skip link must point to a real target');
+        assert.equal(geom.nextVisible, true, 'voice-setup.html: primary Next button must be visible');
+        // Verify light theme geometry too
+        await p.locator('#qzThemeBtn').click();
+        await p.waitForTimeout(100);
+        const lightTheme = await p.evaluate(() => document.documentElement.getAttribute('data-theme'));
+        assert.equal(lightTheme, 'light');
+        assert.equal(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'voice-setup.html light overflow at 1280');
+        if (screenshotDir) await p.screenshot({ path: path.join(screenshotDir, 'voice-setup-light-1280.png'), fullPage: true });
+        await p.locator('#qzThemeBtn').click();
+        await p.waitForTimeout(100);
+      }
       if (screenshotDir) await p.screenshot({ path: path.join(screenshotDir, screen.shot), fullPage: true });
       passed.push(`${screen.file}: renders without page errors or overflow`);
       await p.close();

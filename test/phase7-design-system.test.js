@@ -61,15 +61,22 @@ test("Phase 7 shared app shell: zero innerHTML, zero external URLs, valid links 
   assert.ok(js.includes("aria-current"), "must expose aria-current on active navigation link");
   assert.ok(js.includes('e.key.toLowerCase() === "k"'), "must bind Ctrl+K / Cmd+K quick-jump palette");
 
-  // Every NAV_ITEMS href must resolve to a real HTML file in public/
+  // Every NAV_ITEMS href must resolve to a real HTML file in public/ (strip query/hash deep links)
   const hrefs = [...js.matchAll(/href:\s*"(\/[^"]+)"/g)].map((m) => m[1]);
-  assert.ok(hrefs.length >= 8, "navigation must cover all core product pages");
+  assert.ok(hrefs.length >= 10, "navigation must cover all core product destinations");
   for (const href of hrefs) {
-    const file = join("public", href.slice(1));
+    const clean = href.replace(/[?#].*$/, "");
+    const file = join("public", clean.slice(1));
     assert.equal(existsSync(file), true, `navigation target ${href} must exist at ${file}`);
   }
 
-  // All 10 HTML pages must load design-system.css and have viewport + title
+  // Phase 7.5 skip-link & palette keyboard guarantees
+  assert.equal(js.includes("body > *:first-child"), false, "skip-link must never target unrelated first-child element");
+  assert.ok(js.includes("ArrowDown") && js.includes("ArrowUp"), "command palette must support arrow-key navigation");
+  assert.ok(js.includes('role", "listbox"') && js.includes('role", "option"'), "command palette must expose listbox/option semantics");
+  assert.ok(js.includes("paletteLastFocus"), "command palette must restore focus on close");
+
+  // All 10 HTML pages must load design-system.css and have viewport + title; non-visualizer pages need explicit <main id=...>
   const pages = [
     "desktop.html", "index.html", "documents.html", "organize.html", "workflows.html",
     "onboarding.html", "voice-setup.html", "voice.html", "cosmic.html", "visualizer.html",
@@ -81,9 +88,19 @@ test("Phase 7 shared app shell: zero innerHTML, zero external URLs, valid links 
     assert.ok(/<title>[^<]+<\/title>/i.test(html), `${p} must declare a meaningful <title>`);
     if (p !== "visualizer.html") {
       assert.ok(html.includes('src="/app-shell.js"'), `${p} must load /app-shell.js`);
+      assert.ok(/<main\b[^>]*\bid=["'][^"']+["']/i.test(html), `${p} must declare an explicit id on <main> for skip-link navigation`);
     }
+  }
+
+  // Voice Calibration and Voice Chat must lay out shell bar vertically above centered <main>
+  for (const vp of ["voice-setup.html", "voice.html"]) {
+    const html = readFileSync(join("public", vp), "utf8");
+    assert.ok(html.includes("flex-direction:column"), `${vp} body must stack shell bar above <main>`);
   }
 
   const desktopHtml = readFileSync("public/desktop.html", "utf8");
   assert.ok(desktopHtml.includes('aria-current="page"'), "desktop.html active nav item must carry aria-current=page");
+  assert.ok(desktopHtml.includes('class="qz-skip-link"'), "desktop.html must include a skip-to-content link");
+  assert.ok(desktopHtml.includes('id="historyLink"'), "desktop.html must preserve #historyLink for desktop.js");
+  assert.ok(desktopHtml.includes('id="reviewHeard"'), "desktop.html must preserve #reviewHeard");
 });

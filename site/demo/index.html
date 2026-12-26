@@ -40,7 +40,7 @@
         </button>
       </div>
     </header>
-    <main>
+    <main id="main-content" tabindex="-1">
       <section class="presence" aria-labelledby="heroTitle">
         <div class="hero">
           <div class="eyebrow"><i></i> LOCAL INTELLIGENCE. VISIBLE SIGNAL.</div>
@@ -76,6 +76,17 @@
             ><button id="animate" class="quiet-button">
               Preview animation ↗
             </button>
+          </div>
+          <div class="qz-state-pills" aria-label="Voice assistant states">
+            <span data-s="idle">Idle</span>
+            <span data-s="listening">Listening</span>
+            <span data-s="thinking">Thinking</span>
+            <span data-s="speaking">Speaking</span>
+            <span data-s="error">Error</span>
+          </div>
+          <div class="qz-voice-links">
+            <a href="./visualizer.html">Try state playground →</a>
+            <a href="./index.html">Restart preview →</a>
           </div>
         </div>
       </section>

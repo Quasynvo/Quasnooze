@@ -240,7 +240,7 @@
     </div>
   </aside>
 
-  <main class="main">
+  <main id="main-content" tabindex="-1" class="main">
     <header class="top">
       <button class="hbtn" type="button" id="burger" aria-label="Open sidebar" style="display:none">☰</button>
       <div>
@@ -288,37 +288,53 @@
 <div class="drawer" id="drawer" role="dialog" aria-modal="true" aria-label="Memory, tasks, reminders and status">
   <div class="scrim" id="scrim"></div>
   <div class="sheet">
-    <h3>🧠 Memory &amp; status <span class="spacer"></span><button class="hbtn" type="button" id="closeDrawer" aria-label="Close memory and status">✕</button></h3>
-    <div class="kvs" id="statusKvs"></div>
-    <h4>Cost</h4>
-    <div id="costView" style="display:flex;flex-direction:column;gap:7px"></div>
-    <h4>Tasks</h4>
-    <div id="tasksView" style="display:flex;flex-direction:column;gap:7px"></div>
-    <form class="memform" id="taskForm">
-      <input id="taskInput" aria-label="New task title" placeholder="Add a task…" maxlength="300" />
-      <button class="hbtn" type="submit" aria-label="Add task">+</button>
-    </form>
-    <h4>Reminders</h4>
-    <div id="remindersView" style="display:flex;flex-direction:column;gap:7px"></div>
-    <form class="memform" id="remForm" style="flex-wrap:wrap">
-      <input id="remInput" aria-label="New reminder text" placeholder="Remind me to…" maxlength="500" style="flex:1 1 160px" />
-      <input id="remAt" type="datetime-local" aria-label="Reminder date and time" style="flex:1 1 160px" />
-      <button class="hbtn" type="submit" aria-label="Add reminder">+</button>
-    </form>
-    <div id="drawerError" role="alert" style="color:var(--brand, #ffb18c);font-size:.78rem;min-height:1em"></div>
-    <h4>Remembered facts</h4>
-    <div id="facts" style="display:flex;flex-direction:column;gap:7px"></div>
-    <form class="memform" id="memForm">
-      <input id="memInput" aria-label="New fact to remember" placeholder="Something I should remember…" />
-      <button class="hbtn" type="submit" aria-label="Save fact">+</button>
-    </form>
-    <h4>Privacy</h4>
-    <div class="warnbox">
-      Everything here is stored in <code>data/</code> on the machine running Quasnooze — conversations,
-      memory and tasks. No analytics, no cloud, no exceptions, unless you set an
-      OpenAI-compatible provider in <code>.env</code>. <b>Deny</b> any permission prompt you are not
-      sure about; Quasnooze cannot touch files or run commands without it.
+    <h3>🧠 Memory, Tasks &amp; Status <span class="spacer"></span><button class="hbtn" type="button" id="closeDrawer" aria-label="Close memory and status">✕</button></h3>
+    <div class="qz-drawer-tabs" role="tablist" aria-label="Drawer sections">
+      <button type="button" class="qz-drawer-tab" role="tab" id="tabTasks" aria-controls="panelTasks" aria-selected="true" data-drawer-tab="tasks">Tasks</button>
+      <button type="button" class="qz-drawer-tab" role="tab" id="tabReminders" aria-controls="panelReminders" aria-selected="false" data-drawer-tab="reminders">Reminders</button>
+      <button type="button" class="qz-drawer-tab" role="tab" id="tabMemory" aria-controls="panelMemory" aria-selected="false" data-drawer-tab="memory">Memory</button>
+      <button type="button" class="qz-drawer-tab" role="tab" id="tabStatus" aria-controls="panelStatus" aria-selected="false" data-drawer-tab="status">Status</button>
     </div>
+    <div id="drawerError" role="alert" style="color:var(--brand, #ffb18c);font-size:.84rem;min-height:1em"></div>
+    <section class="qz-drawer-panel" id="panelTasks" role="tabpanel" aria-labelledby="tabTasks">
+      <h4>Tasks</h4>
+      <div id="tasksView" style="display:flex;flex-direction:column;gap:7px"></div>
+      <form class="memform" id="taskForm">
+        <input id="taskInput" aria-label="New task title" placeholder="Add a task…" maxlength="300" />
+        <button class="hbtn" type="submit" aria-label="Add task">+</button>
+      </form>
+    </section>
+    <section class="qz-drawer-panel" id="panelReminders" role="tabpanel" aria-labelledby="tabReminders" hidden>
+      <h4>Reminders</h4>
+      <p class="sub" id="remTzNote" style="margin:-4px 0 8px">Local timezone</p>
+      <div id="remindersView" style="display:flex;flex-direction:column;gap:7px"></div>
+      <form class="memform" id="remForm" style="flex-wrap:wrap">
+        <input id="remInput" aria-label="New reminder text" placeholder="Remind me to…" maxlength="500" style="flex:1 1 160px" />
+        <input id="remAt" type="datetime-local" aria-label="Reminder date and time" style="flex:1 1 160px" />
+        <button class="hbtn" type="submit" aria-label="Add reminder">+</button>
+      </form>
+    </section>
+    <section class="qz-drawer-panel" id="panelMemory" role="tabpanel" aria-labelledby="tabMemory" hidden>
+      <h4>Remembered facts</h4>
+      <div id="facts" style="display:flex;flex-direction:column;gap:7px"></div>
+      <form class="memform" id="memForm">
+        <input id="memInput" aria-label="New fact to remember" placeholder="Something I should remember…" />
+        <button class="hbtn" type="submit" aria-label="Save fact">+</button>
+      </form>
+    </section>
+    <section class="qz-drawer-panel" id="panelStatus" role="tabpanel" aria-labelledby="tabStatus" hidden>
+      <h4>System status</h4>
+      <div class="kvs" id="statusKvs"></div>
+      <h4>Cost</h4>
+      <div id="costView" style="display:flex;flex-direction:column;gap:7px"></div>
+      <h4>Privacy</h4>
+      <div class="warnbox">
+        Everything here is stored in <code>data/</code> on the machine running Quasnooze — conversations,
+        memory and tasks. No analytics, no cloud, no exceptions, unless you set an
+        OpenAI-compatible provider in <code>.env</code>. <b>Deny</b> any permission prompt you are not
+        sure about; Quasnooze cannot touch files or run commands without it.
+      </div>
+    </section>
   </div>
 </div>
 
@@ -2081,9 +2097,31 @@ $("memForm").onsubmit = async (e) => {
   loadMemory();
 };
 
-const openDrawer = () => { $("drawer").classList.add("open"); loadMemory(); loadTasksAndReminders(); loadCost(); health(); };
-$("memBtn").onclick = openDrawer;
-$("openMemory").onclick = openDrawer;
+const selectDrawerTab = (name) => {
+  const target = ["tasks", "reminders", "memory", "status"].includes(name) ? name : "tasks";
+  document.querySelectorAll("[data-drawer-tab]").forEach((btn) => {
+    const active = btn.getAttribute("data-drawer-tab") === target;
+    btn.setAttribute("aria-selected", String(active));
+    const panel = document.getElementById(btn.getAttribute("aria-controls"));
+    if (panel) panel.hidden = !active;
+  });
+};
+document.querySelectorAll("[data-drawer-tab]").forEach((btn) => {
+  btn.onclick = () => selectDrawerTab(btn.getAttribute("data-drawer-tab"));
+});
+try {
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (tz && $("remTzNote")) $("remTzNote").textContent = "Times shown in your local timezone: " + tz;
+} catch {}
+const openDrawer = (tab) => {
+  if (typeof tab === "string") selectDrawerTab(tab);
+  $("drawer").classList.add("open");
+  loadMemory(); loadTasksAndReminders(); loadCost(); health();
+};
+$("memBtn").onclick = () => openDrawer("tasks");
+$("openMemory").onclick = () => openDrawer("memory");
+const initDrawerParam = new URLSearchParams(location.search).get("drawer");
+if (initDrawerParam) openDrawer(initDrawerParam);
 $("closeDrawer").onclick = () => $("drawer").classList.remove("open");
 $("scrim").onclick = () => $("drawer").classList.remove("open");
 $("burger").onclick = () => $("sidebar").classList.toggle("open");
