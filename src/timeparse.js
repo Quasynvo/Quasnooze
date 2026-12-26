@@ -102,18 +102,6 @@ export function parseClock(text) {
   return null;
 }
 
-function addDays(date, n) {
-  const copy = new Date(date.getTime());
-  copy.setDate(copy.getDate() + n);
-  return copy;
-}
-
-function atClock(base, { h, m }) {
-  const d = new Date(base.getTime());
-  d.setHours(h, m, 0, 0);
-  return d;
-}
-
 function isValidGregorianYmd(year, month, day) {
   if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) return false;
   if (month < 1 || month > 12 || day < 1 || day > 31) return false;

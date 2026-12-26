@@ -104,7 +104,7 @@ export function buildFlagshipTools({
             ? stripDateRangeBoilerplate(cleanQuery)
             : cleanQuery;
           const safeLimit = Math.max(1, Math.min(20, Number(limit) || 8));
-          let result = await docLibrary.search({
+          const result = await docLibrary.search({
             query: effectiveQuery,
             ext: extStr,
             days: calRange ? 0 : numDays,
@@ -126,7 +126,6 @@ export function buildFlagshipTools({
                 limit: safeLimit,
               });
               if (Array.isArray(alt?.hits) && alt.hits.length) {
-                result = alt;
                 hits = alt.hits;
                 matchedVia = "indian_amount";
                 break;
@@ -143,7 +142,6 @@ export function buildFlagshipTools({
               limit: safeLimit,
             });
             if (Array.isArray(alt?.hits) && alt.hits.length) {
-              result = alt;
               hits = alt.hits;
               matchedVia = "financial_year";
             }

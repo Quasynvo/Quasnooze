@@ -12,10 +12,13 @@
  *   - dev split:      20 answerable + 10 unanswerable
  *   - held-out split: 100 answerable + 30 unanswerable
  */
-import { mkdtempSync, rmSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, rmSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { createDocumentLibrary } from "../src/document-library.js";
+
+const DOC_FIXTURES_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "test-fixtures", "documents");
 
 function percentile(sorted, p) {
   if (!sorted.length) return 0;
@@ -138,11 +141,9 @@ export async function runDocumentBenchmark() {
     writeFileSync(join(dir, "handbook-long.txt"), `${filler}\nEmergency override code: PINEAPPLE-7741.\n${filler}`);
     created++;
 
-    // 9. HTML document verifying script/style stripping (static local fixture)
+    // 9. HTML document verifying script/style stripping (static fixture outside public/)
     const htmlPath = join(dir, "storage-design.html");
-    const htmlFixture = "<html><head><style>.x{}</style><script>alert(1)</script></head><body><h1>Storage</h1><p>Atomic JSON persistence inside LocalAppData.</p></body></html>";
-    // nosemgrep: javascript.lang.security.audit.unknown-value-with-script-tag.unknown-value-with-script-tag -- static local fixture verifying script-stripping, never served or executed
-    writeFileSync(htmlPath, htmlFixture);
+    copyFileSync(join(DOC_FIXTURES_DIR, "storage-design.html"), htmlPath);
     created++;
 
     // 10. Updated & deleted-after-index test files (total created >= 500)

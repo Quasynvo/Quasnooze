@@ -129,8 +129,9 @@ public static class QuasnoozeVoiceHardware {
             if (String.IsNullOrEmpty(outPath)) throw new InvalidOperationException("-Out path is required");
 
             var corpus = Json.DeserializeObject(File.ReadAllText(corpusPath)) as Dictionary<string, object>;
-            if (corpus == null || !corpus.ContainsKey("utterances")) throw new InvalidOperationException("corpus is not the speech corpus JSON");
-            var rows = corpus["utterances"] as object[];
+            object rawUtterances = null;
+            if (corpus == null || !corpus.TryGetValue("utterances", out rawUtterances)) throw new InvalidOperationException("corpus is not the speech corpus JSON");
+            var rows = rawUtterances as object[];
             if (rows == null || rows.Length == 0) throw new InvalidOperationException("corpus has no utterances");
             var utterances = rows.Cast<Dictionary<string, object>>().ToList();
             if (limit > 0 && limit < utterances.Count) utterances = utterances.Take(limit).ToList();
@@ -160,8 +161,9 @@ public static class QuasnoozeVoiceHardware {
             // ── device, recognizer, room description ─────────────────────
             var device = new Dictionary<string, object>();
             string previousDate = null;
-            if (existing != null && existing.ContainsKey("device")) {
-                var oldDevice = existing["device"] as Dictionary<string, object>;
+            object rawOldDevice = null;
+            if (existing != null && existing.TryGetValue("device", out rawOldDevice)) {
+                var oldDevice = rawOldDevice as Dictionary<string, object>;
                 object oldDate = null;
                 if (oldDevice != null && oldDevice.TryGetValue("date", out oldDate)) previousDate = Convert.ToString(oldDate);
             }
@@ -296,8 +298,9 @@ public static class QuasnoozeVoiceHardware {
 
             // ── mute/release and accessibility checklists (optional) ─────
             var muteRelease = new List<Dictionary<string, object>>();
-            if (existing != null && existing.ContainsKey("muteRelease")) {
-                var rows2 = existing["muteRelease"] as object[];
+            object rawMuteRelease = null;
+            if (existing != null && existing.TryGetValue("muteRelease", out rawMuteRelease)) {
+                var rows2 = rawMuteRelease as object[];
                 if (rows2 != null) foreach (var entry in rows2.OfType<Dictionary<string, object>>()) {
                     muteRelease.Add(entry);
                 }
