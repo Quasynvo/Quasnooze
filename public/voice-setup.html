@@ -18,16 +18,16 @@
       margin:0;min-height:100vh;
       background:radial-gradient(900px 520px at 50% -15%,#223557 0,transparent 70%),var(--bg);
       color:var(--text);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;
-      display:flex;justify-content:center;
+      display:flex;flex-direction:column;align-items:stretch;
     }
-    main{width:min(920px,100%);min-height:100vh;padding:24px 18px 40px;display:flex;flex-direction:column;gap:18px}
+    main{width:min(920px,100%);margin:0 auto;min-height:calc(100vh - 52px);padding:24px 18px 40px;display:flex;flex-direction:column;gap:18px}
     .top{display:flex;align-items:center;gap:12px;border-bottom:1px solid var(--line);padding-bottom:14px;flex-wrap:wrap}
-    .brand{font-weight:750;font-size:1.15rem}
-    .sub{font-size:.82rem;color:var(--muted)}
+    .brand{font-weight:750;font-size:1.25rem}
+    .sub{font-size:.86rem;color:var(--muted)}
     .spacer{flex:1}
     .top a{color:var(--cyan);font-size:.9rem;text-decoration:none}
     .top a:hover{text-decoration:underline}
-    .mic-pill{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;border:1px solid var(--line);background:var(--panel-2);font-size:.78rem;color:var(--muted)}
+    .mic-pill{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;border:1px solid var(--line);background:var(--panel-2);font-size:.82rem;color:var(--muted)}
     .mic-pill[data-live="true"]{border-color:var(--green);color:var(--green)}
     .mic-pill .dot{width:8px;height:8px;border-radius:50%;background:var(--muted)}
     .mic-pill[data-live="true"] .dot{background:var(--green)}
@@ -35,11 +35,11 @@
     .stepper{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
     .step-tab{
       border:1px solid var(--line);background:var(--panel-2);color:var(--muted);
-      border-radius:10px;padding:9px 8px;font-size:.76rem;text-align:left;cursor:pointer;
+      border-radius:10px;padding:10px 9px;font-size:.82rem;text-align:left;cursor:pointer;
     }
     .step-tab[aria-current="step"]{border-color:var(--cyan);color:var(--text);background:#152540}
     .step-tab.done{border-color:#2c5e54;color:#a7f3d0}
-    .step-tab b{display:block;font-size:.72rem;letter-spacing:.03em;opacity:.85}
+    .step-tab b{display:block;font-size:.76rem;letter-spacing:.03em;opacity:.9}
 
     .card{
       border:1px solid var(--line);background:var(--panel);border-radius:16px;padding:22px;
@@ -89,8 +89,8 @@
 
     .summary-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
     .kv{border:1px solid var(--line);background:var(--panel-2);border-radius:10px;padding:10px 12px}
-    .kv .k{font-size:.74rem;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
-    .kv .v{font-size:.94rem;color:var(--text);margin-top:3px;word-break:break-word}
+    .kv .k{font-size:.78rem;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+    .kv .v{font-size:.96rem;color:var(--text);margin-top:3px;word-break:break-word}
 
     .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
     button{
@@ -103,7 +103,7 @@
     button.danger{border-color:#7a3346;background:#2f141d;color:#ffc9d4}
 
     .nav{display:flex;align-items:center;gap:10px;justify-content:space-between;flex-wrap:wrap;margin-top:4px}
-    .foot{font-size:.78rem;color:var(--muted);text-align:center}
+    .foot{font-size:.82rem;color:var(--muted);text-align:center}
 
     @media (max-width:700px){
       .stepper{grid-template-columns:repeat(3,1fr)}
@@ -121,7 +121,7 @@
 <script src="/app-shell.js" defer></script>
 </head>
 <body>
-<main>
+<main id="main-content" tabindex="-1">
   <header class="top">
     <img src="/brand/voice-engine.svg" width="34" height="34" alt="">
     <div>

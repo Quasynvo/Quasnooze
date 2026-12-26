@@ -18,9 +18,9 @@
       margin:0;min-height:100vh;
       background:radial-gradient(900px 520px at 50% -15%,#22365a 0,transparent 70%),var(--bg);
       color:var(--text);font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;
-      display:flex;justify-content:center;
+      display:flex;flex-direction:column;align-items:stretch;
     }
-    main{width:min(900px,100%);padding:24px 18px 40px;display:flex;flex-direction:column;gap:16px}
+    main{width:min(900px,100%);margin:0 auto;padding:24px 18px 40px;display:flex;flex-direction:column;gap:16px}
     header{display:flex;align-items:center;gap:12px;border-bottom:1px solid var(--line);padding-bottom:14px;flex-wrap:wrap}
     header img{border-radius:10px}
     .brand{font-size:1.2rem;font-weight:750}
@@ -76,7 +76,7 @@
 <script src="/app-shell.js" defer></script>
 </head>
 <body>
-<main>
+<main id="main-content" tabindex="-1">
   <header>
     <img src="/brand/voice-engine.svg" width="38" height="38" alt="">
     <div>

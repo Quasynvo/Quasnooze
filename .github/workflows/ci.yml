@@ -257,12 +257,24 @@ jobs:
         env:
           NODE_PATH: /tmp/quasnooze-pw/node_modules
         run: node scripts/check-desktop-accessibility.cjs
+      - name: Run Phase 7.5 visual matrix, geometry, contrast & performance checks
+        env:
+          NODE_PATH: /tmp/quasnooze-pw/node_modules
+          QUASNOOZE_VISUAL_DIR: /tmp/quasnooze-phase75-visual
+        run: node scripts/check-phase75-visual.cjs
       - name: Upload Chromium UI screenshots
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: desktop-ui-screenshots
           path: /tmp/quasnooze-ui-screenshots
+          retention-days: 7
+      - name: Upload Phase 7.5 visual regression matrix & gallery
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: phase75-visual-matrix
+          path: /tmp/quasnooze-phase75-visual
           retention-days: 7
 
   desktop-e2e:

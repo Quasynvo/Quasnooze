@@ -53,15 +53,63 @@ catch { ({ chromium } = require('playwright-core')); }
     // headless DOM) before wrapping; never mistake it for a focusable page control.
     const tab = async () => { await page.keyboard.press('Tab'); if (await page.evaluate(() => document.activeElement === document.body)) await page.keyboard.press('Tab'); };
     const noMicPosts = () => assert.equal(posts.filter(p => ['listen', 'mute'].includes(p.body.control)).length, 0);
-    await page.keyboard.press('Tab'); assert.equal(await active(), '#overview');
+    await page.keyboard.press('Tab'); assert.equal(await active(), '#overview'); // skip-to-content link
+    await page.keyboard.press('Tab'); assert.equal(await active(), '#overview'); // Home nav link
+    await page.keyboard.press('Tab'); assert.equal(await active(), 'historyLink'); // Assistant link (has id="historyLink")
     await page.keyboard.press('Tab'); assert.equal(await active(), '/cosmic.html');
     await page.keyboard.press('Tab'); assert.equal(await active(), '/voice-setup.html');
     await page.keyboard.press('Tab'); assert.equal(await active(), '/documents.html');
     await page.keyboard.press('Tab'); assert.equal(await active(), '/organize.html');
     await page.keyboard.press('Tab'); assert.equal(await active(), '/workflows.html');
+    await page.keyboard.press('Tab'); assert.equal(await active(), '/index.html?drawer=tasks');
+    await page.keyboard.press('Tab'); assert.equal(await active(), '/index.html?drawer=memory');
     await page.keyboard.press('Tab'); assert.equal(await active(), '#activity');
     await page.keyboard.press('Tab'); assert.equal(await active(), 'settingsNav');
-    passed.push('natural Tab order reaches navigation (including Documents and Organize Files) and settings'); noMicPosts();
+    passed.push('skip link + natural Tab order reaches coherent navigation (Home, Assistant, Voice, Calibration, Documents, File Organizer, Workflows, Tasks & Reminders, Memory, Activity) and Settings'); noMicPosts();
+
+    // Command Palette (Ctrl+K) full keyboard lifecycle
+    await page.locator('#command').focus();
+    await page.keyboard.press('Control+k');
+    await page.locator('#qzPalette').waitFor({ state: 'visible' });
+    assert.equal(await active(), 'qzPaletteInput');
+    await page.locator('#qzPaletteInput').fill('zz-no-match-zz');
+    assert.match(await page.locator('#qzPaletteStatus').textContent(), /0 matching/);
+    await page.locator('#qzPaletteInput').fill('theme');
+    assert.match(await page.locator('#qzPaletteStatus').textContent(), /1 result/);
+    await page.keyboard.press('Enter');
+    assert.equal(await page.locator('#qzPalette').isVisible(), false);
+    assert.equal(await page.evaluate(() => document.documentElement.getAttribute('data-theme')), 'light');
+    assert.equal(await active(), 'command');
+    // Arrow navigation + Escape restoration + motion toggle
+    await page.locator('#qzPaletteBtn').click();
+    await page.locator('#qzPalette').waitFor({ state: 'visible' });
+    await page.locator('#qzPaletteInput').fill('toggle');
+    await page.keyboard.press('ArrowDown');
+    const selectedText = await page.locator('#qzPaletteList [aria-selected="true"]').textContent();
+    assert.match(selectedText, /Reduce Motion/i);
+    await page.keyboard.press('ArrowUp');
+    assert.match(await page.locator('#qzPaletteList [aria-selected="true"]').textContent(), /Light \/ Dark Theme/i);
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('#qzPalette').isVisible(), false);
+    assert.equal(await active(), 'qzPaletteBtn');
+    // Reset to dark theme via palette Enter and verify motion toggle
+    await page.keyboard.press('Control+k');
+    await page.locator('#qzPaletteInput').fill('reduce motion');
+    await page.keyboard.press('Enter');
+    assert.equal(await page.evaluate(() => document.documentElement.getAttribute('data-motion')), 'reduced');
+    await page.locator('#qzThemeBtn').click();
+    assert.equal(await page.evaluate(() => document.documentElement.getAttribute('data-theme')), 'dark');
+    // Palette opened while another dialog is open closes cleanly without dismissing the underlying dialog
+    await page.locator('#nativeHelp').click();
+    await page.locator('#nativeDialog').waitFor({ state: 'visible' });
+    await page.keyboard.press('Control+k');
+    await page.locator('#qzPalette').waitFor({ state: 'visible' });
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('#qzPalette').isVisible(), false);
+    assert.equal(await page.locator('#nativeDialog').isVisible(), true);
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('#nativeDialog').isVisible(), false);
+    passed.push('Command Palette (Ctrl+K): shortcut & button open, initial focus, filter, empty state, ArrowDown/Up, Enter theme/motion toggle, Escape focus restore, and stacked dialog safety');
 
     await page.locator('#nativeHelp').focus(); await page.keyboard.press('Enter');
     await page.getByRole('dialog', { name: 'Your Windows voice host' }).waitFor();

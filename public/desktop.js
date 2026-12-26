@@ -108,3 +108,6 @@ $('saveModel').onclick=async()=>{try{await api('/api/models',{provider:'ollama',
 $('saveKey').onclick=()=>{key=$('keyInput').value.trim();sessionStorage.setItem('pinch.desktop.key',key);$('keyInput').value='';$('keyDialog').close();refresh();};
 function clock(){ $('clock').textContent=new Date().toLocaleString(undefined,{weekday:'short',hour:'2-digit',minute:'2-digit'}).toUpperCase(); }
 clock();setInterval(clock,30000);refresh();setInterval(refresh,1500);
+if (new URLSearchParams(location.search).get('settings') === 'model') {
+  modelDialog();
+}

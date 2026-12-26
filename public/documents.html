@@ -75,6 +75,7 @@
     .diff-rem{color:#ffc1cd}
     .recent-item{font-size:.8rem;color:var(--cyan);background:none;border:0;padding:2px 0;text-align:left;cursor:pointer}
     @media(max-width:900px){.layout{grid-template-columns:1fr}}
+    @media(max-width:600px){.layout{padding:14px 12px}.layout>*,.panel{min-width:0}.search-row{flex-wrap:wrap}.search-row input[type=search]{min-width:0;width:100%}.filters select{min-width:0;width:100%}}
   </style>
 <link rel="stylesheet" href="/design-system.css">
 <script src="/app-shell.js" defer></script>
@@ -129,7 +130,7 @@
   </aside>
 
   <!-- MAIN WORKSPACE -->
-  <main style="display:flex;flex-direction:column;gap:16px">
+  <main id="main-content" tabindex="-1" style="display:flex;flex-direction:column;gap:16px">
     <section class="panel">
       <form id="searchForm" class="search-row">
         <input type="search" id="queryInput" placeholder="Ask a question or search your documents (e.g. invoice amount, latest resume, project decisions)…" aria-label="Search or ask your documents">
