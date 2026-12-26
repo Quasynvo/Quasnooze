@@ -114,6 +114,53 @@ function atClock(base, { h, m }) {
   return d;
 }
 
+function isValidGregorianYmd(year, month, day) {
+  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) return false;
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const isLeap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+  const daysInMonth = [31, isLeap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  return day <= daysInMonth[month - 1];
+}
+
+function parseStrictOffsetMinutes(offsetRaw) {
+  const clean = String(offsetRaw || "").trim().toUpperCase();
+  if (clean === "Z") return 0;
+  const m = /^([+-])(\d{2}):?(\d{2})$/.exec(clean);
+  if (!m) return null;
+  const sign = m[1] === "-" ? -1 : 1;
+  const offH = Number(m[2]);
+  const offM = Number(m[3]);
+  if (offM > 59) return null;
+  const total = sign * (offH * 60 + offM);
+  // Real-world civil UTC offsets span UTC-12:00 through UTC+14:00 inclusive.
+  if (total < -12 * 60 || total > 14 * 60) return null;
+  return total;
+}
+
+/**
+ * Strict validation for explicit-offset ISO-8601 timestamps (e.g.
+ * "2032-02-29T10:00Z", "2030-04-30T09:00:00+05:30"). Never uses native
+ * `new Date(str)` rollover parsing.
+ */
+export function parseStrictIsoOffset(text) {
+  const m = /\b(\d{4})-(\d{2})-(\d{2})[t ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?(z|[+-]\d{2}:?\d{2})\b/i.exec(String(text || ""));
+  if (!m) return null;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  const hour = Number(m[4]);
+  const minute = Number(m[5]);
+  const second = m[6] !== undefined ? Number(m[6]) : 0;
+  const ms = m[7] !== undefined ? Number(m[7].padEnd(3, "0")) : 0;
+  if (!isValidGregorianYmd(year, month, day)) return { valid: false, reason: "invalid_date" };
+  if (hour > 23 || minute > 59 || second > 59 || ms > 999) return { valid: false, reason: "invalid_time" };
+  const offsetMinutes = parseStrictOffsetMinutes(m[8]);
+  if (offsetMinutes === null) return { valid: false, reason: "invalid_offset" };
+  const utcMs = Date.UTC(year, month - 1, day, hour, minute, second, ms) - offsetMinutes * 60_000;
+  if (!Number.isFinite(utcMs)) return { valid: false, reason: "invalid_timestamp" };
+  return { valid: true, utcMs, year, month, day, hour, minute, second, ms, offsetMinutes };
+}
+
 function addCalendarDays(ymd, delta) {
   const dt = new Date(Date.UTC(ymd.year, ymd.month - 1, ymd.day + delta));
   return { year: dt.getUTCFullYear(), month: dt.getUTCMonth() + 1, day: dt.getUTCDate() };
@@ -170,14 +217,13 @@ export function parseWhen(phrase, now = new Date(), opts = {}) {
   const nowYmd = { year: nowParts.year, month: nowParts.month, day: nowParts.day };
 
   // ── explicit offset ISO timestamp first: "2026-11-01T01:30-04:00", "2026-11-01T05:30:00Z" ──
-  const isoOffset = /\b(\d{4}-\d{2}-\d{2}[t ]\d{2}:\d{2}(?::\d{2})?(?:\.\d{1,3})?(?:z|[+-]\d{2}:?\d{2}))\b/i.exec(raw);
-  if (isoOffset) {
-    const normalized = isoOffset[1].replace(" ", "T").toUpperCase();
-    const at = new Date(normalized);
-    if (!Number.isNaN(at.getTime()) && at.getTime() > now.getTime()) {
-      return { at, kind: "absolute_offset", phrase: raw, ...(tz ? { timeZone: tz } : {}) };
-    }
-    return null;
+  // Strictly validates Gregorian leap years, days-per-month, clock ranges and civil UTC offsets
+  // (-12:00 to +14:00) instead of relying on JS Date rollover.
+  const strictOffset = parseStrictIsoOffset(raw);
+  if (strictOffset !== null) {
+    if (!strictOffset.valid) return null;
+    if (strictOffset.utcMs <= now.getTime()) return null;
+    return { at: new Date(strictOffset.utcMs), kind: "absolute_offset", phrase: raw, ...(tz ? { timeZone: tz } : {}) };
   }
 
   // ── absolute ISO-ish first: "2026-11-05", "2026-11-05 14:30" ──
@@ -191,9 +237,7 @@ export function parseWhen(phrase, now = new Date(), opts = {}) {
     const day = Number(iso[3]);
     const hour = iso[4] !== undefined ? Number(iso[4]) : 9;
     const min = iso[5] !== undefined ? Number(iso[5]) : 0;
-    if (month < 1 || month > 12 || day < 1 || day > 31 || hour < 0 || hour > 23 || min < 0 || min > 59) return null;
-    const checkCal = new Date(Date.UTC(year, month - 1, day));
-    if (checkCal.getUTCFullYear() !== year || checkCal.getUTCMonth() !== month - 1 || checkCal.getUTCDate() !== day) return null;
+    if (!isValidGregorianYmd(year, month, day) || hour < 0 || hour > 23 || min < 0 || min > 59) return null;
     const res = buildResult({ year, month, day, h: hour, m: min }, "absolute", raw, tz);
     if (!res || Number.isNaN(res.at.getTime())) return null;
     if (res.at.getTime() <= now.getTime()) return null;

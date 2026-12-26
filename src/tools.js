@@ -2740,6 +2740,14 @@ export const TOOLS = [
             } else if (det.utcMs > Date.now()) {
               nextAt = new Date(det.utcMs);
               resolvedViaCombined = true;
+            } else {
+              // Requested clock time already passed on the task's intended local day.
+              // Never silently move the task to tomorrow or another date!
+              return {
+                ok: false,
+                needsClarification: true,
+                output: `${formatClockWithOffset(new Date(det.utcMs), tz)} has already passed on that task's due date. Would you like to move it to tomorrow or pick a different date and time?`,
+              };
             }
           }
         }
