@@ -25,11 +25,12 @@
     .navlink:hover{border-color:var(--line);color:var(--text)}
     .navlink.active{color:var(--cyan);border-color:#83f5ed44;background:#83f5ed0d}
     .wrap{max-width:1460px;margin:auto;padding:18px 24px;display:flex;flex-direction:column;gap:16px}
+    @media(max-width:600px){.wrap{padding:14px 12px}}
     .panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
     .panel h2{margin:0 0 8px;font-size:15px;font-weight:650}
     .muted{color:var(--muted);font-size:12px;margin:0}
     .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-    .grid-2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px}
+    .grid-2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px}
     .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
     .kpi{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:12px}
     .kpi .val{font-size:20px;font-weight:650;color:var(--cyan)}
@@ -112,7 +113,7 @@
     <div id="paneList">
       <div class="row" style="margin-bottom:12px">
         <label class="sr-only" for="wfSearch">Search workflows</label>
-        <input type="text" id="wfSearch" placeholder="Search workflows by name, description, or action…" style="flex:1;min-width:220px">
+        <input type="text" id="wfSearch" placeholder="Search workflows by name, description, or action…" style="flex:1;min-width:min(100%,200px)">
         <select id="wfFilter" style="width:190px">
           <option value="all">All statuses</option>
           <option value="scheduled">Scheduled (enabled)</option>

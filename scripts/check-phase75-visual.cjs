@@ -294,6 +294,7 @@ function escapeHtml(s) {
     await new Promise((resolve) => server.close(resolve));
   }
 })().catch((err) => {
+  console.log(`::error::Phase 7.5 visual check failed: ${err && err.message ? err.message : err}`);
   console.error(err);
   process.exitCode = 1;
 });

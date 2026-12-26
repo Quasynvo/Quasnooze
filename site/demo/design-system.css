@@ -748,6 +748,7 @@ html[data-qz-page="index"] .drawer {
 @media (max-width: 520px) {
   .qz-shell-tools {
     gap: 4px;
+    flex-wrap: wrap;
   }
   .qz-shell-btn {
     padding: 5px 8px;
