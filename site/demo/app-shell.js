@@ -28,6 +28,7 @@
     { href: "/index.html?drawer=tasks", label: "Tasks & Reminders", hint: "Drawer · Tasks" },
     { href: "/index.html?drawer=memory", label: "Memory", hint: "Drawer · Saved Facts" },
     { href: "/desktop.html#activity", label: "Activity & Recovery", hint: "Recent Actions" },
+    { href: "/beta.html", label: "Beta & Feedback", hint: "Readiness, Demo & Feedback" },
     { href: "/desktop.html?settings=model", label: "Settings", hint: "Local Model" },
     { href: "/onboarding.html", label: "Setup Guide", hint: "First-Run" }
   ];

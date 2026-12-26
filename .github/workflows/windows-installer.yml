@@ -313,13 +313,23 @@ jobs:
           $report | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath "dist\windows-installer-validation-report.json" -Encoding utf8
           Get-Content "dist\windows-installer-validation-report.json"
 
-      - name: Upload Windows Alpha installer artifact
+      - name: Stage private beta documentation & disposable fixtures
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "dist\beta-package\docs\beta" | Out-Null
+          New-Item -ItemType Directory -Force -Path "dist\beta-package\samples" | Out-Null
+          Copy-Item "docs\beta\*.md" "dist\beta-package\docs\beta\" -Force
+          Copy-Item "test-fixtures\beta-samples\*" "dist\beta-package\samples\" -Force
+
+      - name: Upload Windows Beta package artifact (internal test only, unsigned)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: quasnooze-windows-alpha-installer
+          name: quasnooze-windows-beta-package
           path: |
             dist/Quasnooze-Setup-*.exe
             dist/SHA256SUMS.txt
             dist/build-manifest.json
             dist/windows-installer-validation-report.json
+            dist/beta-package/docs/beta/*.md
+            dist/beta-package/samples/*
           retention-days: 30

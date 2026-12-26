@@ -1,0 +1,8 @@
+Quasnooze Beta Sample — Project Notes (Disposable Fixture)
+Date: 2026-12-12
+Owner: Example Team (fictional)
+
+Summary:
+- Local-first beta planning is on track for Windows 10 and Windows 11.
+- Review item: Q4 budget variance is +3.2% due to extra test hardware rentals.
+- Follow-up: verify file organizer preview leaves original folder untouched.

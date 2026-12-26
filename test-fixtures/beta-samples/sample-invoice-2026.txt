@@ -1,0 +1,7 @@
+SYNTHETIC SAMPLE INVOICE — NOT A REAL BILL
+Invoice ID: INV-2026-0412
+Date: 2026-12-10
+Vendor: Northwind Test Supplies (fictional)
+Description: Disposable USB drives for local backup exercises
+Total Amount: $1,240.00
+Status: Sample fixture only
