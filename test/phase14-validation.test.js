@@ -251,7 +251,7 @@ test("Phase 14 Step 4: scripts/validate-windows.js emits honest structured repor
     const code = await new Promise((resolve) => child.once("exit", resolve));
     assert.equal(code, 0);
     const rep = JSON.parse(readFileSync(jsonPath, "utf8"));
-    assert.equal(rep.schemaVersion, 1);
+    assert.equal(rep.schemaVersion, 2);
     assert.equal(rep.productionReady, false);
     assert.ok(Array.isArray(rep.checks) && rep.checks.length >= 6);
     const allowed = new Set(["PASS", "FAIL", "BLOCKED", "PARTIAL", "NOT_RUN"]);
