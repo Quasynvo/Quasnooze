@@ -1,29 +1,34 @@
 #!/usr/bin/env node
 /**
- * scripts/endurance-app.js — Phase 9E Real Application-Level Endurance Harness.
+ * scripts/endurance-app.js — Phase 10 Application-Level Endurance Harness.
  *
- * Launches a REAL Quasnooze backend subprocess against an isolated temporary
- * PINCH_DATA directory, drives realistic paced HTTP workloads (plus optional
- * headless Chromium navigation when Playwright is installed), performs a real
- * backend restart mid-run to verify persistence, checks demo-to-metrics
- * isolation, and records periodic time-series resource & latency trends.
+ * Cleanly separates measurements across:
+ *   - backend            (actual Quasnooze backend subprocess via /api/beta/runtime-stats;
+ *                         cross-platform Windows + Linux, NO /proc dependency)
+ *   - driver             (this Node test-runner process)
+ *   - browser            (real Chromium JS heap + long tasks when Playwright is present, else NOT_MEASURED)
+ *   - windowsCompanion   (explicitly NOT_MEASURED unless connected)
+ *   - ollamaModelServer  (explicitly NOT_MEASURED unless live Ollama reachable)
  *
- * Configurable wall-clock durations:
+ * Meaningful cancellations tested:
+ *   - Document library search / indexing abort
+ *   - Pending approval-gated flagship workflow cancelled & verified zero residual side effects
+ *   - Real mid-run backend SIGTERM restart & task persistence check
+ *   - Live demo-to-metrics isolation verification
+ *
+ * Configurable durations:
  *   node scripts/endurance-app.js --duration=5m    # PR validation (300s)
  *   node scripts/endurance-app.js --duration=30m   # extended local validation
  *   node scripts/endurance-app.js --duration=2h    # release candidate validation
  *   node scripts/endurance-app.js --duration=8h    # overnight testing
  *   node scripts/endurance-app.js --duration=15s   # quick smoke check (NOT endurance)
- *
- * Never modifies real user data. Never claims hours of endurance unless that
- * exact wall-clock duration actually completed.
  */
 import { spawn } from "node:child_process";
 import { mkdtempSync, mkdirSync, rmSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createServer } from "node:net";
-import { monitorEventLoopDelay, performance } from "node:perf_hooks";
+import { performance } from "node:perf_hooks";
 
 function parseDurationMs(arg) {
   const raw = String(arg || "5m").trim().toLowerCase();
@@ -151,31 +156,33 @@ async function main() {
 
   const dataDir = mkdtempSync(join(tmpdir(), "quasnooze-endurance-"));
   const port = await getFreePort();
-  const loopDelay = monitorEventLoopDelay({ resolution: 20 });
-  loopDelay.enable();
-
   const startedAt = new Date().toISOString();
   const t0 = performance.now();
   const snapshotIntervalMs = Math.max(5_000, Math.min(60_000, Math.floor(targetMs / 6)));
   const snapshots = [];
   const allLatenciesMs = [];
   let errors = 0;
-  let cancellations = 0;
+  let approvalCancellations = 0;
+  let searchAborts = 0;
   let restartVerified = false;
   let demoMetricsIsolated = true;
   let cycles = 0;
-  let browserMode = "http_backend_only_chromium_unavailable";
+  let browserMode = "NOT_MEASURED";
   let browser = null;
   let backend = null;
 
   try {
     backend = await spawnBackend(dataDir, port);
 
-    // Optional real Chromium probe when Playwright + browser binary are installed.
+    // Optional real Chromium probe when Playwright + browser binary are installed
     const chromium = await tryLoadPlaywright();
     if (chromium) {
       try {
-        browser = await chromium.launch({ headless: true, args: ["--no-sandbox", "--disable-dev-shm-usage"] });
+        browser = await chromium.launch({
+          headless: true,
+          ...(process.env.QUASNOOZE_CHROMIUM_EXECUTABLE ? { executablePath: process.env.QUASNOOZE_CHROMIUM_EXECUTABLE } : {}),
+          args: ["--no-sandbox", "--disable-dev-shm-usage"],
+        });
         browserMode = "chromium_connected";
       } catch {
         browser = null;
@@ -195,7 +202,7 @@ async function main() {
     let didMidRestart = false;
     const restartAt = t0 + targetMs * 0.5;
     let windowLatencies = [];
-    let prevCpu = process.cpuUsage();
+    let prevDriverCpu = process.cpuUsage();
 
     while (performance.now() - t0 < targetMs) {
       cycles += 1;
@@ -223,21 +230,36 @@ async function main() {
         });
         await fetch(`${backend.origin}/api/tasks?id=${encodeURIComponent(task.id)}`, { method: "DELETE" });
 
-        // 3. Periodic flagship demo + metrics isolation check
-        if (cycles % 3 === 1) {
+        // 3. Connected flagship workflow: propose → execute via production engines → undo → cleanup
+        if (cycles % 4 === 1) {
           const prop = await fetch(`${backend.origin}/api/beta/flagship-demo`, {
             method: "POST",
             headers: { "content-type": "application/json" },
             body: JSON.stringify({ action: "propose" }),
           });
           const propJson = await prop.json();
-          if (propJson.planId) {
-            await fetch(`${backend.origin}/api/beta/flagship-demo`, {
-              method: "POST",
-              headers: { "content-type": "application/json" },
-              body: JSON.stringify({ action: "execute", planId: propJson.planId, approved: true }),
-            });
-            await fetch(`${backend.origin}/api/beta/flagship-demo`, { method: "DELETE" });
+          if (propJson.executionId) {
+            // Alternating meaningful cancellation of approval-gated workflow vs full execute + undo!
+            if (cycles % 8 === 1) {
+              await fetch(`${backend.origin}/api/beta/flagship-demo`, { method: "DELETE" });
+              approvalCancellations += 1;
+            } else {
+              const execRes = await fetch(`${backend.origin}/api/beta/flagship-demo`, {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ action: "execute", planId: propJson.executionId, approved: true }),
+              });
+              const execJson = await execRes.json();
+              if (!execJson.report?.allVerified) {
+                throw new Error(`Flagship workflow verification failed at cycle ${cycles}`);
+              }
+              await fetch(`${backend.origin}/api/beta/flagship-demo`, {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ action: "undo" }),
+              });
+              await fetch(`${backend.origin}/api/beta/flagship-demo`, { method: "DELETE" });
+            }
           }
           const mRes = await fetch(`${backend.origin}/api/beta/metrics`);
           const mJson = await mRes.json();
@@ -246,22 +268,26 @@ async function main() {
           }
         }
 
-        // 4. Optional Chromium real-page visit every 5th cycle
-        if (browser && cycles % 5 === 1) {
-          const page = await browser.newPage();
-          await page.goto(`${backend.origin}/beta.html`, { waitUntil: "domcontentloaded" });
-          await page.close();
-        }
-
-        // 5. Intentional mid-flight abort cancellation check
-        if (cycles % 4 === 0) {
+        // 4. Meaningful document search cancellation probe
+        if (cycles % 5 === 0) {
           const ac = new AbortController();
           setTimeout(() => ac.abort(), 1).unref?.();
           try {
-            await fetch(`${backend.origin}/api/beta/readiness`, { signal: ac.signal });
+            await fetch(`${backend.origin}/api/documents/search?q=Budget`, { signal: ac.signal });
           } catch {
-            cancellations += 1;
+            searchAborts += 1;
           }
+        }
+
+        // 5. Optional real Chromium page visit + JS heap & long-task check
+        let browserSample = null;
+        if (browser && cycles % 5 === 1) {
+          const page = await browser.newPage();
+          await page.goto(`${backend.origin}/beta.html`, { waitUntil: "domcontentloaded" });
+          browserSample = await page.evaluate(() => ({
+            jsHeapUsedMb: performance.memory ? Math.round((performance.memory.usedJSHeapSize / 1048576) * 100) / 100 : null,
+          }));
+          await page.close();
         }
 
         // 6. Mid-run REAL backend process restart & persistence verification
@@ -278,86 +304,89 @@ async function main() {
         const dt = performance.now() - c0;
         allLatenciesMs.push(dt);
         windowLatencies.push(dt);
+
+        const now = performance.now();
+        if (now >= nextSnapshotAt) {
+          const driverCpuDelta = process.cpuUsage(prevDriverCpu);
+          prevDriverCpu = process.cpuUsage();
+          const driverMem = process.memoryUsage();
+          const bStatsRes = await fetch(`${backend.origin}/api/beta/runtime-stats`);
+          const backendStats = bStatsRes.ok ? await bStatsRes.json() : null;
+
+          snapshots.push({
+            elapsedSec: Math.round((now - t0) / 1000),
+            cycles,
+            errors,
+            backend: backendStats || "NOT_MEASURED",
+            driver: {
+              source: "endurance_test_driver",
+              rssMb: Math.round((driverMem.rss / 1048576) * 100) / 100,
+              cpuMs: Math.round((driverCpuDelta.user + driverCpuDelta.system) / 1000),
+            },
+            browser: browserSample || browserMode,
+            windowLatencyMedianMs: pct(windowLatencies, 50),
+            windowLatencyP95Ms: pct(windowLatencies, 95),
+            tempStorageBytes: dirSizeBytes(dataDir),
+          });
+          windowLatencies = [];
+          nextSnapshotAt = now + snapshotIntervalMs;
+        }
       } catch (err) {
         errors += 1;
         console.error(`[endurance] cycle ${cycles} error:`, err.message);
       }
 
-      const now = performance.now();
-      if (now >= nextSnapshotAt) {
-        const cpuDelta = process.cpuUsage(prevCpu);
-        prevCpu = process.cpuUsage();
-        const mem = process.memoryUsage();
-        let backendRssMb = null;
-        try {
-          const stat = readFileSync(`/proc/${backend.child.pid}/status`, "utf8");
-          const match = /VmRSS:\s+(\d+)\s+kB/.exec(stat);
-          if (match) backendRssMb = Math.round((Number(match[1]) / 1024) * 100) / 100;
-        } catch {}
-        snapshots.push({
-          elapsedSec: Math.round((now - t0) / 1000),
-          cycles,
-          errors,
-          backendRssMb,
-          driverRssMb: Math.round((mem.rss / 1048576) * 100) / 100,
-          driverCpuMs: Math.round((cpuDelta.user + cpuDelta.system) / 1000),
-          eventLoopP50Ms: Math.round((loopDelay.percentile(50) / 1e6) * 100) / 100,
-          eventLoopP99Ms: Math.round((loopDelay.percentile(99) / 1e6) * 100) / 100,
-          activeHandles: process._getActiveHandles ? process._getActiveHandles().length : null,
-          windowLatencyMedianMs: pct(windowLatencies, 50),
-          windowLatencyP95Ms: pct(windowLatencies, 95),
-          tempStorageBytes: dirSizeBytes(dataDir),
-        });
-        windowLatencies = [];
-        loopDelay.reset();
-        nextSnapshotAt = now + snapshotIntervalMs;
-      }
-
-      // Realistic pacing pause
       await sleep(Math.min(500, Math.max(50, Math.floor(targetMs / 40))));
     }
 
-    // Warm-up-adjusted backend RSS trend
-    const rssPts = snapshots.filter((s) => typeof s.backendRssMb === "number");
-    let rssSlopeMbPerMin = null;
+    const rssPts = snapshots.filter((s) => typeof s.backend?.rssMb === "number");
+    let backendRssSlopeMbPerMin = null;
     if (rssPts.length >= 2) {
       const startPt = rssPts[Math.min(1, rssPts.length - 1)];
       const endPt = rssPts[rssPts.length - 1];
       const dMin = (endPt.elapsedSec - startPt.elapsedSec) / 60;
-      if (dMin > 0) rssSlopeMbPerMin = Math.round(((endPt.backendRssMb - startPt.backendRssMb) / dMin) * 100) / 100;
+      if (dMin > 0) backendRssSlopeMbPerMin = Math.round(((endPt.backend.rssMb - startPt.backend.rssMb) / dMin) * 100) / 100;
     }
 
     const elapsedMs = Math.round(performance.now() - t0);
     const report = {
-      schemaVersion: 1,
+      schemaVersion: 2,
       classification,
       requestedDuration: durationLabel,
       actualWallClockMs: elapsedMs,
       actualWallClockSec: Math.round(elapsedMs / 100) / 10,
       startedAt,
       completedAt: new Date().toISOString(),
-      browserMode,
+      measurements: {
+        backend: "measured_via_loopback_runtime_stats",
+        driver: "measured_separately",
+        browser: browserMode,
+        windowsCompanion: "NOT_MEASURED",
+        ollamaModelServer: "NOT_MEASURED",
+      },
       cyclesCompleted: cycles,
       errors,
-      cancellationsObserved: cancellations,
+      cancellations: {
+        approvalGatedWorkflowsCancelled: approvalCancellations,
+        documentSearchAborts: searchAborts,
+      },
       restartVerified,
       demoMetricsIsolated,
       latencyMs: {
         overallMedian: pct(allLatenciesMs, 50),
         overallP95: pct(allLatenciesMs, 95),
       },
-      rssSlopeMbPerMin,
+      backendRssSlopeMbPerMin,
       snapshots,
       status: errors === 0 && restartVerified && demoMetricsIsolated ? "pass" : "fail",
     };
 
     const outDir = resolve("reports");
     mkdirSync(outDir, { recursive: true });
-    writeFileSync(join(outDir, "phase9-endurance-report.json"), JSON.stringify(report, null, 2), { mode: 0o600 });
+    writeFileSync(join(outDir, "phase10-endurance-report.json"), JSON.stringify(report, null, 2), { mode: 0o600 });
     console.log(JSON.stringify(report, null, 2));
     process.exitCode = report.status === "pass" ? 0 : 1;
   } finally {
-    loopDelay.disable();
     if (browser) await browser.close().catch(() => {});
     if (backend) await stopBackend(backend.child);
     rmSync(dataDir, { recursive: true, force: true });

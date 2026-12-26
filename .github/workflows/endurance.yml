@@ -1,0 +1,45 @@
+name: Extended Endurance Validation
+
+on:
+  workflow_dispatch:
+    inputs:
+      duration:
+        description: "Wall-clock endurance duration"
+        required: true
+        type: choice
+        default: "5m"
+        options:
+          - "5m"
+          - "30m"
+          - "2h"
+
+permissions:
+  contents: read
+
+jobs:
+  endurance:
+    name: Application endurance (${{ inputs.duration }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 140
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
+        with:
+          node-version: 22
+
+      - name: Install dependencies (Playwright optional)
+        run: npm ci
+
+      - name: Run application-level endurance test
+        run: node scripts/endurance-app.js --duration=${{ inputs.duration }}
+
+      - name: Upload endurance report artifact
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: quasnooze-endurance-report-${{ inputs.duration }}
+          path: reports/phase10-endurance-report.json
+          retention-days: 30
