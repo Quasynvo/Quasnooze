@@ -242,24 +242,23 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "22"
-      - name: Install playwright-core and Chromium in CI temp directory (not a runtime dependency)
+      - name: Install pinned playwright-core and Chromium from .github/ci-tools lockfile
         run: |
-          mkdir -p /tmp/quasnooze-pw
-          npm --prefix /tmp/quasnooze-pw install --no-save playwright-core
-          /tmp/quasnooze-pw/node_modules/.bin/playwright-core install chromium
-          /tmp/quasnooze-pw/node_modules/.bin/playwright-core install-deps chromium
+          npm ci --prefix .github/ci-tools --ignore-scripts
+          .github/ci-tools/node_modules/.bin/playwright-core install chromium
+          .github/ci-tools/node_modules/.bin/playwright-core install-deps chromium
       - name: Run multi-screen UI checks with screenshots
         env:
-          NODE_PATH: /tmp/quasnooze-pw/node_modules
+          NODE_PATH: ${{ github.workspace }}/.github/ci-tools/node_modules
           QUASNOOZE_UI_SCREENSHOT_DIR: /tmp/quasnooze-ui-screenshots
         run: node scripts/check-desktop-ui.cjs
       - name: Run keyboard and dialog accessibility checks
         env:
-          NODE_PATH: /tmp/quasnooze-pw/node_modules
+          NODE_PATH: ${{ github.workspace }}/.github/ci-tools/node_modules
         run: node scripts/check-desktop-accessibility.cjs
       - name: Run Phase 7.6 visual matrix, WCAG contrast quality gate & performance checks
         env:
-          NODE_PATH: /tmp/quasnooze-pw/node_modules
+          NODE_PATH: ${{ github.workspace }}/.github/ci-tools/node_modules
           QUASNOOZE_VISUAL_DIR: /tmp/quasnooze-phase75-visual
         run: node scripts/check-phase75-visual.cjs
       - name: Upload Chromium UI screenshots
@@ -287,15 +286,14 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "22"
-      - name: Install playwright-core and Chromium in CI temp directory (not a runtime dependency)
+      - name: Install pinned playwright-core and Chromium from .github/ci-tools lockfile
         run: |
-          mkdir -p /tmp/quasnooze-pw
-          npm --prefix /tmp/quasnooze-pw install --no-save playwright-core
-          /tmp/quasnooze-pw/node_modules/.bin/playwright-core install chromium
-          /tmp/quasnooze-pw/node_modules/.bin/playwright-core install-deps chromium
+          npm ci --prefix .github/ci-tools --ignore-scripts
+          .github/ci-tools/node_modules/.bin/playwright-core install chromium
+          .github/ci-tools/node_modules/.bin/playwright-core install-deps chromium
       - name: Run real-backend E2E integration suite (zero synthetic API mocks)
         env:
-          NODE_PATH: /tmp/quasnooze-pw/node_modules
+          NODE_PATH: ${{ github.workspace }}/.github/ci-tools/node_modules
           QUASNOOZE_E2E_SCREENSHOT_DIR: /tmp/quasnooze-e2e-screenshots
         run: node scripts/check-desktop-e2e.cjs
       - name: Upload E2E screenshots and traces

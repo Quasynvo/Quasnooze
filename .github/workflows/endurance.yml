@@ -48,12 +48,11 @@ jobs:
         with:
           node-version: 22
 
-      - name: Install Playwright Chromium in temp folder (zero lockfile mutation)
+      - name: Install pinned Playwright Chromium from .github/ci-tools lockfile
         shell: bash
         run: |
-          PW_DIR="$RUNNER_TEMP/pw"
-          mkdir -p "$PW_DIR"
-          npm --prefix "$PW_DIR" install --no-save playwright-core
+          PW_DIR="$GITHUB_WORKSPACE/.github/ci-tools"
+          npm ci --prefix "$PW_DIR" --ignore-scripts
           "$PW_DIR/node_modules/.bin/playwright-core" install chromium
           if [ "$RUNNER_OS" = "Linux" ]; then
             "$PW_DIR/node_modules/.bin/playwright-core" install-deps chromium

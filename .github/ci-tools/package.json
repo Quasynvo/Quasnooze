@@ -1,0 +1,8 @@
+{
+  "name": "quasnooze-ci-tools",
+  "private": true,
+  "description": "Pinned CI-only browser tooling (not a Quasnooze runtime dependency).",
+  "dependencies": {
+    "playwright-core": "1.66.1"
+  }
+}
