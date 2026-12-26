@@ -938,7 +938,13 @@ html[data-qz-page="desktop"] .presence {
   background: radial-gradient(ellipse at 50% 50%, #26395d66, transparent 70%), var(--qz-surface);
 }
 
-/* Ensure crisp dark-mode contrast on subtle helper text across cosmic & index */
+/* Ensure crisp dark-mode contrast on subtle helper text & placeholders across all pages */
+html:not([data-theme="light"]) input::placeholder,
+html:not([data-theme="light"]) textarea::placeholder,
+html:not([data-theme="light"]) ::placeholder {
+  color: #9fb0cb !important;
+  opacity: 1 !important;
+}
 html:not([data-theme="light"])[data-qz-page="cosmic"] .composer-meta,
 html:not([data-theme="light"])[data-qz-page="cosmic"] .panel-footer,
 html:not([data-theme="light"])[data-qz-page="cosmic"] .bottom,

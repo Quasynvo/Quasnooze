@@ -325,9 +325,16 @@ async function checkFocusAndControls(page, meta) {
   const brokenControls = await page.evaluate(() => {
     const issues = [];
     for (const btn of document.querySelectorAll('button.primary, .primary, .talk-button, #runButton, #send')) {
-      if (btn.closest('[hidden]')) continue;
-      const cs = getComputedStyle(btn);
-      if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+      if (btn.closest('[hidden], dialog:not([open])')) continue;
+      // Walk ancestors to skip genuinely unrendered containers (e.g. inactive wizard cards with display:none)
+      let hiddenAncestor = false;
+      let cur = btn;
+      while (cur && cur.nodeType === 1) {
+        const acs = getComputedStyle(cur);
+        if (acs.display === 'none' || acs.visibility === 'hidden') { hiddenAncestor = true; break; }
+        cur = cur.parentElement;
+      }
+      if (hiddenAncestor) continue;
       const rect = btn.getBoundingClientRect();
       if (rect.width < 12 || rect.height < 12) {
         issues.push({ selector: btn.id ? `#${btn.id}` : btn.className, reason: `too small (${Math.round(rect.width)}x${Math.round(rect.height)})` });
@@ -900,6 +907,12 @@ async function captureStateShots(browser, origin, outDir, shots) {
     }
 
     if (totalFailures > 0) {
+      for (const v of [...lightViolations, ...darkViolations].slice(0, 15)) {
+        console.log(`::error::contrast ${v.theme} ${v.page} ${v.selector} "${v.text}" fg=${v.fg} bg=${v.bg} ratio=${v.ratio}:1 target=${v.threshold}:1`);
+      }
+      for (const bc of brokenControls.slice(0, 10)) {
+        console.log(`::error::control ${bc.theme} ${bc.page} ${bc.selector}: ${bc.reason}`);
+      }
       const msg = `Phase 7.6 quality gate failed: darkContrast=${darkViolations.length}, lightContrast=${lightViolations.length}, overflow=${overflowViolations.length}, navOverlap=${navOverlapViolations.length}, skipLink=${skipLinkViolations.length}, centering=${centeringViolations.length}, focus=${focusViolations.length}, brokenControls=${brokenControls.length}, pageErrors=${allPageErrors.length}`;
       console.log(`::error::${msg}`);
       process.exitCode = 1;
