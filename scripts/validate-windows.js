@@ -240,7 +240,7 @@ const mdLines = [
   "",
   "| Check | Status | Detail |",
   "|---|---|---|",
-  ...checks.map((c) => `| ${c.label} | **${c.status}** | ${c.detail.replace(/\|/g, "\\|")} |`),
+  ...checks.map((c) => `| ${c.label} | **${c.status}** | ${c.detail.replace(/\\/g, "\\\\").replace(/\|/g, "\\|")} |`),
   "",
   `> ${report.note}`,
   "",
