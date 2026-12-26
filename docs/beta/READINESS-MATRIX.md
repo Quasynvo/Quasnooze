@@ -26,4 +26,4 @@ Labels follow strict evidence criteria:
 | 11 | Workflow Studio & Receipts | `AUTOMATED_VERIFIED` | Paused/manual defaults & dry-run verification receipts |
 | 12 | Local AI Chat (`qwen3:4b`) | `BLOCKED` | Live Ollama absent in CI sandbox; run `evaluate:acceptance` locally |
 | 13 | Windows Installer & Packaging | `PARTIAL` | CI builds unsigned installer + SHA-256; physical Windows install `NOT_RUN` |
-| 14 | Independent Human Beta Testing | `NOT_RUN` | Ready to distribute after PR #275 CI completes; zero invented results |
+| 14 | Independent Human Beta Testing | `NOT_RUN` | Ready to distribute after Phase 8 PR CI completes; zero invented results |

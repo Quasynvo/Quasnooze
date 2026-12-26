@@ -771,7 +771,37 @@ async function captureStateShots(browser, origin, outDir, shots) {
       await page.close();
     }
 
-    // 3. 10 deterministic state screenshots
+    // 3. Repeated 5-run cold File Organizer FCP probe (separates runner noise from real regressions)
+    const organizerColdSamples = [];
+    for (let run = 0; run < 5; run += 1) {
+      const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+      const p = await ctx.newPage();
+      await p.addInitScript(() => {
+        window.__qzFcp = null;
+        try {
+          new PerformanceObserver((list) => {
+            for (const entry of list.getEntries()) {
+              if (entry.name === 'first-contentful-paint') window.__qzFcp = Math.round(entry.startTime);
+            }
+          }).observe({ type: 'paint', buffered: true });
+        } catch {}
+      });
+      await p.goto(`${origin}/organize.html`, { waitUntil: 'load' });
+      await p.waitForTimeout(200);
+      const fcp = await p.evaluate(() => window.__qzFcp);
+      if (typeof fcp === 'number') organizerColdSamples.push(fcp);
+      await ctx.close();
+    }
+    const sortedOrg = [...organizerColdSamples].sort((a, b) => a - b);
+    const organizerFcpProbe = {
+      runs: organizerColdSamples.length,
+      samplesMs: organizerColdSamples,
+      medianMs: sortedOrg.length ? sortedOrg[Math.floor((sortedOrg.length - 1) * 0.5)] : null,
+      p95Ms: sortedOrg.length ? sortedOrg[Math.min(sortedOrg.length - 1, Math.floor((sortedOrg.length - 1) * 0.95))] : null,
+      note: 'Repeated cold Chromium runs to separate runner scheduling jitter from real regressions.',
+    };
+
+    // 4. 10 deterministic state screenshots
     await captureStateShots(browser, origin, outDir, shots);
 
     // Aggregate violations for quality gate
@@ -814,6 +844,7 @@ async function captureStateShots(browser, origin, outDir, shots) {
       brokenControls: brokenControls.length,
       pageErrors: allPageErrors.length,
       perf,
+      organizerFcpProbe,
       remainingManualValidation: [
         'Physical Windows 10/11 desktop visual inspection',
         'Screen-reader pass (Narrator / NVDA / JAWS)',

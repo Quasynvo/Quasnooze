@@ -38,6 +38,7 @@
     "evaluate:coverage": "node scripts/evaluate-coverage.js",
     "evaluate:acceptance": "node scripts/evaluate-acceptance.js",
     "validate:product": "node scripts/validate-product.js",
+    "soak": "node scripts/soak-beta.js",
     "desktop": "node scripts/desktop.js",
     "desktop:doctor": "node scripts/desktop-doctor.js",
     "desktop:voice-hardware": "node scripts/voice-hardware-capture.js",

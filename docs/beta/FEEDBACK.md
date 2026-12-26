@@ -3,16 +3,16 @@
 All feedback in Quasnooze stays **on your PC** until you intentionally export and share it.
 
 ## Feedback categories (10)
-1. **Install & Startup** — installer issues, launch errors, checksum confusion
-2. **Onboarding & Setup** — Setup Guide, permissions, first-launch steps
-3. **Readiness & Diagnostics** — inaccurate status indicators or unclear fixes
-4. **AI Chat & Local Model** — Ollama detection, model switching, response quality
-5. **Voice & Audio Calibration** — microphone access, calibration wizard, fallback
-6. **Document Search & Citations** — indexing, search accuracy, missing citations
-7. **File Organizer & Undo** — preview clarity, safety guards, rollback results
-8. **Workflows & Receipts** — creation, paused scheduling, verification receipts
-9. **Confusing UI or Wording** — layout defects, contrast issues, unclear labels
-10. **Performance & Stability** — slow pages, freezes, memory spikes, crashes
+1. **Something did not work** (`something_didnt_work`)
+2. **AI misunderstood my request** (`misunderstood_request`)
+3. **Incorrect answer** (`incorrect_answer`)
+4. **Incorrect computer action** (`incorrect_action`)
+5. **Slow performance** (`slow_performance`)
+6. **Confusing interface** (`confusing_ui`)
+7. **Voice recognition problem** (`voice_recognition`)
+8. **Installation problem** (`installation`)
+9. **Missing capability** (`missing_capability`)
+10. **General suggestion** (`general_suggestion`)
 
 ## How to save & export feedback safely
 1. Open **Beta & Feedback** (`/beta.html` or `More → Beta & Feedback` or `Ctrl+K`).
