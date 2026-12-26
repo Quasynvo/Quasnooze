@@ -1,0 +1,4 @@
+Disposable release checklist (benchmark fixture):
+1. Verify installer SHA-256 checksum.
+2. Confirm offline deterministic tools work without Ollama.
+3. Confirm demo cleanup removes [DEMO] records only.

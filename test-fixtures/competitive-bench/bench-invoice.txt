@@ -1,0 +1,6 @@
+SYNTHETIC BENCHMARK INVOICE — NOT REAL
+Invoice ID: INV-2026-9001
+Date: 2026-12-18
+Vendor: Example Hardware Lab (fictional)
+Total Due: $2,480.50
+Notes: Disposable fixture for citation correctness benchmarks.
