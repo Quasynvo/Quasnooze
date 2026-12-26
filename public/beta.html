@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#080d19">
+  <title>Quasnooze · Beta, Readiness &amp; Feedback</title>
+  <link rel="icon" href="/brand/voice-engine.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/design-system.css">
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--qz-bg);
+      color: var(--qz-text);
+      font: 14px/1.5 var(--qz-font);
+    }
+    main {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 24px 18px 48px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+    h1 { margin: 0 0 6px; font-size: clamp(24px, 2.5vw, 30px); letter-spacing: -0.02em; }
+    h2 { margin: 0 0 6px; font-size: 19px; letter-spacing: -0.01em; }
+    p { margin: 0; color: var(--qz-muted); }
+    .panel {
+      background: var(--qz-surface);
+      border: 1px solid var(--qz-line);
+      border-radius: var(--qz-radius-lg);
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+      gap: 12px;
+    }
+    .tile {
+      background: var(--qz-surface-2);
+      border: 1px solid var(--qz-line);
+      border-radius: var(--qz-radius-md);
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    .spacer { flex: 1; }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font: 600 12px/1.2 var(--qz-font);
+      border: 1px solid var(--qz-line);
+      background: var(--qz-surface-2);
+      color: var(--qz-text);
+    }
+    .badge.ok { border-color: var(--qz-ok); color: var(--qz-ok); }
+    .badge.warn { border-color: var(--qz-warn); color: var(--qz-warn); }
+    button, select, input, textarea {
+      font: inherit;
+      color: var(--qz-text);
+      background: var(--qz-surface-2);
+      border: 1px solid var(--qz-line-strong);
+      border-radius: var(--qz-radius-sm);
+      padding: 8px 13px;
+    }
+    button { cursor: pointer; font-weight: 500; }
+    button.primary {
+      background: var(--qz-accent);
+      color: var(--qz-accent-ink);
+      border-color: var(--qz-accent);
+      font-weight: 700;
+    }
+    textarea { width: 100%; min-height: 84px; resize: vertical; }
+    select, input[type="text"] { width: 100%; }
+    label.field { display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; color: var(--qz-text); }
+    label.check { display: flex; align-items: flex-start; gap: 8px; font-size: 13.5px; color: var(--qz-text); cursor: pointer; }
+    .step-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      border: 1px solid var(--qz-line);
+      border-radius: var(--qz-radius-sm);
+      background: var(--qz-surface-2);
+    }
+    pre {
+      margin: 0;
+      padding: 12px;
+      background: var(--qz-bg);
+      color: var(--qz-text);
+      border: 1px solid var(--qz-line);
+      border-radius: var(--qz-radius-sm);
+      font: 12px/1.45 var(--qz-mono);
+      overflow: auto;
+      max-height: 260px;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .notice {
+      padding: 10px 13px;
+      border-radius: var(--qz-radius-sm);
+      border: 1px solid var(--qz-line-strong);
+      background: var(--qz-surface-2);
+      color: var(--qz-text);
+      font-size: 13px;
+    }
+    .notice[hidden] { display: none; }
+    ul.clean { margin: 0; padding-left: 18px; color: var(--qz-text-secondary); }
+    details summary { cursor: pointer; color: var(--qz-link); font-size: 13px; font-weight: 600; }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 10px;
+    }
+    .kpi {
+      background: var(--qz-surface-2);
+      border: 1px solid var(--qz-line);
+      border-radius: var(--qz-radius-sm);
+      padding: 12px;
+    }
+    .kpi .k { font-size: 12px; color: var(--qz-muted); }
+    .kpi .v { font-size: 20px; font-weight: 700; color: var(--qz-text); margin-top: 2px; }
+  </style>
+  <script src="/app-shell.js" defer></script>
+</head>
+<body class="qz-shell-reserve">
+<main id="main-content" tabindex="-1">
+  <header>
+    <div class="row">
+      <div>
+        <h1>Beta Readiness, Guided Demo &amp; Feedback</h1>
+        <p>Local-first diagnostics, disposable product walkthrough, private feedback export, and opt-in local metrics.</p>
+      </div>
+      <span class="spacer"></span>
+      <span class="badge">Private Beta · Local-only</span>
+    </div>
+  </header>
+
+  <!-- 1. READINESS SUMMARY -->
+  <section class="panel" aria-labelledby="readinessTitle">
+    <div class="row">
+      <div>
+        <h2 id="readinessTitle">Is Quasnooze ready on this PC?</h2>
+        <p id="readinessSummary" role="status" aria-live="polite">Checking local service, Ollama, model, and voice status…</p>
+      </div>
+      <span class="spacer"></span>
+      <button type="button" id="refreshReadinessBtn">Re-check</button>
+    </div>
+    <div class="grid-2" id="readinessItems"></div>
+    <div class="grid-2">
+      <div class="tile">
+        <strong>Works right now without a model</strong>
+        <ul class="clean" id="noModelList"></ul>
+      </div>
+      <div class="tile">
+        <strong>Current privacy &amp; permissions</strong>
+        <ul class="clean" id="permissionsList"></ul>
+      </div>
+    </div>
+    <details>
+      <summary>Technical details</summary>
+      <pre id="readinessTech">Loading…</pre>
+    </details>
+  </section>
+
+  <!-- 2. GUIDED PRODUCT DEMONSTRATION -->
+  <section class="panel" aria-labelledby="demoTitle">
+    <div class="row">
+      <div>
+        <h2 id="demoTitle">Optional Guided Product Demonstration <span class="badge">DEMO</span></h2>
+        <p>Walk through real tasks, reminders, memory, document citations, safe file organization + undo, and a reusable workflow using disposable sample files. Never modifies your personal files.</p>
+      </div>
+      <span class="spacer"></span>
+      <button type="button" class="primary" id="startDemoBtn">Start / Restart Demo</button>
+      <button type="button" id="removeDemoBtn">Remove Demo Data</button>
+    </div>
+    <div class="notice" id="demoNotice" role="status" hidden></div>
+    <div id="demoSteps" style="display:flex;flex-direction:column;gap:8px"></div>
+    <details id="demoReceiptWrap" hidden>
+      <summary>Latest verification receipt</summary>
+      <pre id="demoReceipt"></pre>
+    </details>
+  </section>
+
+  <!-- 3. LOCAL-FIRST FEEDBACK SYSTEM -->
+  <section class="panel" aria-labelledby="feedbackTitle">
+    <div>
+      <h2 id="feedbackTitle">Private Beta Feedback (stays on this PC)</h2>
+      <p>Nothing is uploaded automatically and no public GitHub issue is created. You can preview and export a redacted JSON package only when you choose to share it.</p>
+    </div>
+    <form id="feedbackForm" style="display:flex;flex-direction:column;gap:12px">
+      <label class="field">Category
+        <select id="fbCategory" required></select>
+      </label>
+      <label class="field">What happened / steps to reproduce
+        <textarea id="fbSteps" required minlength="3" maxlength="2000" placeholder="Describe what you tried and what went wrong (avoid pasting secrets or private documents)."></textarea>
+      </label>
+      <label class="field">What did you expect? (optional)
+        <input type="text" id="fbExpected" maxlength="600" placeholder="e.g. Expected the file preview to list 3 files">
+      </label>
+      <label class="check">
+        <input type="checkbox" id="fbIncludeDiag">
+        <span>Include optional redacted diagnostics (OS, Node version, memory GB, Ollama reachable yes/no, available voice engine IDs — never conversations or paths).</span>
+      </label>
+      <div class="row">
+        <button type="submit" class="primary" id="saveFeedbackBtn">Save locally</button>
+        <button type="button" id="previewExportBtn">Preview redacted export</button>
+        <button type="button" id="downloadExportBtn">Download export JSON</button>
+      </div>
+    </form>
+    <div class="notice" id="feedbackNotice" role="status" hidden></div>
+    <div class="tile">
+      <strong>Excluded from exports by default</strong>
+      <p id="excludedList" style="font-size:13px"></p>
+    </div>
+    <div id="feedbackEntries" style="display:flex;flex-direction:column;gap:8px"></div>
+    <details id="exportPreviewWrap" hidden>
+      <summary>Redacted export preview</summary>
+      <pre id="exportPreview"></pre>
+    </details>
+  </section>
+
+  <!-- 4. PRIVACY-PRESERVING LOCAL METRICS -->
+  <section class="panel" aria-labelledby="metricsTitle">
+    <div class="row">
+      <div>
+        <h2 id="metricsTitle">Local Product Metrics (Opt-in)</h2>
+        <p>Transparent counters stored only in <code>data/beta-metrics.json</code>. Zero third-party tracking. Zero conversation contents.</p>
+      </div>
+      <span class="spacer"></span>
+      <button type="button" id="toggleMetricsBtn">Enable local metrics</button>
+      <button type="button" id="exportMetricsBtn">Export JSON</button>
+      <button type="button" id="clearMetricsBtn">Clear metrics</button>
+    </div>
+    <div class="notice" id="metricsNotice" role="status" hidden></div>
+    <div class="kpi-grid" id="metricsGrid"></div>
+    <details>
+      <summary>Inspect raw local metrics JSON</summary>
+      <pre id="metricsRaw"></pre>
+    </details>
+  </section>
+</main>
+<script src="/beta.js" defer></script>
+</body>
+</html>
