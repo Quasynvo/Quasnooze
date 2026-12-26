@@ -17,7 +17,7 @@
  */
 import test, { beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync, existsSync, statSync, rmSync, mkdirSync } from "node:fs";
+import { mkdtempSync, openSync, fstatSync, closeSync, readFileSync, writeFileSync, existsSync, statSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
@@ -184,17 +184,21 @@ test("a write_file receipt never records file content", () => {
 test("the ledger file is owner-only and written atomically", () => {
   createTaskRecord({ sessionId: "s-perm", taskId: "t-perm", plan: PLAN, steps: [] });
   const path = taskLedgerPath();
-  assert.ok(existsSync(path));
-  const mode = statSync(path).mode & 0o777;
-  assert.equal(mode, 0o600, `ledger file must be 0600, got ${mode.toString(8)}`);
+  const fd = openSync(path, "r");
+  try {
+    const mode = fstatSync(fd).mode & 0o777;
+    assert.equal(mode, 0o600, `ledger file must be 0600, got ${mode.toString(8)}`);
+    const doc = JSON.parse(readFileSync(fd, "utf8"));
+    assert.equal(doc.version, TASK_LEDGER_VERSION);
+    assert.ok(Array.isArray(doc.tasks));
+  } finally {
+    closeSync(fd);
+  }
   const dirMode = statSync(process.env.PINCH_DATA).mode & 0o777;
   // The data dir is created 0700 by ensureData; at minimum it must not be world-readable.
   assert.ok((dirMode & 0o077) === 0, `data dir must not be group/world accessible, got ${dirMode.toString(8)}`);
 
-  // Valid JSON after every write; no tmp left behind.
-  const doc = JSON.parse(readFileSync(path, "utf8"));
-  assert.equal(doc.version, TASK_LEDGER_VERSION);
-  assert.ok(Array.isArray(doc.tasks));
+  // No tmp left behind.
   const leftovers = existsSync(`${path}.tmp`) || existsSync(`${path}.${process.pid}.tmp`);
   assert.equal(leftovers, false, "no tmp file must remain after an atomic write");
 });
@@ -208,7 +212,7 @@ test("a corrupt ledger file fails loudly instead of guessing", () => {
 /* ── crash/restart: paused, no replay without a fresh decision ──────────── */
 
 test("crash/restart restores an executing task as paused and never replays a started step", () => {
-  const record = createTaskRecord({
+  createTaskRecord({
     sessionId: "s-crash",
     taskId: "t-crash",
     plan: PLAN,
@@ -411,7 +415,7 @@ test("two sessions cannot access or approve each other's task records", () => {
 
 test("retention prunes expired records and deletion removes only the owner's record", () => {
   const now = Date.now();
-  const old = createTaskRecord({ sessionId: "s-ret", taskId: "t-old", plan: PLAN, steps: [] });
+  createTaskRecord({ sessionId: "s-ret", taskId: "t-old", plan: PLAN, steps: [] });
   // Age the record beyond a 7-day retention window.
   const path = taskLedgerPath();
   const doc = JSON.parse(readFileSync(path, "utf8"));

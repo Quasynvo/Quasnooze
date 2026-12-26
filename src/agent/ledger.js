@@ -641,7 +641,7 @@ export function resumeTask({ sessionId, taskId, planHash, now = Date.now() } = {
 
   for (const step of stored.steps) {
     const scoped = step.scope?.path ?? step.scope?.cwd;
-    if (scoped !== undefined && !isPathInsideWorkspace(scoped)) {
+    if (!isPathInsideWorkspace(scoped)) {
       return { ok: false, reason: `step ${step.index + 1} is scoped outside the workspace (${String(scoped).slice(0, 120)}) — refusing to resume` };
     }
   }
