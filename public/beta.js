@@ -228,18 +228,22 @@
   $("flagshipProposeBtn").addEventListener("click", async () => {
     try {
       const state = await api("/api/beta/flagship-demo", { method: "POST", body: JSON.stringify({ action: "propose" }) });
-      pendingFlagshipPlanId = state.planId || null;
+      pendingFlagshipPlanId = state.executionId || state.planId || null;
       $("flagshipApproveBtn").disabled = !pendingFlagshipPlanId;
+      $("flagshipUndoBtn").disabled = true;
       $("flagshipDetails").hidden = false;
       $("flagshipDetails").open = true;
       $("flagshipOutput").textContent = JSON.stringify({
         stage: state.stage,
+        workflowId: state.workflowId,
+        permissions: state.permissions,
         aiSummaryStatus: state.aiSummaryStatus,
-        documentsFound: state.documentsFound,
-        citations: state.citations,
-        plan: state.plan,
+        productionServicesUsed: state.productionServicesUsed,
+        compareEvidence: state.compareEvidence,
+        planEvidence: state.planEvidence,
+        stepResults: state.stepResults,
       }, null, 2);
-      showNotice("flagshipNotice", `Plan proposed (${state.citations.length} cited diff lines). No files moved yet — click "Approve & organize" to continue.`);
+      showNotice("flagshipNotice", `Real workflow paused at approval gate (${state.planEvidence || "preview ready"}). No files moved yet — click "Approve & organize" to resume.`);
     } catch (err) {
       showNotice("flagshipNotice", `Flagship propose failed: ${err.message}`);
     }
@@ -254,14 +258,28 @@
       });
       pendingFlagshipPlanId = null;
       $("flagshipApproveBtn").disabled = true;
+      $("flagshipUndoBtn").disabled = !state.undoBatchId;
       $("flagshipDetails").hidden = false;
       $("flagshipDetails").open = true;
       $("flagshipOutput").textContent = JSON.stringify(state.report, null, 2);
       showNotice("flagshipNotice", state.report?.allVerified
-        ? `Verified all ${state.report.verification.length} files via SHA-256 and saved paused [DEMO] routine.`
-        : "Execution finished with verification mismatch — inspect report below.");
+        ? `Workflow ${state.report.workflowId} verified (${state.report.status}) via production Document Library, File Organizer & Transaction Journal. Report SHA-256 verified.`
+        : "Execution finished with warnings — inspect report below.");
     } catch (err) {
       showNotice("flagshipNotice", `Flagship execute failed: ${err.message}`);
+    }
+  });
+
+  $("flagshipUndoBtn").addEventListener("click", async () => {
+    try {
+      const res = await api("/api/beta/flagship-demo", { method: "POST", body: JSON.stringify({ action: "undo" }) });
+      $("flagshipUndoBtn").disabled = true;
+      $("flagshipDetails").hidden = false;
+      $("flagshipDetails").open = true;
+      $("flagshipOutput").textContent = JSON.stringify(res.undone, null, 2);
+      showNotice("flagshipNotice", "All eligible file moves undone via production File Organizer journal.");
+    } catch (err) {
+      showNotice("flagshipNotice", `Flagship undo failed: ${err.message}`);
     }
   });
 
@@ -270,8 +288,9 @@
       await api("/api/beta/flagship-demo", { method: "DELETE" });
       pendingFlagshipPlanId = null;
       $("flagshipApproveBtn").disabled = true;
+      $("flagshipUndoBtn").disabled = true;
       $("flagshipDetails").hidden = true;
-      showNotice("flagshipNotice", "Flagship [DEMO] sandbox and paused routine removed.");
+      showNotice("flagshipNotice", "Flagship [DEMO] sandbox, folder registrations, and workflow removed.");
     } catch (err) {
       showNotice("flagshipNotice", `Flagship cleanup failed: ${err.message}`);
     }
