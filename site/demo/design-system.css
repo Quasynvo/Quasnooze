@@ -685,14 +685,16 @@ html[data-page-hidden="true"] *::after {
 
 /* Page-specific layout harmony when shared shell bar is mounted */
 html[data-qz-page="voice-setup"] body.qz-has-shell,
-html[data-qz-page="voice"] body.qz-has-shell {
+html[data-qz-page="voice"] body.qz-has-shell,
+html[data-qz-page="onboarding"] body.qz-has-shell {
   display: flex !important;
   flex-direction: column !important;
   align-items: stretch !important;
 }
 
 html[data-qz-page="voice-setup"] body.qz-has-shell > main,
-html[data-qz-page="voice"] body.qz-has-shell > main {
+html[data-qz-page="voice"] body.qz-has-shell > main,
+html[data-qz-page="onboarding"] body.qz-has-shell > main {
   margin: 0 auto !important;
   min-height: calc(100vh - 52px);
 }

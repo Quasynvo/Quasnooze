@@ -92,8 +92,8 @@ test("Phase 7 shared app shell: zero innerHTML, zero external URLs, valid links 
     }
   }
 
-  // Voice Calibration and Voice Chat must lay out shell bar vertically above centered <main>
-  for (const vp of ["voice-setup.html", "voice.html"]) {
+  // Voice Calibration, Voice Chat & Onboarding must lay out shell bar vertically above centered <main>
+  for (const vp of ["voice-setup.html", "voice.html", "onboarding.html"]) {
     const html = readFileSync(join("public", vp), "utf8");
     assert.ok(html.includes("flex-direction:column"), `${vp} body must stack shell bar above <main>`);
   }

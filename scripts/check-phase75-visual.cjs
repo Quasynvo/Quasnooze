@@ -38,7 +38,7 @@ const PAGES = [
   { file: 'documents.html', name: 'Documents', shell: true },
   { file: 'organize.html', name: 'File Organizer', shell: true },
   { file: 'workflows.html', name: 'Workflows', shell: true },
-  { file: 'onboarding.html', name: 'Onboarding', shell: true },
+  { file: 'onboarding.html', name: 'Onboarding', shell: true, centered: true },
   { file: 'visualizer.html', name: 'Visualizer Embed', shell: false },
 ];
 
