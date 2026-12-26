@@ -9,7 +9,6 @@
  *     which are tracked and counted separately rather than hidden.
  *   - Prints honest breakdown of blocked scenarios across the 250-scenario dataset.
  */
-import { readFileSync } from "node:fs";
 import { ASSERTION_REGISTRY } from "./ai-eval-assertions.js";
 
 const entries = Object.values(ASSERTION_REGISTRY);
