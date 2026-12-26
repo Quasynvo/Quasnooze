@@ -1,6 +1,10 @@
 #!/usr/bin/env node
 /**
- * scripts/soak-beta.js — Phase 8 bounded stability & soak test with isolated data.
+ * scripts/soak-beta.js — Phase 8 bounded component stress test with isolated data.
+ *
+ * NOTE: This is a fast component-level stress test (NOT an application-level
+ * wall-clock endurance test). For sustained real-backend endurance testing
+ * (5m / 30m / 2h / 8h), use `scripts/endurance-app.js` (`npm run endurance`).
  *
  * Usage:
  *   node scripts/soak-beta.js             # fast bounded CI soak (~20 cycles)
@@ -129,8 +133,8 @@ try {
       secondHalfMedian: pct(secondHalf, 50),
     },
     limitations: extended
-      ? "Local Node process soak only; does not replace multi-day physical Windows desktop usage."
-      : "Bounded CI soak only — NOT a multi-hour or multi-day endurance test. Run `npm run soak -- --extended` locally on Windows for extended runs.",
+      ? "Component-level stress test only (beta stores + demo sandbox) — NOT a multi-hour app endurance test. Use `npm run endurance -- --duration=30m` for real backend wall-clock testing."
+      : "Bounded component stress test only — NOT a multi-hour or application-level endurance test. Use `npm run endurance -- --duration=5m` (or 30m / 2h / 8h) for real wall-clock testing.",
     status: errors === 0 && (tasks.length + reminders.length + memories.length + workflows.length === 0) ? "pass" : "fail",
   };
 

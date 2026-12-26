@@ -223,6 +223,60 @@
     }
   });
 
+  /* ── 2B. Connected Flagship Demo (Phase 9H) ── */
+  let pendingFlagshipPlanId = null;
+  $("flagshipProposeBtn").addEventListener("click", async () => {
+    try {
+      const state = await api("/api/beta/flagship-demo", { method: "POST", body: JSON.stringify({ action: "propose" }) });
+      pendingFlagshipPlanId = state.planId || null;
+      $("flagshipApproveBtn").disabled = !pendingFlagshipPlanId;
+      $("flagshipDetails").hidden = false;
+      $("flagshipDetails").open = true;
+      $("flagshipOutput").textContent = JSON.stringify({
+        stage: state.stage,
+        aiSummaryStatus: state.aiSummaryStatus,
+        documentsFound: state.documentsFound,
+        citations: state.citations,
+        plan: state.plan,
+      }, null, 2);
+      showNotice("flagshipNotice", `Plan proposed (${state.citations.length} cited diff lines). No files moved yet — click "Approve & organize" to continue.`);
+    } catch (err) {
+      showNotice("flagshipNotice", `Flagship propose failed: ${err.message}`);
+    }
+  });
+
+  $("flagshipApproveBtn").addEventListener("click", async () => {
+    if (!pendingFlagshipPlanId) return;
+    try {
+      const state = await api("/api/beta/flagship-demo", {
+        method: "POST",
+        body: JSON.stringify({ action: "execute", planId: pendingFlagshipPlanId, approved: true }),
+      });
+      pendingFlagshipPlanId = null;
+      $("flagshipApproveBtn").disabled = true;
+      $("flagshipDetails").hidden = false;
+      $("flagshipDetails").open = true;
+      $("flagshipOutput").textContent = JSON.stringify(state.report, null, 2);
+      showNotice("flagshipNotice", state.report?.allVerified
+        ? `Verified all ${state.report.verification.length} files via SHA-256 and saved paused [DEMO] routine.`
+        : "Execution finished with verification mismatch — inspect report below.");
+    } catch (err) {
+      showNotice("flagshipNotice", `Flagship execute failed: ${err.message}`);
+    }
+  });
+
+  $("flagshipCleanupBtn").addEventListener("click", async () => {
+    try {
+      await api("/api/beta/flagship-demo", { method: "DELETE" });
+      pendingFlagshipPlanId = null;
+      $("flagshipApproveBtn").disabled = true;
+      $("flagshipDetails").hidden = true;
+      showNotice("flagshipNotice", "Flagship [DEMO] sandbox and paused routine removed.");
+    } catch (err) {
+      showNotice("flagshipNotice", `Flagship cleanup failed: ${err.message}`);
+    }
+  });
+
   $("feedbackForm").addEventListener("submit", async (e) => {
     e.preventDefault();
     try {
