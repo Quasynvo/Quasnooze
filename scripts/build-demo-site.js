@@ -42,11 +42,13 @@ const OUT = join(ROOT, "site", "demo");
  * pages (index.html, desktop.html) are deliberately not published — they open an
  * API connection on load, and a preview that says "unreachable" teaches nothing. */
 const ASSETS = [
+  "app-shell.js",
   "approval-preview.js",
   "audio-input.js",
   "cosmic.css",
   "cosmic.js",
   "demo-signal.js",
+  "design-system.css",
   "desktop-motion.js",
   "mark.svg",
   "favicon.svg",
