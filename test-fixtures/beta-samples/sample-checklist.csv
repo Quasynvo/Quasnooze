@@ -1,0 +1,6 @@
+id,area,scenario,status
+1,Install,Verify SHA-256 checksum,ready
+2,Onboarding,Check offline readiness banner,ready
+3,Documents,Search Q4 budget variance,ready
+4,Organizer,Run preview and SHA-256 undo,ready
+5,Feedback,Inspect redacted export JSON,ready
