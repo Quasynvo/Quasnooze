@@ -9,6 +9,10 @@ data/
 node_modules/
 /package-lock.json
 
+# ── generated evaluation reports (local-only, never commit) ──
+reports/
+*.checkpoint.json
+
 # ── noise ──
 .DS_Store
 Thumbs.db
