@@ -36,6 +36,7 @@
     "benchmark:real": "node scripts/benchmark-real.js",
     "evaluate:ai": "node scripts/evaluate-ai.js",
     "evaluate:coverage": "node scripts/evaluate-coverage.js",
+    "evaluate:acceptance": "node scripts/evaluate-acceptance.js",
     "validate:product": "node scripts/validate-product.js",
     "desktop": "node scripts/desktop.js",
     "desktop:doctor": "node scripts/desktop-doctor.js",

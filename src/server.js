@@ -657,6 +657,7 @@ async function handleApi(req, res, url) {
         firstTextMs: result.firstTextMs,
         trace: result.trace,
         guard: result.guard || [],
+        ...(result.outcome ? { outcome: result.outcome } : {}),
         // What the turn actually read, and which of it the reply cited. The panel
         // renders this; a channel that only carries text gets the footer instead.
         sources: result.sources || [],

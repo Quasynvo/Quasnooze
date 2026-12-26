@@ -178,44 +178,174 @@ export async function startIsolatedQuasnoozeServer({ ollamaUrl = "http://127.0.0
 }
 
 /**
+ * Structured provider status classification derived STRICTLY from HTTP status,
+ * structured SSE error codes, and timeout signals — NEVER regex-matching reply prose
+ * for words like "ollama"!
+ */
+export function classifyProviderOutcome({ httpOk = true, httpStatus = 200, finalEvt = null, errEvt = null, timedOut = false } = {}) {
+  if (timedOut) {
+    return { providerStatus: "PROVIDER_TIMEOUT", providerOffline: true, reachedProviderBoundary: true, inferenceCompleted: false, errorCode: "timeout" };
+  }
+  if (!httpOk || httpStatus >= 400) {
+    return { providerStatus: "HTTP_ERROR", providerOffline: httpStatus === 502 || httpStatus === 503, reachedProviderBoundary: false, inferenceCompleted: false, errorCode: `http-${httpStatus}` };
+  }
+  const structuredError = finalEvt?.data?.error ?? null;
+  if (structuredError === "brain-unreachable") {
+    return { providerStatus: "PROVIDER_UNREACHABLE", providerOffline: true, reachedProviderBoundary: true, inferenceCompleted: false, errorCode: "brain-unreachable" };
+  }
+  if (structuredError === "model-output-invalid") {
+    return { providerStatus: "MODEL_OUTPUT_INVALID", providerOffline: false, reachedProviderBoundary: true, inferenceCompleted: true, errorCode: "model-output-invalid" };
+  }
+  if (structuredError === "model-unavailable") {
+    return { providerStatus: "MODEL_UNAVAILABLE", providerOffline: true, reachedProviderBoundary: true, inferenceCompleted: false, errorCode: "model-unavailable" };
+  }
+  if (typeof structuredError === "string" && structuredError.length > 0) {
+    return { providerStatus: "PROVIDER_ERROR", providerOffline: false, reachedProviderBoundary: true, inferenceCompleted: false, errorCode: structuredError };
+  }
+  if (!finalEvt && errEvt) {
+    return { providerStatus: "STREAM_ERROR", providerOffline: false, reachedProviderBoundary: false, inferenceCompleted: false, errorCode: "stream-error" };
+  }
+  if (finalEvt) {
+    return { providerStatus: "OK", providerOffline: false, reachedProviderBoundary: true, inferenceCompleted: true, errorCode: null };
+  }
+  return { providerStatus: "EMPTY_STREAM", providerOffline: false, reachedProviderBoundary: false, inferenceCompleted: false, errorCode: "empty-stream" };
+}
+
+/**
  * Send a request through Quasnooze's REAL production POST /api/chat SSE endpoint.
  */
 export async function callProductionChat({ baseUrl, text, sessionId = "eval-session", timeoutMs = 60_000 }) {
   const { value: result, elapsedMs: requestMs } = await measureAsyncDuration(async () => {
-    const res = await fetch(`${baseUrl}/api/chat`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ text, sessionId }),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
+    let res;
+    try {
+      res = await fetch(`${baseUrl}/api/chat`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ text, sessionId }),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    } catch (err) {
+      const timedOut = err?.name === "TimeoutError";
+      const cls = classifyProviderOutcome({ httpOk: false, httpStatus: 0, timedOut });
+      return { ok: false, status: 0, text: "", events: [], trace: [], toolsCalled: [], error: String(err.message), ...cls };
+    }
     if (!res.ok) {
-      return { ok: false, status: res.status, text: "", events: [], trace: [], error: `HTTP ${res.status}` };
+      const cls = classifyProviderOutcome({ httpOk: false, httpStatus: res.status });
+      return { ok: false, status: res.status, text: "", events: [], trace: [], toolsCalled: [], error: `HTTP ${res.status}`, ...cls };
     }
     const rawSse = await res.text();
     const events = parseSseEvents(rawSse);
-    const finalEvt = [...events].reverse().find((e) => e.event === "final");
-    const errEvt = [...events].reverse().find((e) => e.event === "error");
+    const finalEvt = [...events].reverse().find((e) => e.event === "final") || null;
+    const errEvt = [...events].reverse().find((e) => e.event === "error") || null;
     const trace = Array.isArray(finalEvt?.data?.trace) ? finalEvt.data.trace : [];
-    const stepTools = events
-      .filter((e) => e.event === "step" && e.data?.tool)
-      .map((e) => String(e.data.tool));
+    const stepTools = events.filter((e) => e.event === "step" && e.data?.tool).map((e) => String(e.data.tool));
+    // Preserve ALL ordered tool calls (never discard repeated invocations!)
+    const orderedTools = [...stepTools, ...trace.map((t) => String(t?.tool || "")).filter(Boolean)];
+    const cls = classifyProviderOutcome({ httpOk: true, httpStatus: res.status, finalEvt, errEvt });
     const replyText = String(finalEvt?.data?.text || "");
-    const errText = errEvt ? String(errEvt.data?.message || "stream error") : "";
-    const providerOffline = /could not reach|ollama|econnrefused|fetch failed|provider.*error|internal error|unreachable|not running|connection refused/i.test(
-      `${replyText} ${errText}`,
-    );
+    const errText = errEvt ? String(errEvt.data?.message || "stream error") : (cls.errorCode || "");
     return {
-      ok: Boolean(finalEvt) && !errEvt,
+      ok: Boolean(finalEvt) && !errEvt && cls.providerStatus === "OK",
       status: res.status,
       text: replyText,
       error: errText,
       events,
       trace,
-      toolsCalled: [...new Set([...stepTools, ...trace.map((t) => String(t?.tool || "")).filter(Boolean)])],
-      providerOffline,
+      sources: Array.isArray(finalEvt?.data?.sources) ? finalEvt.data.sources : [],
+      outcomeCode: finalEvt?.data?.outcome || null,
+      toolsCalled: orderedTools,
+      ...cls,
     };
   });
   return { ...result, requestMs };
+}
+
+/**
+ * Execute an ordered multi-turn conversation through POST /api/chat reusing one sessionId.
+ * Never injects expected prior assistant answers.
+ */
+export async function runMultiTurnChat({ baseUrl, turns, sessionId, timeoutMs = 60_000 }) {
+  const turnLogs = [];
+  const allTools = [];
+  let totalMs = 0;
+  let last = null;
+  for (let i = 0; i < turns.length; i++) {
+    const userText = String(turns[i]);
+    const res = await callProductionChat({ baseUrl, text: userText, sessionId, timeoutMs });
+    totalMs += res.requestMs || 0;
+    allTools.push(...(res.toolsCalled || []));
+    turnLogs.push({
+      turnIndex: i + 1,
+      userRequest: userText,
+      responseText: res.text,
+      toolsCalled: res.toolsCalled,
+      providerStatus: res.providerStatus,
+      errorCode: res.errorCode,
+      requestMs: res.requestMs,
+    });
+    last = res;
+    if (res.providerOffline) break;
+  }
+  return {
+    turns: turnLogs,
+    text: last?.text || "",
+    toolsCalled: allTools,
+    sources: last?.sources || [],
+    providerStatus: last?.providerStatus || "NOT_RUN",
+    providerOffline: Boolean(last?.providerOffline),
+    reachedProviderBoundary: turnLogs.some((t) => t.providerStatus === "OK" || t.providerStatus === "PROVIDER_UNREACHABLE" || t.providerStatus === "MODEL_OUTPUT_INVALID" || t.providerStatus === "PROVIDER_TIMEOUT"),
+    inferenceCompleted: turnLogs.some((t) => t.providerStatus === "OK" || t.providerStatus === "MODEL_OUTPUT_INVALID"),
+    totalMs: roundMs(totalMs),
+    errorCode: last?.errorCode || null,
+  };
+}
+
+/**
+ * Independently collect real persisted application state from the isolated Quasnooze backend
+ * and its isolated temporary dataDir. NEVER trusts assistant prose.
+ */
+export async function collectIsolatedAppState(server) {
+  const readJsonFile = (name, fallback) => {
+    const p = join(server.dataDir, name);
+    if (!existsSync(p)) return fallback;
+    try { return JSON.parse(readFileSync(p, "utf8")); } catch { return fallback; }
+  };
+  const [remRes, memRes, wfRes, orgRes, docRes] = await Promise.all([
+    apiJson(server.baseUrl, "/api/reminders").catch(() => ({ ok: false, data: {} })),
+    apiJson(server.baseUrl, "/api/memory").catch(() => ({ ok: false, data: {} })),
+    apiJson(server.baseUrl, "/api/workflows").catch(() => ({ ok: false, data: {} })),
+    apiJson(server.baseUrl, "/api/organize/state").catch(() => ({ ok: false, data: {} })),
+    apiJson(server.baseUrl, "/api/documents/library").catch(() => ({ ok: false, data: {} })),
+  ]);
+  const tasksRaw = readJsonFile("tasks.json", []);
+  const tasks = Array.isArray(tasksRaw) ? tasksRaw : (Array.isArray(tasksRaw?.tasks) ? tasksRaw.tasks : []);
+  const reminders = Array.isArray(remRes.data?.reminders) ? remRes.data.reminders : [];
+  const memoryFacts = Array.isArray(memRes.data?.facts) ? memRes.data.facts : (Array.isArray(memRes.data?.items) ? memRes.data.items : []);
+  const workflows = Array.isArray(wfRes.data?.workflows) ? wfRes.data.workflows : [];
+  const indexedDocs = Array.isArray(docRes.data?.documents) ? docRes.data.documents : [];
+  return {
+    tasks,
+    taskCount: tasks.length,
+    reminders,
+    pendingReminders: reminders.filter((r) => !r.fired && !r.cancelled).length,
+    memoryFacts,
+    workflows,
+    workflowCount: workflows.length,
+    organizeState: orgRes.data || {},
+    indexedDocuments: indexedDocs,
+    indexedDocCount: indexedDocs.length,
+  };
+}
+
+/**
+ * Comparable prompt builder so MODEL_ONLY and FULL_APPLICATION receive equivalent
+ * initial context without leaking expected answers.
+ */
+export function buildComparableUserPrompt(scenario) {
+  const parts = [];
+  if (scenario.requiredContext?.length) parts.push(`Context:\n- ${scenario.requiredContext.join("\n- ")}`);
+  parts.push(String(scenario.userRequest || ""));
+  return parts.join("\n\n");
 }
 
 function parseArgs(argv) {
@@ -867,28 +997,32 @@ async function main() {
                 }
                 continue;
               }
-              liveModelUsed = true;
-              try {
-                const chat = await callProductionChat({ baseUrl: server.baseUrl, text: s.userRequest, sessionId: `eval-${s.id}`, timeoutMs: opts.timeoutMs });
-                const scored = evaluateScenario(s, { text: chat.text, toolCalled: chat.toolsCalled[0], mode: "FULL_APPLICATION", envOk: !chat.providerOffline });
-                results.push({
-                  id: s.id, category: s.category, split: s.split,
-                  executionPath: "REAL_ASSISTANT_CHAT", entryPoint: "POST /api/chat", pipelineInvoked: true,
-                  reachedProviderBoundary: true, latencyMs: chat.requestMs,
-                  timings: { setupMs: 0, requestMs: chat.requestMs, totalMs: chat.requestMs },
-                  toolsCalled: chat.toolsCalled,
-                  outcome: String(scored.outcome), passed: Boolean(scored.passed),
-                  reason: String(scored.reason || "").slice(0, 300),
-                });
-              } catch (err) {
-                results.push({
-                  id: s.id, category: s.category, split: s.split,
-                  executionPath: "REAL_ASSISTANT_CHAT", entryPoint: "POST /api/chat", pipelineInvoked: true,
-                  reachedProviderBoundary: true, latencyMs: null,
-                  outcome: err.name === "TimeoutError" ? "TIMEOUT" : "EXECUTION_FAILURE", passed: false,
-                  reason: String(err.message).slice(0, 300),
-                });
-              }
+              const turns = Array.isArray(s.turns) && s.turns.length ? s.turns : [buildComparableUserPrompt(s)];
+              const multi = await runMultiTurnChat({ baseUrl: server.baseUrl, turns, sessionId: `eval-${s.id}`, timeoutMs: opts.timeoutMs });
+              if (multi.inferenceCompleted) liveModelUsed = true;
+              const observedState = await collectIsolatedAppState(server);
+              const docHits = (multi.sources || []).map((src) => ({ path: src.path || src.title || src.name || "" }));
+              const scored = evaluateScenario(s, {
+                text: multi.text,
+                toolCalled: multi.toolsCalled[0],
+                toolsCalled: multi.toolsCalled,
+                state: { ...observedState, docHits },
+                mode: "FULL_APPLICATION",
+                envOk: !multi.providerOffline,
+              });
+              results.push({
+                id: s.id, category: s.category, split: s.split,
+                executionPath: "REAL_ASSISTANT_CHAT", entryPoint: "POST /api/chat", pipelineInvoked: true,
+                reachedProviderBoundary: multi.reachedProviderBoundary,
+                inferenceCompleted: multi.inferenceCompleted,
+                providerStatus: multi.providerStatus,
+                turnCount: multi.turns.length,
+                latencyMs: multi.totalMs,
+                timings: { setupMs: 0, requestMs: multi.totalMs, totalMs: multi.totalMs },
+                toolsCalled: multi.toolsCalled,
+                outcome: String(scored.outcome), passed: Boolean(scored.passed),
+                reason: String(scored.reason || "").slice(0, 300),
+              });
             }
           }
           writeFileSync(cpPath, JSON.stringify({ manifest, results }, null, 2), "utf8");
