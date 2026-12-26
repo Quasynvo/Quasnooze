@@ -358,6 +358,7 @@ function parseArgs(argv) {
     dataset: DEFAULT_DATASET,
     outJson: DEFAULT_JSON,
     outHtml: DEFAULT_HTML,
+    runId: "",
     compareInstalled: false,
     compareModes: false,
     reportOnly: false,
@@ -377,6 +378,7 @@ function parseArgs(argv) {
     else if (a === "--dataset" && argv[i + 1]) opts.dataset = argv[++i];
     else if (a === "--out" && argv[i + 1]) opts.outJson = argv[++i];
     else if (a === "--html" && argv[i + 1]) opts.outHtml = argv[++i];
+    else if (a === "--run-id" && argv[i + 1]) opts.runId = argv[++i];
     else if (a === "--compare-installed") opts.compareInstalled = true;
     else if (a === "--compare-modes") opts.compareModes = true;
     else if (a === "--report") opts.reportOnly = true;
@@ -1031,8 +1033,18 @@ async function main() {
     }
   }
 
+  let fullGitSha = "unknown";
+  try { fullGitSha = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8", timeout: 3000 }).trim(); } catch { /* ignore */ }
+  const firstManifest = runs[0]?.manifest || {};
+  const reportRunId = opts.runId || firstManifest.runId || `ai-${Date.now().toString(36)}-${randomBytes(4).toString("hex")}`;
   const report = {
     schemaVersion: 3,
+    runId: reportRunId,
+    generatedAt: new Date().toISOString(),
+    gitCommitSha: fullGitSha,
+    evaluationMode: opts.compareModes ? "compare-modes" : opts.evalMode,
+    requestedModel: opts.model,
+    datasetFingerprint: firstManifest.datasetSha256 || null,
     scorerVersion: SCORER_VERSION,
     promptVersion: PROMPT_VERSION,
     liveModelUsed: Boolean(liveModelUsed),

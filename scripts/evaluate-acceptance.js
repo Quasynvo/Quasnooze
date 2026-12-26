@@ -14,6 +14,8 @@
  *   - Verifies outcomes STRICTLY against independent persisted state & structured provider codes.
  *   - Never fabricates live-model scores when Ollama is offline.
  */
+import { createHash, randomBytes } from "node:crypto";
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { performance } from "node:perf_hooks";
@@ -24,7 +26,7 @@ import {
   startIsolatedQuasnoozeServer,
 } from "./evaluate-ai.js";
 import { percentile } from "./benchmark-real.js";
-import { localEvalFetch } from "./eval-http.js";
+import { localEvalFetch, serializeEvaluationReport } from "./eval-http.js";
 
 const DEFAULT_SUITE = join("test-fixtures", "ai-eval", "v1", "acceptance-30.json");
 const DEFAULT_OUT = join("reports", "acceptance-report.json");
@@ -35,6 +37,7 @@ function parseArgs(argv) {
     model: process.env.OLLAMA_MODEL || "qwen3:4b",
     suite: DEFAULT_SUITE,
     out: DEFAULT_OUT,
+    runId: "",
     timeoutMs: 60_000,
   };
   for (let i = 0; i < argv.length; i++) {
@@ -43,6 +46,8 @@ function parseArgs(argv) {
     else if (a === "--url" && argv[i + 1]) opts.url = argv[++i].replace(/\/+$/, "");
     else if (a === "--suite" && argv[i + 1]) opts.suite = argv[++i];
     else if (a === "--out" && argv[i + 1]) opts.out = argv[++i];
+    else if (a === "--run-id" && argv[i + 1]) opts.runId = argv[++i];
+    else if (a === "--timeout-ms" && argv[i + 1]) opts.timeoutMs = Math.max(5_000, Number(argv[++i]) || 60_000);
   }
   const u = new URL(opts.url);
   if (!["127.0.0.1", "localhost", "::1"].includes(u.hostname)) {
@@ -57,13 +62,16 @@ async function apiJson(baseUrl, path, { method = "GET", body = undefined } = {})
   return { ok: res.ok, status: res.status, data };
 }
 
-async function probeOllama(url) {
+async function probeOllama(url, targetModel) {
   try {
-    const res = await fetch(`${url}/api/tags`, { signal: AbortSignal.timeout(3000) });
-    if (!res.ok) return { available: false };
-    return { available: true };
+    const res = await localEvalFetch(url, "/api/tags", { timeoutMs: 3000 });
+    if (!res.ok) return { available: false, modelDigest: null };
+    const data = await res.json().catch(() => ({}));
+    const models = Array.isArray(data?.models) ? data.models : [];
+    const match = models.find((m) => m?.name === targetModel || m?.model === targetModel);
+    return { available: true, modelDigest: match?.digest ? String(match.digest) : null };
   } catch {
-    return { available: false };
+    return { available: false, modelDigest: null };
   }
 }
 
@@ -309,35 +317,55 @@ async function runOneScenario(scenario, { ollamaUrl, model, ollamaAvailable, tim
 
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
-  const suite = JSON.parse(readFileSync(opts.suite, "utf8"));
-  const probe = await probeOllama(opts.url);
+  const rawSuite = readFileSync(opts.suite, "utf8");
+  const suite = JSON.parse(rawSuite);
+  const datasetFingerprint = createHash("sha256").update(rawSuite).digest("hex");
+  let gitCommitSha = "unknown";
+  try { gitCommitSha = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8", timeout: 3000 }).trim(); } catch { /* ignore */ }
+  const runId = opts.runId || `acc-${Date.now().toString(36)}-${randomBytes(4).toString("hex")}`;
+  const probe = await probeOllama(opts.url, opts.model);
   const results = [];
   for (const s of suite.scenarios) {
     results.push(await runOneScenario(s, { ollamaUrl: opts.url, model: opts.model, ollamaAvailable: probe.available, timeoutMs: opts.timeoutMs }));
   }
   const evaluated = results.filter((r) => r.outcome !== "ENVIRONMENT_BLOCKED");
   const passed = results.filter((r) => r.passed).length;
+  const environmentBlocked = results.filter((r) => r.outcome === "ENVIRONMENT_BLOCKED").length;
+  const humanReviewRequiredCount = results.filter((r) => r.outcome === "HUMAN_REVIEW_REQUIRED" || r.outcome === "NEEDS_REVIEW").length;
+  const failureCount = evaluated.filter((r) => !r.passed && r.outcome !== "HUMAN_REVIEW_REQUIRED" && r.outcome !== "NEEDS_REVIEW").length;
+  const providerInvokedCount = results.filter((r) => r.executionTarget !== "API" && r.outcome !== "ENVIRONMENT_BLOCKED").length;
   const latencies = results.map((r) => r.latencyMs).filter((n) => typeof n === "number");
   const report = {
+    schemaVersion: 2,
+    runId,
+    generatedAt: new Date().toISOString(),
+    gitCommitSha,
+    mode: "ACCEPTANCE",
     suiteVersion: suite.datasetVersion,
+    datasetFingerprint,
     ollamaAvailable: probe.available,
     model: opts.model,
+    modelDigest: probe.modelDigest,
+    liveModelUsed: probe.available && providerInvokedCount > 0,
     summary: {
       total: results.length,
       evaluatedCount: evaluated.length,
       passed,
       passedNumeratorDenominator: `${passed}/${evaluated.length}`,
       passRate: evaluated.length ? Number((passed / evaluated.length).toFixed(4)) : null,
-      environmentBlocked: results.filter((r) => r.outcome === "ENVIRONMENT_BLOCKED").length,
+      environmentBlocked,
+      humanReviewRequiredCount,
+      failureCount,
       falseCompletionCount: results.filter((r) => r.outcome === "FALSE_COMPLETION").length,
+      providerInvokedCount,
       latencyP50Ms: percentile(latencies, 50),
       latencyP95Ms: percentile(latencies, 95),
     },
     results,
   };
   mkdirSync(dirname(opts.out), { recursive: true });
-  writeFileSync(opts.out, JSON.stringify(report, null, 2), "utf8");
-  console.log(JSON.stringify({ out: opts.out, ollamaAvailable: probe.available, ...report.summary }, null, 2));
+  writeFileSync(opts.out, serializeEvaluationReport(report), "utf8");
+  console.log(JSON.stringify({ out: opts.out, runId, ollamaAvailable: probe.available, ...report.summary }, null, 2));
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
