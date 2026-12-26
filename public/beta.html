@@ -193,6 +193,25 @@
     </details>
   </section>
 
+  <!-- 2B. CONNECTED FLAGSHIP DEMONSTRATION (Phase 9H) -->
+  <section class="panel" aria-labelledby="flagshipTitle">
+    <div class="row">
+      <div>
+        <h2 id="flagshipTitle">Connected Flagship Demonstration <span class="badge">DEMO</span></h2>
+        <p>Runs the full approval-gated pipeline on disposable project files: find updated docs → cite changes → propose organization (excludes <code>.csv</code>) → wait for your approval → organize &amp; verify SHA-256 → write report → save paused routine.</p>
+      </div>
+      <span class="spacer"></span>
+      <button type="button" class="primary" id="flagshipProposeBtn">1. Propose plan</button>
+      <button type="button" id="flagshipApproveBtn" disabled>2. Approve &amp; organize</button>
+      <button type="button" id="flagshipCleanupBtn">Clean up</button>
+    </div>
+    <div class="notice" id="flagshipNotice" role="status" hidden></div>
+    <details id="flagshipDetails" hidden>
+      <summary>Inspect citations, proposed plan &amp; verification report</summary>
+      <pre id="flagshipOutput"></pre>
+    </details>
+  </section>
+
   <!-- 3. LOCAL-FIRST FEEDBACK SYSTEM -->
   <section class="panel" aria-labelledby="feedbackTitle">
     <div>

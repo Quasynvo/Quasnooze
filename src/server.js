@@ -15,6 +15,7 @@ import { createWorkflowEngine } from "./workflows.js";
 import { createBetaFeedbackStore, FEEDBACK_CATEGORIES, EXCLUDED_BY_DEFAULT } from "./beta-feedback.js";
 import { createBetaMetricsStore } from "./beta-metrics.js";
 import { createBetaDemoManager } from "./beta-demo.js";
+import { createBetaFlagshipDemo } from "./beta-flagship.js";
 import { spawnSync } from "node:child_process";
 import { ROOT } from "./config.js";
 /**
@@ -87,6 +88,23 @@ const betaDemo = createBetaDemoManager({
   removeReminder,
   remember,
   forgetMemory: (fact) => forget(fact),
+  addWorkflow: (wf) => {
+    const st = loadWorkflowsState() || { workflows: [], runs: [], schedulesPaused: false };
+    const list = Array.isArray(st.workflows) ? st.workflows : [];
+    st.workflows = [...list.filter((w) => w.id !== wf.id), wf];
+    saveWorkflowsState(st);
+  },
+  deleteWorkflow: (id) => {
+    const st = loadWorkflowsState() || { workflows: [], runs: [], schedulesPaused: false };
+    if (Array.isArray(st.workflows)) {
+      st.workflows = st.workflows.filter((w) => w.id !== id);
+      saveWorkflowsState(st);
+    }
+  },
+});
+
+const betaFlagship = createBetaFlagshipDemo({
+  dataDir: config.dataDir,
   addWorkflow: (wf) => {
     const st = loadWorkflowsState() || { workflows: [], runs: [], schedulesPaused: false };
     const list = Array.isArray(st.workflows) ? st.workflows : [];
@@ -1454,15 +1472,13 @@ async function handleApi(req, res, url) {
     if (req.method === "POST") {
       const body = await readBody(req, 4_000);
       try {
+        // Phase 9G fix: [DEMO] activity MUST NOT contaminate genuine user engagement metrics.
         if (body?.action === "start" || body?.action === "restart") {
           const state = betaDemo.start();
-          betaMetrics.recordEvent("feature_used", { feature: "beta_demo" });
           return json(res, 200, { ...betaDemo.status(), state });
         }
         if (body?.action === "step" && typeof body.stepId === "string") {
           const result = betaDemo.runStep(body.stepId);
-          betaMetrics.recordEvent(result.ok ? "operation_verified" : "operation_failed");
-          if (body.stepId === "org_undo" && result.ok) betaMetrics.recordEvent("recovery_success");
           return json(res, 200, result);
         }
         return json(res, 400, { error: "Use action: start, restart, or step with stepId." });
@@ -1472,6 +1488,35 @@ async function handleApi(req, res, url) {
     }
     if (req.method === "DELETE") {
       return json(res, 200, betaDemo.cleanup());
+    }
+    return json(res, 405, { error: "Use GET, POST or DELETE." });
+  }
+
+  if (path === "/api/beta/flagship-demo") {
+    if (req.method === "GET") return json(res, 200, betaFlagship.status());
+    if (req.method === "POST") {
+      const body = await readBody(req, 4_000);
+      try {
+        if (body?.action === "propose") {
+          const diag = await collectSystemDiagnostics({
+            config,
+            calibration: loadVoiceCalibration(),
+            rootDir: ROOT,
+          });
+          const state = betaFlagship.propose({ ollamaReachable: diag.ollama?.reachable === true });
+          return json(res, 200, state);
+        }
+        if (body?.action === "execute") {
+          const state = betaFlagship.executeApproved({ planId: body.planId, approved: body.approved });
+          return json(res, 200, state);
+        }
+        return json(res, 400, { error: "Use action: propose or execute (with planId and approved: true)." });
+      } catch (err) {
+        return json(res, 400, { error: err.message });
+      }
+    }
+    if (req.method === "DELETE") {
+      return json(res, 200, betaFlagship.cleanup());
     }
     return json(res, 405, { error: "Use GET, POST or DELETE." });
   }
