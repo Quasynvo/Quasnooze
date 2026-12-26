@@ -1,0 +1,331 @@
+/* Quasnooze Unified Design System — Phase 7
+ * Preserves the dark cosmic identity, adds an accessible light theme,
+ * consistent tokens, skip links, command palette (Ctrl+K), and global motion controls.
+ * Zero external fonts or CDNs. 100% local-first.
+ */
+
+:root {
+  /* Cosmic Dark (default) */
+  --qz-bg: #090d1b;
+  --qz-surface: #11192a;
+  --qz-surface-2: #162136;
+  --qz-surface-rail: #0d1323;
+  --qz-line: #29334d;
+  --qz-text: #f3eae4;
+  --qz-muted: #a7adc4;
+  --qz-accent: #83f5ed;
+  --qz-accent-ink: #052029;
+  --qz-accent-2: #ba9dff;
+  --qz-ok: #4ee1a0;
+  --qz-warn: #ffd27d;
+  --qz-bad: #ff7e7e;
+
+  /* Typography & rhythm */
+  --qz-font: 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --qz-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --qz-radius-sm: 8px;
+  --qz-radius-md: 12px;
+  --qz-radius-lg: 18px;
+  --qz-space-1: 4px;
+  --qz-space-2: 8px;
+  --qz-space-3: 12px;
+  --qz-space-4: 16px;
+  --qz-space-5: 24px;
+  --qz-dur-fast: 140ms;
+  --qz-dur-mid: 220ms;
+  --qz-shadow: 0 12px 36px rgba(0, 0, 0, 0.35);
+}
+
+/* Light theme (WCAG 2.2 AA contrast verified >= 4.5:1) */
+html[data-theme="light"] {
+  --qz-bg: #f4f6fa;
+  --qz-surface: #ffffff;
+  --qz-surface-2: #eaeff7;
+  --qz-surface-rail: #eef2f8;
+  --qz-line: #cbd5e1;
+  --qz-text: #0f172a;
+  --qz-muted: #475569;
+  --qz-accent: #0f766e;
+  --qz-accent-ink: #ffffff;
+  --qz-accent-2: #5b21b6;
+  --qz-ok: #047857;
+  --qz-warn: #b45309;
+  --qz-bad: #b91c1c;
+  --qz-shadow: 0 10px 28px rgba(15, 23, 42, 0.12);
+
+  /* Remap legacy page variables for seamless cross-page light support */
+  --bg: var(--qz-bg);
+  --panel: var(--qz-surface);
+  --line: var(--qz-line);
+  --text: var(--qz-text);
+  --muted: var(--qz-muted);
+  --coral: var(--qz-accent);
+  --mint: var(--qz-accent-2);
+  --accent: var(--qz-accent);
+  --danger: var(--qz-bad);
+}
+
+html[data-theme="light"] body {
+  background: var(--qz-bg) !important;
+  color: var(--qz-text) !important;
+}
+
+html[data-theme="light"] .rail,
+html[data-theme="light"] .card,
+html[data-theme="light"] .panel,
+html[data-theme="light"] .composer,
+html[data-theme="light"] .action,
+html[data-theme="light"] .presence,
+html[data-theme="light"] dialog {
+  background: var(--qz-surface) !important;
+  color: var(--qz-text) !important;
+  border-color: var(--qz-line) !important;
+}
+
+html[data-theme="light"] .subtle-button,
+html[data-theme="light"] .pill,
+html[data-theme="light"] .nav:hover {
+  background: var(--qz-surface-2) !important;
+  color: var(--qz-text) !important;
+  border-color: var(--qz-line) !important;
+}
+
+html[data-theme="light"] .result,
+html[data-theme="light"] .card.accent p,
+html[data-theme="light"] dialog p {
+  color: var(--qz-muted) !important;
+}
+
+/* Unified focus visibility (WCAG 2.2 AA) */
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--qz-accent-2);
+  outline-offset: 2px;
+}
+
+/* Accessible skip-to-content link */
+.qz-skip-link {
+  position: fixed;
+  left: 12px;
+  top: -120px;
+  z-index: 9999;
+  background: var(--qz-accent);
+  color: var(--qz-accent-ink);
+  font: 600 13px/1 var(--qz-font);
+  padding: 10px 16px;
+  border-radius: var(--qz-radius-sm);
+  text-decoration: none;
+  box-shadow: var(--qz-shadow);
+  transition: top var(--qz-dur-fast) ease;
+}
+
+.qz-skip-link:focus {
+  top: 12px;
+}
+
+/* Shared compact utility bar for secondary & sub-pages */
+.qz-shell-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--qz-space-3);
+  padding: 8px 16px;
+  background: var(--qz-surface-rail);
+  border-bottom: 1px solid var(--qz-line);
+  font: 12px/1.3 var(--qz-font);
+  color: var(--qz-muted);
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  overflow-x: auto;
+}
+
+.qz-shell-nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.qz-shell-link {
+  color: var(--qz-muted);
+  text-decoration: none;
+  padding: 6px 10px;
+  border-radius: var(--qz-radius-sm);
+  border: 1px solid transparent;
+  transition: color var(--qz-dur-fast) ease, background var(--qz-dur-fast) ease;
+}
+
+.qz-shell-link:hover {
+  color: var(--qz-text);
+  background: var(--qz-surface-2);
+}
+
+.qz-shell-link[aria-current="page"] {
+  color: var(--qz-accent);
+  background: var(--qz-surface);
+  border-color: var(--qz-line);
+  font-weight: 600;
+}
+
+.qz-shell-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.qz-shell-btn {
+  background: var(--qz-surface);
+  color: var(--qz-text);
+  border: 1px solid var(--qz-line);
+  border-radius: var(--qz-radius-sm);
+  padding: 5px 10px;
+  font: 500 12px/1.2 var(--qz-font);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.qz-shell-btn:hover {
+  border-color: var(--qz-accent);
+}
+
+/* Command palette dialog (Ctrl+K / Cmd+K) */
+.qz-palette {
+  width: min(520px, 92vw);
+  background: var(--qz-surface);
+  color: var(--qz-text);
+  border: 1px solid var(--qz-line);
+  border-radius: var(--qz-radius-md);
+  padding: 16px;
+  box-shadow: var(--qz-shadow);
+  font-family: var(--qz-font);
+}
+
+.qz-palette::backdrop {
+  background: rgba(5, 9, 20, 0.65);
+  backdrop-filter: blur(4px);
+}
+
+.qz-palette-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.qz-palette-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.qz-palette-input {
+  width: 100%;
+  background: var(--qz-bg);
+  color: var(--qz-text);
+  border: 1px solid var(--qz-line);
+  border-radius: var(--qz-radius-sm);
+  padding: 10px 12px;
+  font: 14px/1.3 var(--qz-font);
+  margin-bottom: 10px;
+}
+
+.qz-palette-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 280px;
+  overflow-y: auto;
+  display: grid;
+  gap: 4px;
+}
+
+.qz-palette-item {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  color: var(--qz-text);
+  border: 1px solid transparent;
+  border-radius: var(--qz-radius-sm);
+  padding: 9px 12px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font: 13px/1.3 var(--qz-font);
+}
+
+.qz-palette-item:hover,
+.qz-palette-item:focus-visible {
+  background: var(--qz-surface-2);
+  border-color: var(--qz-accent);
+}
+
+.qz-palette-hint {
+  color: var(--qz-muted);
+  font: 11px var(--qz-mono);
+}
+
+/* Global reduced-motion & hidden-tab animation pause */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+html[data-motion="reduced"] *,
+html[data-motion="reduced"] *::before,
+html[data-motion="reduced"] *::after,
+html[data-page-hidden="true"] *,
+html[data-page-hidden="true"] *::before,
+html[data-page-hidden="true"] *::after {
+  animation-play-state: paused !important;
+  transition-duration: 0.001ms !important;
+}
+
+@media (max-width: 640px) {
+  .qz-shell-bar {
+    padding: 8px 10px;
+    gap: 8px;
+  }
+  .qz-shell-link {
+    padding: 5px 8px;
+    font-size: 11px;
+  }
+  .qz-shell-btn {
+    padding: 4px 8px;
+    font-size: 11px;
+  }
+}
+
+/* Page-specific layout harmony when shared shell bar or footer tools are mounted */
+html[data-qz-page="desktop"] footer {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+html[data-qz-page="voice"] body.qz-has-shell {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+html[data-qz-page="voice"] body.qz-has-shell > main {
+  margin: 0 auto;
+  min-height: calc(100vh - 46px);
+}
+
+html[data-qz-page="index"] body.qz-has-shell {
+  display: flex;
+  flex-direction: column;
+}
+
+html[data-qz-page="index"] body.qz-has-shell .app {
+  height: auto;
+  flex: 1;
+  min-height: 0;
+}
