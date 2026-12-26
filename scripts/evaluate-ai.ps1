@@ -13,6 +13,7 @@ param(
   [ValidateSet("quick", "standard", "full")]
   [string]$Size = "quick",
   [string]$Model = "qwen3:4b",
+  [switch]$Acceptance,
   [switch]$CompareModes,
   [switch]$CompareInstalled,
   [switch]$ReportOnly,
@@ -51,6 +52,13 @@ node scripts/evaluate-coverage.js | Out-Null
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 node scripts/audit-assertions.js | Out-Null
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+if ($Acceptance) {
+  Write-Host "Running 30-scenario gold-standard acceptance suite..." -ForegroundColor Cyan
+  node scripts/evaluate-acceptance.js --model $Model
+  Write-Host "Acceptance Report: reports\acceptance-report.json" -ForegroundColor Green
+  exit $LASTEXITCODE
+}
 
 # 3. Execute selected mode
 $argsList = @("scripts/evaluate-ai.js", "--$Size")
