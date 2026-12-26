@@ -78,7 +78,7 @@
     .tab.active{color:var(--cyan);border-color:#83f5ed44;background:#83f5ed0d}
     .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
     @media(max-width:980px){.layout{grid-template-columns:1fr}}
-    @media(max-width:600px){.layout{padding:14px 12px}.dest-input{min-width:0;width:100%}}
+    @media(max-width:600px){.layout{padding:14px 12px}.layout>*,.panel,.stack{min-width:0}.dest-input{min-width:0;width:100%}header{padding:12px}}
   </style>
 <link rel="stylesheet" href="/design-system.css">
 <script src="/app-shell.js" defer></script>
@@ -161,9 +161,9 @@
     <section class="panel">
       <h2>Plan an organization <span class="badge cyan" id="activeFolderBadge">No folder selected</span></h2>
       <form id="planForm" class="stack" style="gap:10px">
-        <div class="row" style="flex-wrap:nowrap">
+        <div class="row" style="flex-wrap:wrap">
           <label class="sr-only" for="nlRequest">Describe how to organize</label>
-          <input type="text" id="nlRequest" placeholder="Try: Organize my Downloads folder by file type · Group by year and month · Separate invoices, resumes and certificates">
+          <input type="text" id="nlRequest" style="flex:1;min-width:min(100%,180px)" placeholder="Try: Organize my Downloads folder by file type · Group by year and month · Separate invoices, resumes and certificates">
           <button type="submit" class="primary" id="generatePlanBtn" style="white-space:nowrap">Preview plan</button>
         </div>
         <div class="row">
