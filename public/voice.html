@@ -16,12 +16,12 @@
 <link rel="stylesheet" href="/design-system.css">
 <script src="/app-shell.js" defer></script>
 </head>
-<body>
+<body class="qz-shell-reserve">
 <main id="main-content" tabindex="-1">
   <header class="top">
     <img src="/brand/voice-engine.svg" width="34" height="34" alt="">
     <div><div class="brand">Quasnooze Voice</div><div class="status" id="status" data-state="checking" role="status" aria-live="polite">Checking local assistant…</div></div>
-    <span class="spacer"></span><a href="/voice-setup.html" style="color:var(--cyan)">Calibrate voice</a><a href="/index.html" style="color:var(--cyan)">Open full chat</a>
+    <span class="spacer"></span><a href="/voice-setup.html" style="color:var(--cyan)">Calibrate voice</a>
   </header>
   <section class="notice" id="speechNotice" hidden>
     Browser speech recognition may send microphone audio to the browser’s speech provider. It is not guaranteed to stay on this device. Continue only if you accept that; for on-device recognition use the Windows voice host or configure a local transcription engine.
@@ -29,11 +29,27 @@
   <section class="notice" id="setupNotice" hidden>
     The local assistant is not ready yet. Start Ollama, download a model, then run <code>npm run setup</code>, <code>npm run doctor</code>, and <code>npm run brain</code>. This page must be opened from Quasnooze at <code>http://localhost:7777/voice.html</code>, not from GitHub Pages.
   </section>
-  <section class="thread" id="thread" aria-label="Conversation" aria-live="polite"></section>
-  <div class="qz-voice-links" aria-label="Voice guidance">
-    <span>Local-first voice · Explicit mic button · Type anytime below</span>
-    <a href="/cosmic.html">Open visual voice stage →</a>
-  </div>
+  <section class="thread" id="thread" aria-label="Conversation" aria-live="polite">
+    <div class="qz-voice-empty" id="voiceEmpty">
+      <img src="/brand/voice-engine.svg" width="56" height="56" alt="">
+      <h1>Ready when you are.</h1>
+      <p>Microphone stays off until you explicitly press Start voice input. Type a message anytime below — no audio recordings are ever saved.</p>
+      <div class="qz-voice-empty-meta">
+        <span class="mic-pill" id="voicePrivacyPill">Local-only privacy · No audio saved</span>
+        <span class="mic-pill" id="voiceEmptyStatus" role="status">Checking local assistant…</span>
+      </div>
+      <div class="row">
+        <button type="button" class="primary" id="voiceEmptyMic">Start voice input</button>
+        <a class="subtle-button" href="/cosmic.html" style="text-decoration:none;border-radius:12px;padding:11px 15px;border:1px solid var(--line)">Open visual voice stage</a>
+      </div>
+      <div class="qz-voice-chip-row" aria-label="Suggested commands">
+        <button type="button" class="qz-voice-chip" data-voice-prompt="What time is it?">What time is it?</button>
+        <button type="button" class="qz-voice-chip" data-voice-prompt="List my pending tasks">List my pending tasks</button>
+        <button type="button" class="qz-voice-chip" data-voice-prompt="System status">System status</button>
+      </div>
+      <div class="qz-voice-last" id="voiceLastSummary" hidden></div>
+    </div>
+  </section>
   <form class="composer" id="composer">
     <button class="mic" id="mic" type="button" title="Start voice input" aria-label="Start voice input" aria-pressed="false">🎙️</button>
     <textarea id="message" rows="2" placeholder="Ask your local assistant…" aria-label="Your message"></textarea>
@@ -44,7 +60,7 @@
     <label><input id="continue" type="checkbox"> Continue listening after each reply</label>
     <button id="stop" type="button">Stop voice</button>
   </div>
-  <footer class="foot">Local AI runs through your Quasnooze server. Speech recognition privacy depends on your selected speech engine. <a href="/documents.html">Documents</a> · <a href="/organize.html">Organize files</a> · <a href="/workflows.html">Workflows</a> · <a href="/onboarding.html">Setup</a> · <a href="/voice-setup.html">Voice calibration</a> · <a href="/docs/VOICE.md">Privacy details</a></footer>
+  <footer class="foot">Local AI runs through your Quasnooze server. Speech recognition privacy depends on your selected speech engine. <a href="/docs/VOICE.md">Privacy details</a></footer>
 </main>
 <script src="/speech-privacy.js"></script>
 <script type="module" src="/voice-chat.js"></script>

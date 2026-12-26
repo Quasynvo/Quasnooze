@@ -222,9 +222,7 @@
 <link rel="stylesheet" href="/design-system.css">
 <script src="/app-shell.js" defer></script>
 </head>
-<body>
-<a class="quasnooze-link" href="/cosmic.html">✧ Explore the Voice Motion Visualizer →</a>
-<a href="/desktop.html" style="position:fixed;bottom:12px;right:18px;z-index:30;color:#ffb18c;font:12px system-ui">Open command deck ↗</a>
+<body class="qz-shell-reserve">
 <div class="app">
   <aside class="sidebar" id="sidebar">
     <div class="brand">
@@ -295,7 +293,7 @@
       <button type="button" class="qz-drawer-tab" role="tab" id="tabMemory" aria-controls="panelMemory" aria-selected="false" data-drawer-tab="memory">Memory</button>
       <button type="button" class="qz-drawer-tab" role="tab" id="tabStatus" aria-controls="panelStatus" aria-selected="false" data-drawer-tab="status">Status</button>
     </div>
-    <div id="drawerError" role="alert" style="color:var(--brand, #ffb18c);font-size:.84rem;min-height:1em"></div>
+    <div id="drawerError" role="alert" style="color:var(--qz-bad, #ff9999);font-size:.84rem;min-height:1em"></div>
     <section class="qz-drawer-panel" id="panelTasks" role="tabpanel" aria-labelledby="tabTasks">
       <h4>Tasks</h4>
       <div id="tasksView" style="display:flex;flex-direction:column;gap:7px"></div>

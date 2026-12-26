@@ -410,6 +410,7 @@
     bar.append(menuToggle, nav, controls);
 
     document.body.insertBefore(bar, document.body.firstChild);
+    document.body.classList.remove("qz-shell-reserve");
     document.body.classList.add("qz-has-shell");
     ensureSkipLink();
     applyTheme(safeGet(THEME_KEY) || "dark");
