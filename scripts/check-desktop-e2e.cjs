@@ -166,6 +166,7 @@ function readJsonFile(filePath, fallback) {
     await chat.locator('#memBtn').click();
 
     // Journey 6: Memory create -> verify disk -> inline edit -> verify disk -> XSS safety -> delete temp
+    await chat.locator('#tabMemory').click();
     await chat.locator('#memInput').fill('My timezone is IST <img src=x onerror="window.INJECTED=1">');
     await chat.locator('#memForm button[type="submit"]').click();
     await chat.locator('#facts').getByText(/My timezone is IST/).waitFor();
@@ -182,6 +183,7 @@ function readJsonFile(filePath, fallback) {
     passed.push('Journey 6: Memory create, inline correction, XSS safety & memory.json persistence verified');
 
     // Journey 4: Task create -> verify disk -> toggle complete -> verify disk -> create 2nd -> delete 2nd
+    await chat.locator('#tabTasks').click();
     await chat.locator('#taskInput').fill('Prepare Alpha demo');
     await chat.locator('#taskForm button[type="submit"]').click();
     await chat.locator('#tasksView').getByText('Prepare Alpha demo').waitFor();
@@ -204,6 +206,7 @@ function readJsonFile(filePath, fallback) {
     passed.push('Journey 4: Task create, completion toggle, delete & tasks.json persistence verified');
 
     // Journey 5: Reminder create -> verify disk -> create 2nd -> delete 2nd -> verify disk
+    await chat.locator('#tabReminders').click();
     const futureLocal = new Date(Date.now() + 2 * 3600_000 - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
     await chat.locator('#remInput').fill('Test microphone on Windows');
     await chat.locator('#remAt').fill(futureLocal);
@@ -448,8 +451,11 @@ function readJsonFile(filePath, fallback) {
     await waitForHealth(base);
     await chat.goto(`${base}/index.html`);
     await chat.locator('#memBtn').click();
+    await chat.locator('#tabMemory').click();
     await chat.locator('#facts').getByText('Prefers concise IST updates').waitFor();
+    await chat.locator('#tabTasks').click();
     await chat.locator('#tasksView').getByText('Prepare Alpha demo').waitFor();
+    await chat.locator('#tabReminders').click();
     await chat.locator('#remindersView').getByText(/Test mic & speakers on Windows/).waitFor();
     if (screenshotDir) await chat.screenshot({ path: path.join(screenshotDir, 'e2e-after-restart.png'), fullPage: true });
     const calAfter = await (await fetch(`${base}/api/voice/calibration`)).json();

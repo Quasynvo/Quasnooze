@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const fs = require('node:fs/promises');
+const os = require('node:os');
 const path = require('node:path');
 
 let chromium;
@@ -91,7 +92,10 @@ function escapeHtml(s) {
 }
 
 (async () => {
-  const outDir = process.env.QUASNOOZE_VISUAL_DIR || '/tmp/quasnooze-phase75-visual';
+  const configuredDir = process.env.QUASNOOZE_VISUAL_DIR;
+  const outDir = configuredDir
+    ? path.resolve(configuredDir)
+    : await fs.mkdtemp(path.join(os.tmpdir(), 'quasnooze-phase75-'));
   await fs.mkdir(outDir, { recursive: true });
   const root = path.resolve(__dirname, '../public');
   const server = await startStaticServer(root);
@@ -267,15 +271,15 @@ function escapeHtml(s) {
     }
 
     // Write offline zero-CDN gallery + JSON reports
-    await fs.writeFile(path.join(outDir, 'geometry.json'), JSON.stringify(geometry, null, 2));
-    await fs.writeFile(path.join(outDir, 'light-contrast.json'), JSON.stringify(contrastFindings, null, 2));
-    await fs.writeFile(path.join(outDir, 'perf.json'), JSON.stringify(perf, null, 2));
+    await fs.writeFile(path.join(outDir, 'geometry.json'), JSON.stringify(geometry, null, 2), { mode: 0o600 });
+    await fs.writeFile(path.join(outDir, 'light-contrast.json'), JSON.stringify(contrastFindings, null, 2), { mode: 0o600 });
+    await fs.writeFile(path.join(outDir, 'perf.json'), JSON.stringify(perf, null, 2), { mode: 0o600 });
 
     const cards = shots.map((s) =>
       `<figure><img src="${escapeHtml(s.file)}" loading="lazy" alt="${escapeHtml(`${s.name} ${s.theme} ${s.vp}`)}"><figcaption><b>${escapeHtml(s.name)}</b> · ${escapeHtml(s.theme)} · ${escapeHtml(s.vp)}</figcaption></figure>`
     ).join('\n');
     const gallery = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Quasnooze Phase 7.5 Visual Matrix</title><style>body{margin:0;padding:24px;background:#090d1b;color:#f3f6fc;font:14px/1.4 system-ui,sans-serif}h1{margin:0 0 8px}p{color:#b1bfd6;margin:0 0 20px}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:16px}figure{margin:0;background:#11192a;border:1px solid #293650;border-radius:10px;overflow:hidden}img{width:100%;display:block;border-bottom:1px solid #293650}figcaption{padding:10px 12px;font-size:13px;color:#b1bfd6}b{color:#f3f6fc}</style></head><body><h1>Quasnooze Phase 7.5 — Visual Regression Matrix</h1><p>${shots.length} captures across 10 screens, dark &amp; light themes, 6 viewports (geometry, contrast &amp; perf saved alongside).</p><div class="grid">${cards}</div></body></html>`;
-    await fs.writeFile(path.join(outDir, 'gallery.html'), gallery);
+    await fs.writeFile(path.join(outDir, 'gallery.html'), gallery, { mode: 0o600 });
 
     console.log(JSON.stringify({
       status: 'pass',

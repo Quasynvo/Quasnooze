@@ -708,6 +708,15 @@ html[data-qz-page="index"] body.qz-has-shell .app {
   min-height: 0;
 }
 
+html[data-qz-page="organize"] header,
+html[data-qz-page="workflows"] header {
+  position: static !important;
+}
+
+html[data-qz-page="index"] .drawer {
+  z-index: 120;
+}
+
 /* Responsive collapsible navigation bar */
 @media (max-width: 1020px) {
   .qz-shell-bar {
