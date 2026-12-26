@@ -1033,6 +1033,8 @@ async function handleApi(req, res, url) {
         selectedPaths: Array.isArray(body?.selectedPaths) ? body.selectedPaths : null,
         conflictMode: body?.conflictMode === "rename_suffix" ? "rename_suffix" : "skip",
         includeNested: body?.includeNested === true,
+        excludeExts: Array.isArray(body?.excludeExts) ? body.excludeExts : (typeof body?.excludeExts === "string" ? body.excludeExts : []),
+        includeExts: Array.isArray(body?.includeExts) ? body.includeExts : (typeof body?.includeExts === "string" ? body.includeExts : []),
       });
       return json(res, 200, plan);
     } catch (err) {
