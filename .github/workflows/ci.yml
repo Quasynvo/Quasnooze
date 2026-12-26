@@ -257,7 +257,7 @@ jobs:
         env:
           NODE_PATH: /tmp/quasnooze-pw/node_modules
         run: node scripts/check-desktop-accessibility.cjs
-      - name: Run Phase 7.5 visual matrix, geometry, contrast & performance checks
+      - name: Run Phase 7.6 visual matrix, WCAG contrast quality gate & performance checks
         env:
           NODE_PATH: /tmp/quasnooze-pw/node_modules
           QUASNOOZE_VISUAL_DIR: /tmp/quasnooze-phase75-visual

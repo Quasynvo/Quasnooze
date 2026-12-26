@@ -71,6 +71,14 @@ function handlePrivacyUpdate(next) {
   if (hasDom && $("continue") && typeof calibrationPrefs.continuousMode === "boolean") {
     $("continue").checked = calibrationPrefs.continuousMode && calibrationPrefs.localOnly === false;
   }
+  if (hasDom) {
+    const pill = $("voicePrivacyPill");
+    if (pill) {
+      pill.textContent = calibrationPrefs.localOnly !== false
+        ? "Local-only privacy · No audio saved"
+        : "Browser speech enabled · Consent required";
+    }
+  }
   if (calibrationPrefs.localOnly !== false) {
     if (listening && recognition) {
       try { recognition.abort(); } catch {}
@@ -120,6 +128,8 @@ function apiHeaders(json = false) {
   return { ...(json ? { "content-type": "application/json" } : {}), ...(key ? { "x-quasnooze-key": key } : {}) };
 }
 function addMessage(role, text, extra = "") {
+  const empty = $("voiceEmpty");
+  if (empty) empty.hidden = true;
   const node = document.createElement("div");
   node.className = `message ${role}${extra ? ` ${extra}` : ""}`;
   node.textContent = text;
@@ -129,6 +139,7 @@ function addMessage(role, text, extra = "") {
 }
 function setStatus(text, state = "ready") {
   const status = $("status"); status.textContent = text; status.dataset.state = state;
+  const mirror = $("voiceEmptyStatus"); if (mirror) mirror.textContent = text;
 }
 function setListening(value) {
   listening = value;
@@ -318,6 +329,7 @@ async function sendMessage(text) {
     if (!gotFinal && !answer) throw new Error("The assistant stream ended before a final reply. Check the server output and model readiness.");
     pending.classList.remove("pending"); pending.textContent = answer;
     lastAssistantText = answer;
+    storage?.setItem("quasnooze.voice.last", answer.slice(0, 220));
     speak(answer);
     if (!$("speak").checked || !window.speechSynthesis || !localVoice()) {
       if ($("continue").checked && calibrationPrefs?.localOnly === false) startListening(); else setStatus("Ready · connected to local assistant", "ready");
@@ -336,6 +348,18 @@ async function sendMessage(text) {
 if (hasDom) {
   $("composer").addEventListener("submit", (event) => { event.preventDefault(); void sendMessage($("message").value); });
   $("mic").addEventListener("click", () => { if (listening) { try { recognition?.stop(); } catch {} setListening(false); } else startListening(); });
+  $("voiceEmptyMic")?.addEventListener("click", () => { if (listening) { try { recognition?.stop(); } catch {} setListening(false); } else startListening(); });
+  for (const chip of document.querySelectorAll("[data-voice-prompt]")) {
+    chip.addEventListener("click", () => {
+      $("message").value = chip.dataset.voicePrompt || "";
+      $("message").focus();
+    });
+  }
+  const lastSummary = storage?.getItem("quasnooze.voice.last");
+  if (lastSummary && $("voiceLastSummary")) {
+    $("voiceLastSummary").textContent = `Last reply this session: ${lastSummary}`;
+    $("voiceLastSummary").hidden = false;
+  }
   $("stop").addEventListener("click", stopVoice);
   $("message").addEventListener("keydown", (event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); $("composer").requestSubmit(); } });
   // Issue #171: a human typing means the next send is not speech.

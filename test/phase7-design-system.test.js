@@ -42,13 +42,24 @@ test("Phase 7 design system: dark and light themes meet WCAG 2.2 AA (>= 4.5:1) c
     ["#0f172a", "#f4f6fa", "light text on bg"],
     ["#0f172a", "#ffffff", "light text on surface"],
     ["#475569", "#ffffff", "light muted on surface"],
-    ["#0f766e", "#ffffff", "light accent on surface"],
-    ["#ffffff", "#0f766e", "light accent ink on accent"],
+    ["#0f626a", "#ffffff", "light accent on surface"],
+    ["#ffffff", "#0f626a", "light accent ink on accent"],
+    ["#0b4f56", "#e6f4f3", "light active nav ink on active surface"],
+    ["#78350f", "#fffbeb", "light warning ink on warning surface"],
+    ["#991b1b", "#fef2f2", "light error ink on error surface"],
+    ["#065f46", "#ecfdf5", "light ok ink on ok surface"],
   ];
   for (const [fg, bg, label] of lightPairs) {
     const cr = contrastRatio(fg, bg);
     assert.ok(cr >= 4.5, `${label} contrast ${cr.toFixed(2)}:1 must be >= 4.5:1`);
   }
+
+  // Legacy CSS variable remaps required by sub-pages in Light Theme
+  for (const v of ["--card:", "--panel2:", "--bg2:", "--dim:", "--faint:", "--teal:", "--gold:", "--ok:", "--warn:", "--bad:"]) {
+    assert.ok(css.includes(v), `light theme must remap legacy variable ${v}`);
+  }
+  assert.ok(css.includes("body.qz-shell-reserve"), "design-system.css must reserve shell bar height for zero CLS");
+  assert.ok(css.includes(".qz-voice-empty"), "design-system.css must style voice.html idle empty state");
 });
 
 test("Phase 7 shared app shell: zero innerHTML, zero external URLs, valid links & all 10 pages wired", () => {
@@ -97,6 +108,25 @@ test("Phase 7 shared app shell: zero innerHTML, zero external URLs, valid links 
     const html = readFileSync(join("public", vp), "utf8");
     assert.ok(html.includes("flex-direction:column"), `${vp} body must stack shell bar above <main>`);
   }
+
+  // Zero-CLS shell reservation on all 8 sub-pages that mount #qzShellBar
+  for (const sp of ["index.html", "voice-setup.html", "voice.html", "cosmic.html", "documents.html", "organize.html", "workflows.html", "onboarding.html"]) {
+    const html = readFileSync(join("public", sp), "utf8");
+    assert.ok(html.includes("qz-shell-reserve"), `${sp} must carry qz-shell-reserve on <body> to avoid shell-bar CLS`);
+  }
+
+  // Voice chat idle empty state & no redundant fixed peach link on index.html
+  const voiceHtml = readFileSync("public/voice.html", "utf8");
+  assert.ok(voiceHtml.includes('id="voiceEmpty"'), "voice.html must include intentional idle empty state");
+  assert.ok(voiceHtml.includes('id="voiceEmptyMic"'), "voice.html idle state must expose primary mic action");
+  const indexHtml = readFileSync("public/index.html", "utf8");
+  assert.equal(indexHtml.includes("#ffb18c"), false, "index.html must not keep hardcoded low-contrast #ffb18c fixed link");
+
+  // Quality gate enforcement in check-phase75-visual.cjs
+  const gate = readFileSync("scripts/check-phase75-visual.cjs", "utf8");
+  assert.ok(gate.includes("GITHUB_STEP_SUMMARY"), "visual quality gate must write human-readable job summary");
+  assert.ok(gate.includes("process.exitCode = 1"), "visual quality gate must fail CI on confirmed violations");
+  assert.ok(gate.includes("dark-contrast.json"), "visual quality gate must audit dark theme contrast as well");
 
   const desktopHtml = readFileSync("public/desktop.html", "utf8");
   assert.ok(desktopHtml.includes('aria-current="page"'), "desktop.html active nav item must carry aria-current=page");
