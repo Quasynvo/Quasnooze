@@ -1,5 +1,28 @@
-param([switch]$CheckOnly, [switch]$Doctor, [switch]$MicTest, [switch]$AudioSelfTest, [switch]$VoiceHardware, [string]$Corpus, [string]$Out, [string]$Room, [int]$WakeMinutes = 0, [int]$Limit = 0, [string]$NodeVersion)
+param([switch]$CheckOnly, [switch]$Doctor, [switch]$MicTest, [switch]$AudioSelfTest, [switch]$VoiceHardware, [switch]$StateKeyGet, [switch]$StateKeySet, [string]$StateKeyPath, [string]$Corpus, [string]$Out, [string]$Room, [int]$WakeMinutes = 0, [int]$Limit = 0, [string]$NodeVersion)
 $ErrorActionPreference = 'Stop'
+if ($StateKeyGet -or $StateKeySet) {
+    if ([string]::IsNullOrWhiteSpace($StateKeyPath)) { throw 'StateKeyPath is required.' }
+    Add-Type -AssemblyName System.Security
+    $entropy = [System.Text.Encoding]::UTF8.GetBytes('quasnooze-state-key-v2')
+    if ($StateKeySet) {
+        $rawKey = [Console]::In.ReadToEnd().Trim()
+        if ([string]::IsNullOrWhiteSpace($rawKey)) { throw 'Empty key supplied on stdin.' }
+        $bytes = [System.Convert]::FromBase64String($rawKey)
+        if ($bytes.Length -ne 32) { throw 'State key must be 32 bytes.' }
+        $protected = [System.Security.Cryptography.ProtectedData]::Protect($bytes, $entropy, [System.Security.Cryptography.DataProtectionScope]::CurrentUser)
+        $dir = Split-Path -Parent $StateKeyPath
+        if ($dir -and -not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+        $tmp = "$StateKeyPath.$PID.tmp"
+        [System.IO.File]::WriteAllBytes($tmp, $protected)
+        Move-Item -Path $tmp -Destination $StateKeyPath -Force
+        exit 0
+    }
+    if (-not (Test-Path $StateKeyPath)) { exit 2 }
+    $protected = [System.IO.File]::ReadAllBytes($StateKeyPath)
+    $plain = [System.Security.Cryptography.ProtectedData]::Unprotect($protected, $entropy, [System.Security.Cryptography.DataProtectionScope]::CurrentUser)
+    [Console]::Out.WriteLine([System.Convert]::ToBase64String($plain))
+    exit 0
+}
 # This process-only execution policy is supplied by the explicit desktop launcher.
 # No machine policy, administrator rights, Python, or cloud speech service is used.
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, System.Speech, System.Web.Extensions, WindowsBase, UIAutomationClient, UIAutomationTypes, System.Runtime.WindowsRuntime

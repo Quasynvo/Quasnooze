@@ -36,6 +36,15 @@ import {
 } from "./store.js";
 import { saveSkill, deleteSkill, skillsDir } from "./skills/registry.js";
 import { NAME_PATTERN, validateSkill } from "./skills/manifest.js";
+import {
+  isEncryptionEnabled,
+  isEncryptedEnvelope,
+  looksLikeTruncatedEnvelope,
+  encryptPayload,
+  decryptPayload,
+  resolveStateKey,
+  storeLabelFor,
+} from "./crypto-store.js";
 
 export const BACKUP_KIND = "quasnooze-backup";
 export const BACKUP_VERSION = 2;
@@ -151,14 +160,22 @@ function atomicWriteOwnerFile(abs, content, what = "file") {
 }
 
 /** Write the backup. Returns a summary, not the document. */
-export function writeBackup({ path, includeTelemetry = false } = {}) {
+export function writeBackup({ path, includeTelemetry = false, encrypt = isEncryptionEnabled(), key = null } = {}) {
   const doc = buildBackup({ includeTelemetry });
   const json = `${JSON.stringify(doc, null, 2)}\n`;
+  let out = json;
+  let encrypted = false;
+  if (encrypt) {
+    const resolved = resolveStateKey({ dataDir: config.dataDir, create: true, overrideKey: key });
+    out = encryptPayload(json, { key: resolved.key, storeLabel: "backup" });
+    encrypted = true;
+  }
   const abs = resolve(path);
-  atomicWriteOwnerFile(abs, json, "backup destination");
+  atomicWriteOwnerFile(abs, out, "backup destination");
   return {
     path: abs,
-    bytes: Buffer.byteLength(json),
+    bytes: Buffer.byteLength(out),
+    encrypted,
     counts: {
       tasks: doc.payload.tasks.length,
       reminders: doc.payload.reminders.length,
@@ -197,15 +214,28 @@ function noDuplicates(rows, idOf, what) {
 
 /**
  * Validate an archive. Everything that could hurt is refused here — before
- * the caller can write anything anywhere.
+ * the caller can write anything anywhere. Encrypted v2 envelopes are
+ * decrypted purely in memory (never written to a plaintext temp path).
  */
-export function readBackup(input) {
+export function readBackup(input, { key = null } = {}) {
   let doc = input;
   if (typeof input === "string") {
+    if (looksLikeTruncatedEnvelope(input)) {
+      throw new BackupError("corrupt", "encrypted backup envelope is truncated or damaged");
+    }
     try {
       doc = JSON.parse(input);
     } catch {
       throw new BackupError("corrupt", "the file is not JSON");
+    }
+  }
+  if (isEncryptedEnvelope(doc)) {
+    const resolved = resolveStateKey({ dataDir: config.dataDir, create: false, overrideKey: key });
+    const plain = decryptPayload(doc, { key: resolved.key, storeLabel: "backup" });
+    try {
+      doc = JSON.parse(plain);
+    } catch {
+      throw new BackupError("corrupt", "decrypted backup payload is not valid JSON");
     }
   }
   if (!doc || typeof doc !== "object" || Array.isArray(doc)) throw new BackupError("corrupt", "not a backup document");
@@ -291,9 +321,14 @@ function assertNoSymlink(path, what) {
 }
 
 /** Atomic, contained write for whole-collection replaces. */
-function writeCollection(name, rows) {
+function writeCollection(name, rows, { key = null } = {}) {
   const target = join(config.dataDir, name);
-  atomicWriteOwnerFile(target, `${JSON.stringify(rows, null, 2)}\n`, name);
+  let out = `${JSON.stringify(rows, null, 2)}\n`;
+  if (isEncryptionEnabled()) {
+    const resolved = resolveStateKey({ dataDir: config.dataDir, create: true, overrideKey: key });
+    out = encryptPayload(out, { key: resolved.key, storeLabel: storeLabelFor(target, config.dataDir) });
+  }
+  atomicWriteOwnerFile(target, out, name);
   invalidate(target);
 }
 
@@ -302,8 +337,8 @@ const stamp = () => new Date().toISOString().replace(/[:.]/g, "-");
 /**
  * Describe what a restore would do. Read-only: live state is untouched.
  */
-export function previewRestore(backup, { mode = "merge" } = {}) {
-  const doc = readBackup(backup);
+export function previewRestore(backup, { mode = "merge", key = null } = {}) {
+  const doc = readBackup(backup, { key });
   const p = doc.payload;
   const plan = { mode, adds: [], updates: [], removes: [], disabled: { reminders: p.reminders.length, schedules: p.schedules.length }, notes: [] };
 
@@ -330,8 +365,8 @@ export function previewRestore(backup, { mode = "merge" } = {}) {
  *
  * @returns {{ok: boolean, mode: string, preRestore: string|null, applied: object, disabled: object, error?: string}}
  */
-export function restoreBackup(backup, { mode = "merge", pre = true } = {}) {
-  const doc = readBackup(backup); // every refusal happens here, before writes
+export function restoreBackup(backup, { mode = "merge", pre = true, key = null } = {}) {
+  const doc = readBackup(backup, { key }); // every refusal happens here, before writes
   const p = doc.payload;
 
   // Every destination is checked before anything is applied: a symlink
@@ -357,7 +392,12 @@ export function restoreBackup(backup, { mode = "merge", pre = true } = {}) {
 
   if (pre) {
     const prePath = join(config.dataDir, `pre-restore-${stamp()}.json`);
-    atomicWriteOwnerFile(prePath, `${JSON.stringify(buildBackup(), null, 2)}\n`, "pre-restore backup");
+    let preOut = `${JSON.stringify(buildBackup(), null, 2)}\n`;
+    if (isEncryptionEnabled()) {
+      const resolved = resolveStateKey({ dataDir: config.dataDir, create: true, overrideKey: key });
+      preOut = encryptPayload(preOut, { key: resolved.key, storeLabel: storeLabelFor(prePath, config.dataDir) });
+    }
+    atomicWriteOwnerFile(prePath, preOut, "pre-restore backup");
     result.preRestore = prePath;
   }
 
@@ -370,13 +410,13 @@ export function restoreBackup(backup, { mode = "merge", pre = true } = {}) {
       ? clone(p.memory.facts)
       : [...clone(liveMemory.facts), ...p.memory.facts.filter((f) => !liveByKey.has(factKey(f))).map(clone)];
     const profile = mode === "replace" ? (p.memory.profile || {}) : { ...(p.memory.profile || {}), ...(liveMemory.profile || {}) };
-    writeCollection("memory.json", { ...clone(liveMemory), facts, profile, updatedAt: new Date().toISOString() });
+    writeCollection("memory.json", { ...clone(liveMemory), facts, profile, updatedAt: new Date().toISOString() }, { key });
     invalidate();
     result.applied.memory = facts.length;
 
     // Tasks: merge keeps local rows on conflicts and adds what is missing.
     if (mode === "replace") {
-      writeCollection("tasks.json", clone(p.tasks));
+      writeCollection("tasks.json", clone(p.tasks), { key });
       result.applied.tasks = p.tasks.length;
     } else {
       const liveIds = new Set(loadTasks().map((t) => t.id));
@@ -392,8 +432,8 @@ export function restoreBackup(backup, { mode = "merge", pre = true } = {}) {
     // fires. Deliberate re-enabling is updateReminder(id, { enabled: true }).
     const disable = (rows) => rows.map((r) => ({ ...clone(r), enabled: false, restored: true }));
     if (mode === "replace") {
-      writeCollection("reminders.json", disable(p.reminders));
-      writeCollection("schedules.json", disable(p.schedules));
+      writeCollection("reminders.json", disable(p.reminders), { key });
+      writeCollection("schedules.json", disable(p.schedules), { key });
       result.applied.reminders = p.reminders.length;
       result.applied.schedules = p.schedules.length;
     } else {

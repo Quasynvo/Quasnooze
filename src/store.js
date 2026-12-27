@@ -18,6 +18,17 @@ import { createHash, randomBytes } from "node:crypto";
 import { uptime } from "node:os";
 import { config } from "./config.js";
 import { MEMORY_VERSION, memoryScope, migrateMemory, validFact, createFact } from "./memory/provenance.js";
+import {
+  isEncryptionEnabled,
+  isEncryptedEnvelope,
+  looksLikeTruncatedEnvelope,
+  encryptPayload,
+  decryptPayload,
+  resolveStateKey,
+  shouldEncryptStore,
+  storeLabelFor,
+  StoreDecryptionError,
+} from "./crypto-store.js";
 
 const DATA = config.dataDir;
 
@@ -49,6 +60,12 @@ function atomicWrite(path, text, { validated = false } = {}) {
     JSON.parse(text);
   }
 
+  let onDiskText = text;
+  if (shouldEncryptStore(target, DATA) && isEncryptionEnabled()) {
+    const { key } = resolveStateKey({ dataDir: DATA, create: true });
+    onDiskText = encryptPayload(text, { key, storeLabel: storeLabelFor(target, DATA) });
+  }
+
   mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
   // Every write serialises against other processes, including the writes that
   // are a single file with no read-modify-write (a session, a persona). The
@@ -62,7 +79,7 @@ function atomicWrite(path, text, { validated = false } = {}) {
       if (process.platform !== "win32") {
         try { fchmodSync(fd, 0o600); } catch { /* filesystem ACLs handle user ownership */ }
       }
-      writeFileSync(fd, text, "utf8");
+      writeFileSync(fd, onDiskText, "utf8");
       // Without the fsync, a power cut between write and rename can leave a
       // zero-length file where a conversation used to be: the rename is durable,
       // the data behind it is not.
@@ -358,6 +375,22 @@ function currentVersion(path) {
   }
 }
 
+function decodeStoreText(path, text) {
+  if (looksLikeTruncatedEnvelope(text)) {
+    throw new StoreDecryptionError(
+      "STORE_ENVELOPE_CORRUPT",
+      `Encrypted store "${storeLabelFor(path, DATA)}" is truncated or corrupted; refusing to treat it as empty.`,
+    );
+  }
+  const parsed = JSON.parse(text);
+  if (isEncryptedEnvelope(parsed)) {
+    const { key } = resolveStateKey({ dataDir: DATA, create: false });
+    const plaintext = decryptPayload(parsed, { key, storeLabel: storeLabelFor(path, DATA) });
+    return JSON.parse(plaintext);
+  }
+  return parsed;
+}
+
 /**
  * Read a file and the version it was read at, so a later write can prove
  * nothing changed in between.
@@ -371,8 +404,9 @@ export function readVersioned(path, fallback) {
     throw err;
   }
   try {
-    return { value: JSON.parse(text), version: versionOfText(text) };
+    return { value: decodeStoreText(path, text), version: versionOfText(text) };
   } catch (err) {
+    if (err instanceof StoreDecryptionError) throw err;
     quarantine(path, err);
     return { value: fallback, version: versionOfText(text), unreadable: true };
   }
@@ -615,8 +649,9 @@ function readJson(path, fallback) {
     return fallback;
   }
   try {
-    return JSON.parse(text);
+    return decodeStoreText(path, text);
   } catch (err) {
+    if (err instanceof StoreDecryptionError) throw err;
     quarantine(path, err);
     return fallback;
   }
