@@ -31,7 +31,7 @@ from zero to a running assistant.
 - [What leaves your machine](#what-leaves-your-machine)
 - [Always-on](#always-on)
 - [Command line](#command-line)
-- [What Quasnooze did](#what-pinch-did)
+- [What Quasnooze did](#what-quasnooze-did)
 - [Third-party tools (MCP)](#third-party-tools-mcp)
 - [Your own tools (no code required)](#your-own-tools-no-code-required)
 - [Plan, approve, then act (opt-in)](#plan-approve-then-act-opt-in)
