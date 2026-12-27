@@ -682,8 +682,8 @@ test("Phase 12.5 Step 7: referent-preserving tool scoping & exact 8192-token con
   const scopedDocTools = toolSchemas({
     includeTool: (n) => !FLAGSHIP_TOOL_NAMES.has(n) || selectFlagshipToolNames("compare those two", docRef).has(n),
   });
-  assert.equal(ordinaryTools.length, 41);
-  assert.equal(scopedDocTools.length, 44);
+  assert.equal(ordinaryTools.length, 43);
+  assert.equal(scopedDocTools.length, 46);
   const sysPromptTokens = approxTokens("x".repeat(4200));
   const ordinaryToolTokens = approxTokens(JSON.stringify(ordinaryTools));
   const scopedDocToolTokens = approxTokens(JSON.stringify(scopedDocTools));
