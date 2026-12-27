@@ -101,16 +101,19 @@ namespace QuasnoozeLauncher
             {
                 if (!createdNew)
                 {
-                    Log("Second instance detected; opening existing Quasnooze window.");
+                    int activePort = ReadActivePort();
+                    if (activePort > 0) _port = activePort;
+                    Log("Second instance detected; opening existing Quasnooze window on port " + _port + ".");
                     if (!noBrowser) OpenBrowser(ChooseStartUrl());
                     return 0;
                 }
 
                 EventWaitHandle stopEvent = null;
+                RegisteredWaitHandle stopWait = null;
                 try
                 {
                     stopEvent = new EventWaitHandle(false, EventResetMode.ManualReset, StopEventName);
-                    ThreadPool.RegisterWaitForSingleObject(stopEvent, (state, timedOut) =>
+                    stopWait = ThreadPool.RegisterWaitForSingleObject(stopEvent, (state, timedOut) =>
                     {
                         if (!timedOut && !_shuttingDown)
                         {
@@ -158,6 +161,7 @@ namespace QuasnoozeLauncher
                         return 6;
                     }
 
+                    WriteActivePort(_port);
                     BuildTray();
                     string startUrl = ChooseStartUrl();
                     Log("Ready at http://127.0.0.1:" + _port + " (opening " + startUrl + ")");
@@ -174,12 +178,14 @@ namespace QuasnoozeLauncher
                 }
                 finally
                 {
+                    RemoveActivePort();
                     StopNodeServer();
                     if (_tray != null)
                     {
                         _tray.Visible = false;
                         _tray.Dispose();
                     }
+                    if (stopWait != null) stopWait.Unregister(null);
                     if (stopEvent != null) stopEvent.Dispose();
                 }
             }
@@ -383,20 +389,76 @@ namespace QuasnoozeLauncher
         private static void RestartServer()
         {
             Log("Restarting local server...");
+            if (_tray != null) _tray.Text = "Quasnooze — restarting...";
             StopNodeServer();
             string nodeExe = ResolveNodeExecutable();
             string entryJs = Path.Combine(_appDir, "src", "index.js");
-            if (nodeExe != null && File.Exists(entryJs))
+            if (nodeExe == null || !File.Exists(entryJs))
             {
-                StartNodeServer(nodeExe, entryJs);
-                WaitForHealth(_port, TimeSpan.FromSeconds(20));
+                if (_tray != null) _tray.Text = "Quasnooze — stopped (missing runtime)";
+                ShowFatal("Quasnooze could not restart because required application files are missing.\n\nRun the installer to repair.");
+                return;
             }
+            if (!StartNodeServer(nodeExe, entryJs) || !WaitForHealth(_port, TimeSpan.FromSeconds(20)))
+            {
+                StopNodeServer();
+                RemoveActivePort();
+                if (_tray != null)
+                {
+                    _tray.Text = "Quasnooze — stopped (restart failed)";
+                    try { _tray.ShowBalloonTip(4000, "Quasnooze", "Restart failed. Open the diagnostic log from the tray menu for details.", ToolTipIcon.Error); } catch { }
+                }
+                Log("Restart failed on port " + _port);
+                return;
+            }
+            WriteActivePort(_port);
+            if (_tray != null)
+            {
+                _tray.Text = "Quasnooze — local assistant (port " + _port + ")";
+                try { _tray.ShowBalloonTip(2500, "Quasnooze", "Local assistant restarted and ready.", ToolTipIcon.Info); } catch { }
+            }
+        }
+
+        private static string ActivePortFile()
+        {
+            return Path.Combine(_dataDir, "active-port.txt");
+        }
+
+        private static void WriteActivePort(int port)
+        {
+            try { File.WriteAllText(ActivePortFile(), port.ToString(), Encoding.UTF8); }
+            catch { }
+        }
+
+        private static int ReadActivePort()
+        {
+            try
+            {
+                string path = ActivePortFile();
+                if (!File.Exists(path)) return 0;
+                int p;
+                if (int.TryParse(File.ReadAllText(path, Encoding.UTF8).Trim(), out p) && p > 0 && p < 65536)
+                    return p;
+            }
+            catch { }
+            return 0;
+        }
+
+        private static void RemoveActivePort()
+        {
+            try
+            {
+                string path = ActivePortFile();
+                if (File.Exists(path)) File.Delete(path);
+            }
+            catch { }
         }
 
         private static void ShutdownAndExit()
         {
             if (_shuttingDown) return;
             _shuttingDown = true;
+            RemoveActivePort();
             StopNodeServer();
             if (_tray != null)
             {
@@ -414,8 +476,23 @@ namespace QuasnoozeLauncher
                 if (_nodeProcess != null && !_nodeProcess.HasExited)
                 {
                     int pid = _nodeProcess.Id;
-                    Log("Stopping Node server PID=" + pid);
-                    try { _nodeProcess.Kill(); } catch { }
+                    Log("Stopping Node server process tree PID=" + pid);
+                    try
+                    {
+                        var tk = new ProcessStartInfo
+                        {
+                            FileName = "taskkill.exe",
+                            Arguments = "/PID " + pid + " /T /F",
+                            CreateNoWindow = true,
+                            UseShellExecute = false,
+                        };
+                        using (var p = Process.Start(tk))
+                        {
+                            if (p != null) p.WaitForExit(3000);
+                        }
+                    }
+                    catch { }
+                    try { if (!_nodeProcess.HasExited) _nodeProcess.Kill(); } catch { }
                     try { _nodeProcess.WaitForExit(4000); } catch { }
                     _nodeProcess.Dispose();
                     _nodeProcess = null;
