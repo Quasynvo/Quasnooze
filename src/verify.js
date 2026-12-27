@@ -19,7 +19,7 @@
  * open is not a check.
  */
 import { readFile } from "node:fs/promises";
-import { loadMemory, loadTasks, pendingReminders } from "./store.js";
+import { loadMemory, loadTasks, loadWorkflowsState, pendingReminders } from "./store.js";
 import { parseWhen } from "./timeparse.js";
 import { calculate, resolveInWorkspace } from "./tools.js";
 
@@ -324,6 +324,149 @@ const VERIFIERS = {
           matchedBy: "text",
         })
       : bad(`memory does not contain “${clip(needle, 60)}” after the call`);
+  },
+
+  async reopen_task(args, _ctx, result) {
+    const id = typeof result?.recordId === "string" && result.recordId ? result.recordId : String(args?.id || "").trim();
+    if (!id) return unknown("no task id was provided to verify reopening");
+    const hit = loadTasks().find((t) => t.id === id);
+    if (!hit) return bad(`no task with id “${clip(id, 60)}” exists after reopening`, { id });
+    if (hit.done === true || hit.cancelled === true) {
+      return bad(`task “${clip(hit.title, 60)}” is still marked ${hit.cancelled ? "cancelled" : "done"}`, {
+        id: hit.id,
+        done: Boolean(hit.done),
+        cancelled: Boolean(hit.cancelled),
+      });
+    }
+    return ok(`task “${clip(hit.title, 60)}” is open on disk`, { id: hit.id, done: false, cancelled: false });
+  },
+
+  async cancel_task(args, _ctx, result) {
+    const id = typeof result?.recordId === "string" && result.recordId ? result.recordId : String(args?.id || "").trim();
+    if (!id) return unknown("no task id was provided to verify cancellation");
+    const hit = loadTasks().find((t) => t.id === id);
+    if (!hit) return bad(`task “${clip(id, 60)}” disappeared instead of staying in cancelled history`, { id });
+    if (hit.cancelled !== true || hit.done === true) {
+      return bad(`task “${clip(hit.title, 60)}” is not marked cancelled (cancelled=${Boolean(hit.cancelled)}, done=${Boolean(hit.done)})`, {
+        id: hit.id,
+        done: Boolean(hit.done),
+        cancelled: Boolean(hit.cancelled),
+      });
+    }
+    return ok(`task “${clip(hit.title, 60)}” is cancelled with history preserved`, { id: hit.id, cancelled: true, done: false });
+  },
+
+  async update_task(args, _ctx, result) {
+    const id = typeof result?.recordId === "string" && result.recordId ? result.recordId : String(result?.data?.id || "").trim();
+    if (!id) return unknown("no task id was provided to verify the update");
+    const hit = loadTasks().find((t) => t.id === id);
+    if (!hit) return bad(`no task with id “${clip(id, 60)}” exists after update`, { id });
+    const expectedTitle = result?.data?.title ?? args?.title;
+    if (expectedTitle !== undefined && hit.title !== expectedTitle) {
+      return bad(`task title on disk (“${clip(hit.title, 60)}”) differs from expected “${clip(expectedTitle, 60)}”`, { id });
+    }
+    const expectedDue = result?.data?.dueAt;
+    if (expectedDue !== undefined && hit.dueAt !== expectedDue) {
+      return bad(`task dueAt on disk (${hit.dueAt}) differs from expected (${expectedDue})`, { id });
+    }
+    return ok(`task “${clip(hit.title, 60)}” updated on disk`, { id: hit.id, title: hit.title, dueAt: hit.dueAt ?? null });
+  },
+
+  async reschedule_reminder(args, _ctx, result) {
+    const id = typeof result?.recordId === "string" && result.recordId ? result.recordId : String(result?.data?.id || args?.id || "").trim();
+    if (!id) return unknown("no reminder id was provided to verify rescheduling");
+    const hit = pendingReminders().find((r) => r.id === id);
+    if (!hit) return bad(`no pending reminder with id “${clip(id, 60)}” exists after rescheduling`, { id });
+    const expectedAt = result?.data?.at;
+    if (expectedAt) {
+      const a = Date.parse(expectedAt);
+      const b = Date.parse(hit.at);
+      if (!Number.isFinite(a) || !Number.isFinite(b) || Math.abs(a - b) > 90_000) {
+        return bad(`reminder time on disk (${hit.at}) does not match expected (${expectedAt})`, { id, actualAt: hit.at, expectedAt });
+      }
+    }
+    return ok(`reminder “${clip(hit.text, 60)}” rescheduled to ${hit.at}`, { id: hit.id, at: hit.at });
+  },
+
+  async workflow_create(_args, _ctx, result) {
+    const id = String(result?.data?.workflowId || result?.data?.id || "").trim();
+    if (!id) return unknown("no workflow id was returned to verify creation");
+    const wfs = Array.isArray(loadWorkflowsState()?.workflows) ? loadWorkflowsState().workflows : [];
+    const hit = wfs.find((w) => w.id === id);
+    if (!hit) return bad(`workflow “${clip(id, 60)}” was not found on disk after creation`, { id });
+    const expectedKind = result?.data?.trigger?.kind;
+    if (expectedKind && hit.trigger?.kind !== expectedKind) {
+      return bad(`workflow trigger kind on disk (${hit.trigger?.kind}) differs from expected (${expectedKind})`, { id });
+    }
+    return ok(`workflow “${clip(hit.name, 60)}” saved on disk`, { id: hit.id, name: hit.name, trigger: hit.trigger?.label ?? null });
+  },
+
+  async workflow_control(args, _ctx, result) {
+    const action = String(args?.action || "").trim();
+    const data = result?.data && typeof result.data === "object" ? result.data : {};
+    const id = String(data.workflowId || args?.workflowId || "").trim();
+    if (!id) return unknown("no workflow id was returned to verify workflow_control");
+    const state = loadWorkflowsState();
+    const wfs = Array.isArray(state?.workflows) ? state.workflows : [];
+    const hit = wfs.find((w) => w.id === id);
+
+    if (action === "delete") {
+      if (hit) {
+        return bad(`workflow “${clip(hit.name, 60)}” is still present on disk after delete`, { id });
+      }
+      const others = Array.isArray(data.otherWorkflowIds) ? data.otherWorkflowIds : [];
+      const missingOthers = others.filter((oid) => !wfs.some((w) => w.id === oid));
+      if (missingOthers.length) {
+        return bad(`unrelated workflow(s) disappeared during delete: ${missingOthers.join(", ")}`, { id, missingOthers });
+      }
+      return ok(`workflow deleted and ${others.length} unrelated workflow(s) preserved`, { id, deleted: true, preserved: others.length });
+    }
+
+    if (!hit) {
+      return bad(`workflow “${clip(id, 60)}” was not found on disk after ${action}`, { id, action });
+    }
+
+    if (action === "pause") {
+      if (hit.enabled !== false) return bad(`workflow “${clip(hit.name, 60)}” is still enabled after pause`, { id, enabled: hit.enabled });
+      return ok(`workflow “${clip(hit.name, 60)}” is paused on disk`, { id: hit.id, enabled: false, version: hit.version });
+    }
+    if (action === "resume") {
+      if (hit.enabled !== true) return bad(`workflow “${clip(hit.name, 60)}” is still paused after resume`, { id, enabled: hit.enabled });
+      return ok(`workflow “${clip(hit.name, 60)}” is active on disk`, { id: hit.id, enabled: true, version: hit.version });
+    }
+    if (action === "reschedule") {
+      const exp = data.trigger;
+      if (!exp || typeof exp !== "object") return unknown("no expected trigger was supplied to verify rescheduling", { id });
+      if (hit.trigger?.kind !== exp.kind) {
+        return bad(`trigger kind on disk (${hit.trigger?.kind}) differs from expected (${exp.kind})`, { id });
+      }
+      if (exp.day !== undefined && hit.trigger?.day !== exp.day) {
+        return bad(`trigger weekday on disk (${hit.trigger?.day}) differs from expected (${exp.day})`, { id });
+      }
+      if (exp.minuteOfDay !== undefined && hit.trigger?.minuteOfDay !== exp.minuteOfDay) {
+        return bad(`trigger minute on disk (${hit.trigger?.minuteOfDay}) differs from expected (${exp.minuteOfDay})`, { id });
+      }
+      if (exp.timezone && hit.trigger?.timezone !== exp.timezone) {
+        return bad(`trigger timezone on disk (${hit.trigger?.timezone}) differs from expected (${exp.timezone})`, { id });
+      }
+      if (data.enabled !== undefined && Boolean(hit.enabled) !== Boolean(data.enabled)) {
+        return bad(`workflow enabled state on disk (${Boolean(hit.enabled)}) differs from expected (${Boolean(data.enabled)})`, { id });
+      }
+      if (data.previousVersion !== undefined && !(hit.version > data.previousVersion)) {
+        return bad(`workflow version did not advance (${hit.version} vs previous ${data.previousVersion})`, { id, version: hit.version });
+      }
+      if (hit.enabled && !state?.schedulesPaused && hit.trigger?.kind !== "manual" && hit.trigger?.kind !== "startup" && !data.nextRunAt) {
+        return bad(`no next scheduled occurrence was computed for active recurring workflow “${clip(hit.name, 60)}”`, { id });
+      }
+      return ok(`workflow “${clip(hit.name, 60)}” verified at ${hit.trigger?.label || hit.trigger?.kind}${hit.trigger?.timezone ? ` (${hit.trigger.timezone})` : ""}`, {
+        id: hit.id,
+        trigger: hit.trigger,
+        enabled: hit.enabled,
+        version: hit.version,
+        nextRunAt: data.nextRunAt ?? null,
+      });
+    }
+    return unknown(`no read-back rule defined for workflow_control action “${clip(action, 40)}”`, { id, action });
   },
 };
 
