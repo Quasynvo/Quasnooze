@@ -2785,6 +2785,7 @@ export const TOOLS = [
       if (matches.length > 1) {
         return {
           ok: false,
+          needsClarification: true,
           output: `Multiple open tasks match "${match}". Which one should I update?\n${matches.map((m) => `- ${m.title}`).join("\n")}`,
         };
       }

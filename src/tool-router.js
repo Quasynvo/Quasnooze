@@ -148,7 +148,7 @@ export function selectToolsForTurn({
 
   const wantsOrg = /\b(organize|organise|downloads|desktop|tidy|sort|group|batch|plan|preview|undo|revert|rollback|bring\s+back|put\s+back|just\s+moved|restore\s+(?:those|them|files?)|put\s+(?:those|them|these)\s+(?:somewhere|away|together|into)|leave\s+(?:those|these|the)\s+files?\s+alone|pdfs?|untouched|exclude|duplicates?|cleanup|clean up)\b/.test(t);
 
-  const wantsWf = /\b(workflow|workflows|routine|routines|every\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|day|week|month|weekday|weekend|morning|evening)|weekly|monthly|daily\s+at|schedule|scheduled|automate|automation|automatically|on\s+its\s+own|happen\s+(?:automatically|every)|recur|recurring|save\s+(?:it|that|this|the\s+report|the\s+summary)|do\s+(?:this|that)\s+every|do\s+the\s+same\s+(?:thing|task|report)|repeat\s+(?:this|that)|pause|resume|last\s+(?:run|execution|successful)|why\s+did\s+it\s+fail|move\s+it\s+to)\b/.test(t);
+  const wantsWf = /\b(workflow|workflows|routine|routines|every\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|day|week|month|weekday|weekend|morning|evening)|weekly|monthly|daily\s+at|schedule|scheduled|automate|automation|automatically|on\s+its\s+own|happen\s+(?:automatically|every)|recur|recurring|save\s+(?:it|that|this|the\s+report|the\s+summary)|do\s+(?:this|that)\s+every|do\s+the\s+same\s+(?:thing|task|report)|repeat\s+(?:this|that)|pause|resume|last\s+(?:run|execution|successful)|why\s+did\s+it\s+fail|move\s+it\s+to|when\s+(?:will|does)\s+it\s+run|next\s+run|run\s+next)\b/.test(t);
 
   const wantsFiles = /\b(file|files|dir|directory|folders?|read\s+(?:file|the|this|my)|write\s+(?:file|to)|edit\s+(?:file|the|this)|save\s+(?:file|to|as)|open\s+(?:file|folder|dir|path)|rename|move\s+(?:file|path|the)|trash|delete\s+(?:file|path|the)|grep|search code|project|repo|recent changes|revert\s+(?:file|edit)|path|src\/|test\/|package\.json|\.js|\.ts|\.md|\.json|\.txt)\b/.test(t);
 
@@ -164,7 +164,7 @@ export function selectToolsForTurn({
 
   const wantsTracker = /\b(ticket|tickets|jira|linear|issue|issues|sprint|bug|backlog)\b/.test(t);
 
-  const wantsTaskOrRemind = /\b(task|tasks|todo|to-do|remind|reminder|reminders|change\s+it|make\s+that|cancel|update|reopen|reschedule|postpone|move|finish|complete|done|tomorrow|friday|monday|tuesday|wednesday|thursday|saturday|sunday|evening|morning|afternoon|tonight|pm|am)\b/.test(t);
+  const wantsTaskOrRemind = /\b(task|tasks|todo|to-do|remind|reminder|reminders|change\s+it|make\s+(?:that|it)|undo\s+that|cancel|update|re-?open|reschedule|postpone|move|finish|complete|done|tomorrow|friday|monday|tuesday|wednesday|thursday|saturday|sunday|evening|morning|afternoon|tonight|pm|am)\b/.test(t);
 
   const wantsMemory = /\b(remember|recall|forget|my\s+preference|my\s+name|my\s+timezone|save\s+this\s+fact)\b/.test(t);
 
@@ -207,7 +207,7 @@ export function selectToolsForTurn({
   const hasDomainGroups = groups.size > 0;
   const isSimpleTaskRead = /\b(list|show|what|any)\b/.test(t) && /\b(tasks?|todos?|reminders?)\b/.test(t) && !/\b(update|cancel|delete|complete|finish|change|move|reschedule)\b/.test(t);
   const needsFullCore = !isSimpleTaskRead && (wantsTaskOrRemind || wantsMemory || wantsCalcOrTime || hasTaskRef || hasDomainGroups);
-  const wantsTaskLifecycle = /\b(task|tasks|todo|to-do|remind|reminder|reminders|reopen|reschedule|postpone|make\s+that|change\s+it)\b/.test(t);
+  const wantsTaskLifecycle = /\b(task|tasks|todo|to-do|remind|reminder|reminders|re-?open|reschedule|postpone|make\s+(?:that|it)|change\s+it|undo\s+that)\b/.test(t);
   if (needsFullCore) {
     groups.add("core");
     addGroup(names, "core");
@@ -227,7 +227,7 @@ export function selectToolsForTurn({
   if ((hasDocRef || hasOrgRef) && /\b(every|weekly|monthly|routine|automate|schedule)\b/.test(t)) {
     addGroup(names, "workflow");
   }
-  const wantsWfInspect = /\b(last\s+(?:run|execution|successful)|why\s+did\s+it\s+fail|failed\s+run)\b/.test(t);
+  const wantsWfInspect = /\b(last\s+(?:run|execution|successful)|why\s+did\s+it\s+fail|failed\s+run|when\s+(?:will|does)\s+it\s+run|next\s+run|run\s+next)\b/.test(t);
   if (wantsWfInspect || executedTools.includes("workflow_inspect")) {
     for (const extra of WORKFLOW_INSPECT_EXTRAS) names.add(extra);
   }

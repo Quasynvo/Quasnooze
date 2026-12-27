@@ -35,8 +35,10 @@ const TOOL_FAMILIES = Object.freeze({
   update_task: "task",
   cancel_task: "task",
   complete_task: "task",
+  reopen_task: "task",
   remind: "reminder",
   list_reminders: "reminder",
+  reschedule_reminder: "reminder",
   cancel_reminder: "reminder",
   schedule: "schedule",
   docs_search: "document",
@@ -47,7 +49,9 @@ const TOOL_FAMILIES = Object.freeze({
   organize_execute: "organize",
   organize_undo: "organize",
   workflow_list: "workflow",
+  workflow_inspect: "workflow",
   workflow_create: "workflow",
+  workflow_control: "workflow",
   workflow_run: "workflow",
   search_documents: "search",
   search_web: "search",
@@ -81,6 +85,7 @@ const LIST_ONLY_TOOLS = new Set([
   "docs_compare",
   "organize_list_folders",
   "workflow_list",
+  "workflow_inspect",
 ]);
 
 // A screen click is never a replayable action. Its opaque target belongs to a
@@ -199,6 +204,10 @@ export function extractTarget(name, args = {}, result = {}, { ok = Boolean(resul
       const target = String(result?.data?.cancelledTitle || args?.title || "");
       return target ? { target, summary: `cancelled task: ${target}` } : null;
     }
+    case "reopen_task": {
+      const target = String(result?.data?.title || args?.title || args?.id || "");
+      return target ? { target, summary: `reopen_task: ${target}` } : null;
+    }
     case "docs_search": {
       const first = result?.sources?.[0]?.path || result?.sources?.[0]?.fileName || args?.query;
       return first ? { target: String(first), summary: `docs_search: ${first}` } : null;
@@ -227,6 +236,11 @@ export function extractTarget(name, args = {}, result = {}, { ok = Boolean(resul
       const id = result?.data?.workflowId;
       return id ? { target: String(id), summary: `workflow_create: ${id}` } : null;
     }
+    case "workflow_control": {
+      const id = result?.data?.workflowId || args?.workflowId || args?.id;
+      const action = String(args?.action || "update");
+      return id ? { target: String(id), summary: `workflow_control (${action}): ${id}` } : null;
+    }
     case "workflow_run": {
       const id = args?.workflowId || result?.data?.workflowId;
       return id ? { target: String(id), summary: `workflow_run: ${id}` } : null;
@@ -234,6 +248,10 @@ export function extractTarget(name, args = {}, result = {}, { ok = Boolean(resul
     case "remind": {
       const label = args?.text ?? args?.message;
       return label ? { target: String(label), summary: `remind: ${label}` } : null;
+    }
+    case "reschedule_reminder": {
+      const label = result?.data?.text || args?.query || args?.text || args?.id || "";
+      return label ? { target: String(label), summary: `reschedule_reminder: ${label}` } : null;
     }
     case "cancel_reminder":
       return args?.query ? { target: String(args.query), summary: `cancel_reminder: ${args.query}` } : null;
