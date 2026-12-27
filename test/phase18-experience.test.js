@@ -102,7 +102,11 @@ test("Phase 18 Step 1: full real-backend controlled-provider Journey C (reject r
       const last = msgs[msgs.length - 1] || {};
       res.writeHead(200, { "content-type": "application/x-ndjson" });
       if (last.role === "tool") {
-        res.end(JSON.stringify({ message: { role: "assistant", content: `Tool result received: ${String(last.content || "").slice(0, 180)}` }, done: true }) + "\n");
+        const out = String(last.content || "");
+        const reply = /denied permission/i.test(out)
+          ? "Cancelled. Your schedule remains unchanged."
+          : out.slice(0, 180);
+        res.end(JSON.stringify({ message: { role: "assistant", content: reply }, done: true }) + "\n");
         return;
       }
       const userText = String(last.content || "");

@@ -804,7 +804,16 @@ function readJsonFile(filePath, fallback) {
         const last = msgs[msgs.length - 1] || {};
         res.writeHead(200, { 'content-type': 'application/x-ndjson' });
         if (last.role === 'tool') {
-          res.end(JSON.stringify({ message: { role: 'assistant', content: `Done: ${String(last.content || '').slice(0, 180)}` }, done: true }) + '\n');
+          const out = String(last.content || '');
+          let reply;
+          if (/denied permission/i.test(out)) {
+            reply = 'Cancelled. Your workflow and schedule remain unchanged.';
+          } else if (/could not|error|failed/i.test(out)) {
+            reply = `I couldn't complete that: ${out.slice(0, 180)}`;
+          } else {
+            reply = out.slice(0, 180);
+          }
+          res.end(JSON.stringify({ message: { role: 'assistant', content: reply }, done: true }) + '\n');
           return;
         }
         const userText = String(last.content || '');
@@ -867,6 +876,8 @@ function readJsonFile(filePath, fallback) {
       await dlg1.getByRole('button', { name: 'Deny' }).click();
       await dlg1.waitFor({ state: 'hidden' });
       await appPage.waitForFunction(() => document.querySelector('#send')?.textContent !== '■');
+      assert.doesNotMatch(await appPage.locator('#thread').textContent(), /Done:\s*The user denied/i, 'Denied reschedule must never display contradictory Done: wording');
+      assert.match(await appPage.locator('#thread').textContent(), /Cancelled\. Your workflow and schedule remain unchanged/i);
       const afterDenyWf = (await (await fetch(`${base}/api/workflows`)).json()).workflows.find((w) => w.id === p18Wf.id);
       assert.equal(afterDenyWf.trigger.day, 5, 'Rejected reschedule must keep Friday');
       assert.equal(afterDenyWf.trigger.minuteOfDay, 1020);
@@ -881,21 +892,67 @@ function readJsonFile(filePath, fallback) {
       await dlg2.getByRole('button', { name: 'Allow' }).click();
       await dlg2.waitFor({ state: 'hidden' });
       await appPage.waitForFunction(() => document.querySelector('#send')?.textContent !== '■');
+      const threadAfterApprove = await appPage.locator('#thread').textContent();
+      assert.match(threadAfterApprove, /verified · Rescheduled "Phase 18 Approval Digest"/i, 'Successful workflow_control reschedule must show verified, not unverified');
+      assert.doesNotMatch(threadAfterApprove, /unverified · Rescheduled/i, 'Must never show unverified after independent disk read-back passes');
+      if (screenshotDir) await appPage.screenshot({ path: path.join(screenshotDir, 'e2e-phase19-verified-workflow.png'), fullPage: false });
       const afterAllowWf = (await (await fetch(`${base}/api/workflows`)).json()).workflows.find((w) => w.id === p18Wf.id);
       assert.equal(afterAllowWf.trigger.day, 2, 'Approved reschedule must persist Tuesday');
       assert.equal(afterAllowWf.trigger.minuteOfDay, 570);
       assert.ok(afterAllowWf.nextRunAt, 'Approved reschedule must persist nextRunAt');
 
-      // 3. Request deletion -> verify destructive dialog -> click DENY
+      // 3. Request deletion -> verify destructive dialog is IN VIEWPORT + focused on Deny -> click DENY
       await appPage.locator('#input').fill('Please delete Phase 18 Approval Digest.');
       await appPage.locator('#send').click();
       const dlg3 = appPage.locator('[role="alertdialog"]').first();
       await dlg3.waitFor({ state: 'visible' });
       assert.match(await dlg3.textContent(), /DESTRUCTIVE/i);
-      if (screenshotDir) await appPage.screenshot({ path: path.join(screenshotDir, 'e2e-phase18-approval-delete.png'), fullPage: false });
+      const desktopRect = await appPage.evaluate(() => new Promise((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          const el = document.querySelector('[role="alertdialog"]');
+          const logEl = document.getElementById('log');
+          if (logEl) logEl.scrollTop = logEl.scrollHeight;
+          const r = el.getBoundingClientRect();
+          const lr = logEl ? logEl.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
+          resolve({
+            top: r.top,
+            bottom: r.bottom,
+            logTop: lr.top,
+            logBottom: lr.bottom,
+            vh: window.innerHeight,
+            focused: document.activeElement?.textContent || '',
+            inDialog: el.contains(document.activeElement),
+          });
+        }));
+      }));
+      assert.equal(desktopRect.inDialog, true, 'Destructive approval dialog must hold keyboard focus');
+      assert.equal(desktopRect.focused, 'Deny', 'Destructive approval must default focus safely to Deny');
+      assert.ok(desktopRect.top >= Math.max(0, desktopRect.logTop - 1) && desktopRect.bottom <= Math.min(desktopRect.vh, desktopRect.logBottom + 1), `Destructive dialog must fit inside desktop viewport: ${JSON.stringify(desktopRect)}`);
+      if (screenshotDir) await appPage.screenshot({ path: path.join(screenshotDir, 'e2e-phase19-approval-delete-visible.png'), fullPage: false });
+
+      // Narrow mobile viewport intersection check (390x844)
+      await appPage.setViewportSize({ width: 390, height: 844 });
+      await appPage.evaluate(() => {
+        const el = document.querySelector('[role="alertdialog"]');
+        const logEl = document.getElementById('log');
+        if (logEl) logEl.scrollTo({ top: logEl.scrollHeight, behavior: 'instant' });
+        el?.scrollIntoView({ block: 'end', behavior: 'instant' });
+      });
+      const mobileRect = await appPage.evaluate(() => {
+        const el = document.querySelector('[role="alertdialog"]');
+        const logEl = document.getElementById('log');
+        const r = el.getBoundingClientRect();
+        const lr = logEl ? logEl.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
+        return { top: r.top, bottom: r.bottom, logTop: lr.top, logBottom: lr.bottom, vh: window.innerHeight };
+      });
+      assert.ok(mobileRect.top >= Math.max(0, mobileRect.logTop - 1) && mobileRect.bottom <= Math.min(mobileRect.vh, mobileRect.logBottom + 1), `Destructive dialog must fit inside mobile viewport: ${JSON.stringify(mobileRect)}`);
+      if (screenshotDir) await appPage.screenshot({ path: path.join(screenshotDir, 'e2e-phase19-approval-delete-mobile.png'), fullPage: false });
+      await appPage.setViewportSize({ width: 1280, height: 800 });
+
       await dlg3.getByRole('button', { name: 'Deny' }).click();
       await dlg3.waitFor({ state: 'hidden' });
       await appPage.waitForFunction(() => document.querySelector('#send')?.textContent !== '■');
+      assert.doesNotMatch(await appPage.locator('#thread').textContent(), /Done:\s*The user denied/i);
 
       // 4. Restart backend and verify Tuesday 09:30 + nextRunAt + workflow survived
       await stopBackend(backend);

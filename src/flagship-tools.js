@@ -875,6 +875,7 @@ export function buildFlagshipTools({
               if (!schedText) return { ok: false, needsClarification: true, output: `When should "${wf.name}" run? Existing schedule (${wf.trigger?.label || "manual"}) is unchanged.` };
               const previousLabel = wf.trigger?.label || "manual";
               const previousEnabled = Boolean(wf.enabled);
+              const previousVersion = Number(wf.version || 0);
               const fallbackTz = wf.trigger?.timezone || config.timezone;
               const parsed = parseScheduleStrict(schedText, { fallbackTimezone: fallbackTz });
               if (!parsed.ok) {
@@ -906,10 +907,11 @@ export function buildFlagshipTools({
               const nextNote = verified.nextRunAt ? ` Next run: ${verified.nextRunAt}.` : (verified.enabled ? "" : " (Workflow remains paused.)");
               return {
                 ok: true,
-                output: `Rescheduled "${verified.name}" (${verified.id}) from ${previousLabel} to ${verified.trigger.label}${verified.trigger.timezone ? ` [${verified.trigger.timezone}]` : ""}.${nextNote}`,
+                output: `Rescheduled "${verified.name}" from ${previousLabel} to ${verified.trigger.label}${verified.trigger.timezone ? ` (${verified.trigger.timezone})` : ""}.${nextNote}`,
                 data: {
                   workflowId: verified.id,
                   previousSchedule: previousLabel,
+                  previousVersion,
                   trigger: verified.trigger,
                   enabled: verified.enabled,
                   nextRunAt: verified.nextRunAt,
@@ -918,10 +920,12 @@ export function buildFlagshipTools({
               };
             }
             if (action === "delete") {
+              const otherWorkflowIds = all.filter((w) => w.id !== wf.id).map((w) => w.id);
               workflowStudio.deleteWorkflow(wf.id);
-              const stillThere = verifyOverview().some((w) => w.id === wf.id);
+              const remaining = verifyOverview();
+              const stillThere = remaining.some((w) => w.id === wf.id);
               if (stillThere) return { ok: false, output: `Could not verify deletion of "${wf.name}".` };
-              return { ok: true, output: `Deleted workflow "${wf.name}" (${wf.id}).`, data: { workflowId: wf.id, deleted: true } };
+              return { ok: true, output: `Deleted workflow "${wf.name}".`, data: { workflowId: wf.id, deleted: true, otherWorkflowIds } };
             }
             return { ok: false, output: `Unsupported workflow control action "${action}". Use workflow_inspect for last_run/why_failed.` };
           } catch (err) {

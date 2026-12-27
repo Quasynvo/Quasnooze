@@ -21,9 +21,9 @@ const ACTION_CLAIMS = [
   { re: /\b(?:i(?:'ve| have)?\s+)?(?:sent|emailed|posted|submitted)\b/i, needs: ["shell"], allowMcp: true },
   { re: /\b(?:i(?:'ve| have)?\s+)?(?:opened|launched|started)\b/i, needs: ["shell", "open_url", "launch_app"] },
   { re: /\b(?:i(?:'ve| have)?\s+)?copied\b[^.?!\n]{0,50}\bclipboard\b/i, needs: ["write_clipboard", "shell"] },
-  { re: /\b(?:i(?:'ve| have)?\s+)?(?:created|added|wrote|written|saved|edited|updated|deleted|removed|renamed|moved|trashed|restored)\b/i, needs: ["shell", "write_file", "add_task", "complete_task", "move_path", "rename_path", "trash_path", "undo_last"], clipboardWriteVerbs: /^(?:i(?:'ve| have)?\s+)?(?:wrote|written|updated)$/i },
+  { re: /\b(?:i(?:'ve| have)?\s+)?(?:created|added|wrote|written|saved|edited|updated|deleted|removed|renamed|moved|trashed|restored|cancelled|canceled|reopened|paused|resumed|rescheduled)\b/i, needs: ["shell", "write_file", "add_task", "update_task", "cancel_task", "reopen_task", "complete_task", "move_path", "rename_path", "trash_path", "undo_last", "workflow_create", "workflow_control", "reschedule_reminder"], clipboardWriteVerbs: /^(?:i(?:'ve| have)?\s+)?(?:wrote|written|updated)$/i },
   { re: /\b(?:i(?:'ve| have)?\s+)?(?:ran|executed|installed|built|tested|deployed|committed|pushed)\b/i, needs: ["shell"] },
-  { re: /\b(?:i(?:'ve| have)?\s+)?(?:scheduled|set(?: up)? (?:a )?(?:reminder|timer))\b/i, needs: ["remind"] },
+  { re: /\b(?:i(?:'ve| have)?\s+)?(?:scheduled|set(?: up)? (?:a )?(?:reminder|timer))\b/i, needs: ["remind", "reschedule_reminder", "workflow_create", "workflow_control"] },
   { re: /\b(?:i(?:'ve| have)?\s+)?(?:screenshot|screenshot taken|locked|slept)\b/i, needs: ["screenshot", "system_control"] },
   { re: /\b(?:i(?:'ve| have)?\s+)?clicked\b/i, needs: ["click_on_screen"] },
   { re: /\b(?:i(?:'ve| have)?\s+)?(?:muted|unmuted|turned (?:up|down) the volume|set the volume)\b/i, needs: ["system_control"] },
@@ -218,7 +218,25 @@ export function auditReply({ reply, trace = [], memoryFacts = [], userText = "",
       .map((t) => t.tool)
   );
   const denied = (trace || []).filter((t) => t && t.denied);
+  const failed = (trace || []).filter((t) => t && t.ok === false && !t.denied);
   const contradicted = (trace || []).filter((t) => t && t.verification?.status === "contradicted");
+
+  // 1b) Contradictory completion prefix after a denial, failure, or contradicted verification.
+  if (
+    (denied.length || failed.length || contradicted.length)
+    && !succeeded.size
+    && /^\s*(?:done|completed|finished|all\s+set|success(?:fully)?)\b[:!.,\s]/i.test(said)
+  ) {
+    const reason = denied.length
+      ? "permission was denied"
+      : contradicted.length
+        ? "an independent check contradicted the result"
+        : "the action failed";
+    flags.push({
+      code: "contradictory-completion",
+      message: `the reply starts with a completion claim even though ${reason}`,
+    });
+  }
 
   // 1) Claimed an action with no tool that could have performed it.
   for (const claim of ACTION_CLAIMS) {
