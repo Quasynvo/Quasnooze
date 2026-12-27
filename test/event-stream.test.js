@@ -19,7 +19,6 @@ import {
   normalizeIdempotencyKey,
 } from "../src/event-stream.js";
 import { routeMessage, clearChannelDeliveryDedupe } from "../src/channels/router.js";
-import { config } from "../src/config.js";
 import { brain } from "../src/brain.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
