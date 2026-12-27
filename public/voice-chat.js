@@ -1,3 +1,102 @@
+/** Canonical voice session lifecycle states. */
+export const VOICE_STATES = Object.freeze({
+  IDLE: "IDLE",
+  INITIALIZING: "INITIALIZING",
+  REQUESTING_PERMISSION: "REQUESTING_PERMISSION",
+  LISTENING: "LISTENING",
+  TRANSCRIBING: "TRANSCRIBING",
+  REVIEWING: "REVIEWING",
+  PROCESSING: "PROCESSING",
+  AWAITING_APPROVAL: "AWAITING_APPROVAL",
+  SPEAKING: "SPEAKING",
+  CANCELLING: "CANCELLING",
+  CANCELLED: "CANCELLED",
+  RECOVERING: "RECOVERING",
+  ERROR: "ERROR",
+});
+
+/**
+ * Prepare an assistant reply for speech synthesis without removing warnings,
+ * uncertainty, permission prompts, or partial-completion counts.
+ * Complete original text always remains visible in the chat thread.
+ */
+export function toSpokenText(rawText, { maxChars = 700 } = {}) {
+  let s = String(rawText ?? "").replace(/\r\n/g, "\n").trim();
+  if (!s) return "";
+  // Replace fenced code blocks with a brief spoken note.
+  s = s.replace(/```[\s\S]*?```/g, " Code block omitted; shown on screen. ");
+  // Simplify markdown tables (header + separator rows) to a brief hint while keeping surrounding prose.
+  s = s.replace(/(?:^|\n)\|[^\n]+\|\n\|[\s:|-]+\|(?:\n\|[^\n]+\|)*/g, "\n Table shown on screen. \n");
+  // Replace raw URLs and long hex checksums/digests with brief spoken placeholders.
+  s = s.replace(/https?:\/\/[^\s)]+/gi, "link shown on screen");
+  s = s.replace(/\b[a-f0-9]{32,}\b/gi, "checksum shown on screen");
+  // Strip markdown formatting while keeping literal words.
+  s = s.replace(/`([^`]+)`/g, "$1");
+  s = s.replace(/\*\*([^*]+)\*\*/g, "$1").replace(/\*([^*]+)\*/g, "$1");
+  s = s.replace(/^\s{0,3}#{1,6}\s+/gm, "");
+  s = s.replace(/^\s*[-*]\s+/gm, "");
+  s = s.replace(/\s*\n+\s*/g, ". ").replace(/\.{2,}/g, ".").replace(/\s{2,}/g, " ").trim();
+  if (s.length > maxChars) {
+    const cut = s.slice(0, maxChars);
+    const lastStop = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("! "), cut.lastIndexOf("? "));
+    s = (lastStop > 120 ? cut.slice(0, lastStop + 1) : `${cut.trimEnd()}…`) + " Full reply is on screen.";
+  }
+  return s;
+}
+
+/**
+ * Epoch-guarded lifecycle helper used by voice-chat.js and directly stress-tested
+ * in Node (prevents stale recognition/playback callbacks from acting after cancel
+ * or session replacement).
+ */
+export function createVoiceLifecycle() {
+  let recognitionEpoch = 0;
+  let playbackEpoch = 0;
+  let requestEpoch = 0;
+  let state = VOICE_STATES.IDLE;
+  return {
+    get state() { return state; },
+    get recognitionEpoch() { return recognitionEpoch; },
+    get playbackEpoch() { return playbackEpoch; },
+    get requestEpoch() { return requestEpoch; },
+    setState(next) {
+      state = Object.hasOwn(VOICE_STATES, next) ? next : VOICE_STATES.IDLE;
+      return state;
+    },
+    beginRecognition() {
+      recognitionEpoch += 1;
+      state = VOICE_STATES.INITIALIZING;
+      return recognitionEpoch;
+    },
+    isCurrentRecognition(epoch) {
+      return epoch === recognitionEpoch && state !== VOICE_STATES.CANCELLED && state !== VOICE_STATES.CANCELLING;
+    },
+    beginPlayback() {
+      playbackEpoch += 1;
+      state = VOICE_STATES.SPEAKING;
+      return playbackEpoch;
+    },
+    isCurrentPlayback(epoch) {
+      return epoch === playbackEpoch && state !== VOICE_STATES.CANCELLED && state !== VOICE_STATES.CANCELLING;
+    },
+    beginRequest() {
+      requestEpoch += 1;
+      state = VOICE_STATES.PROCESSING;
+      return requestEpoch;
+    },
+    isCurrentRequest(epoch) {
+      return epoch === requestEpoch && state !== VOICE_STATES.CANCELLED && state !== VOICE_STATES.CANCELLING;
+    },
+    cancelAll() {
+      recognitionEpoch += 1;
+      playbackEpoch += 1;
+      requestEpoch += 1;
+      state = VOICE_STATES.CANCELLED;
+      return { recognitionEpoch, playbackEpoch, requestEpoch };
+    },
+  };
+}
+
 /** Voice-first client for the local Quasnooze chat API. */
 export async function* readSse(response) {
   if (!response?.ok) throw new Error(`Assistant request failed (HTTP ${response?.status || "unknown"}).`);
@@ -54,7 +153,9 @@ let activeRequest = null;
 let recognition = null;
 let recognitionConsented = storage?.getItem("quasnooze.voice.speech-consent") === "yes";
 let listening = false;
+let startingListening = false;
 let sentThisUtterance = false;
+const lifecycle = createVoiceLifecycle();
 // Issue #171 — confidence of the speech behind the next send: undefined =
 // typed, null = speech without a score (unknown, never confident), 0..1 =
 // what the recogniser reported. sendMessage reads it once and clears it.
@@ -80,6 +181,8 @@ function handlePrivacyUpdate(next) {
     }
   }
   if (calibrationPrefs.localOnly !== false) {
+    lifecycle.cancelAll();
+    startingListening = false;
     if (listening && recognition) {
       try { recognition.abort(); } catch {}
       setListening(false);
@@ -137,8 +240,12 @@ function addMessage(role, text, extra = "") {
   $("thread").scrollTop = $("thread").scrollHeight;
   return node;
 }
-function setStatus(text, state = "ready") {
+function setStatus(text, state = "ready", voiceState = null) {
   const status = $("status"); status.textContent = text; status.dataset.state = state;
+  if (voiceState) {
+    lifecycle.setState(voiceState);
+    status.dataset.voiceState = lifecycle.state;
+  }
   const mirror = $("voiceEmptyStatus"); if (mirror) mirror.textContent = text;
 }
 function setListening(value) {
@@ -146,7 +253,7 @@ function setListening(value) {
   $("mic").setAttribute("aria-pressed", String(value));
   $("mic").textContent = value ? "⏹️" : "🎙️";
   $("mic").title = value ? "Stop listening" : "Start voice input";
-  if (value) setStatus("Listening · browser speech recognition (OS default mic)", "ready");
+  if (value) setStatus("Listening · browser speech recognition (OS default mic)", "ready", VOICE_STATES.LISTENING);
 }
 
 function localVoice() {
@@ -170,8 +277,9 @@ function localVoice() {
   return voices.find((voice) => voice.localService === true && voice.lang?.toLowerCase().startsWith(preferredLang.toLowerCase()))
     || voices.find((voice) => voice.localService === true) || null;
 }
-function speak(text) {
+function speak(text, expectedRequestEpoch = null) {
   if (!$("speak").checked || !text || !window.speechSynthesis) return;
+  if (expectedRequestEpoch !== null && !lifecycle.isCurrentRequest(expectedRequestEpoch)) return;
   const voice = localVoice();
   if (privacyLib) {
     const outCheck = privacyLib.evaluateSpeechOutput({
@@ -181,15 +289,20 @@ function speak(text) {
       selectedName: calibrationPrefs?.voiceName || "",
     });
     if (!outCheck.allowed) {
-      setStatus(outCheck.reason, "error");
+      setStatus(outCheck.reason, "error", VOICE_STATES.ERROR);
       return;
     }
   } else if (!voice || (calibrationPrefs?.localOnly !== false && voice.localService !== true)) {
-    setStatus("No verified local speech voice available; reply remains on screen", "error");
+    setStatus("No verified local speech voice available; reply remains on screen", "error", VOICE_STATES.ERROR);
     return;
   }
+  const spoken = toSpokenText(text);
+  if (!spoken) return;
+  // Advance playback epoch BEFORE cancelling the previous utterance so its
+  // asynchronous onend/onerror callback is ignored cleanly.
+  const myEpoch = lifecycle.beginPlayback();
   window.speechSynthesis.cancel();
-  const utterance = new SpeechSynthesisUtterance(text.slice(0, 2000));
+  const utterance = new SpeechSynthesisUtterance(spoken);
   if (voice) utterance.voice = voice;
   if (typeof calibrationPrefs?.speechRate === "number") utterance.rate = calibrationPrefs.speechRate;
   if (typeof calibrationPrefs?.speechVolume === "number") utterance.volume = calibrationPrefs.speechVolume;
@@ -197,38 +310,57 @@ function speak(text) {
   const providerLabel = voice?.localService === true
     ? "Speaking · local device voice (OS default speaker)"
     : "Speaking · external/browser voice (explicit consent, OS default speaker)";
-  utterance.onstart = () => setStatus(providerLabel, "ready");
-  utterance.onerror = () => setStatus("Speech playback failed; the reply is still on screen", "error");
-  utterance.onend = () => { if ($("continue").checked && calibrationPrefs?.localOnly === false) startListening(); else setStatus("Ready · connected to local assistant", "ready"); };
+  utterance.onstart = () => {
+    if (!lifecycle.isCurrentPlayback(myEpoch)) return;
+    setStatus(providerLabel, "ready", VOICE_STATES.SPEAKING);
+  };
+  utterance.onerror = () => {
+    if (!lifecycle.isCurrentPlayback(myEpoch)) return;
+    setStatus("Speech playback failed; the reply is still on screen", "error", VOICE_STATES.ERROR);
+  };
+  utterance.onend = () => {
+    if (!lifecycle.isCurrentPlayback(myEpoch)) return;
+    if ($("continue").checked && calibrationPrefs?.localOnly === false) void startListening();
+    else setStatus("Ready · connected to local assistant", "ready", VOICE_STATES.IDLE);
+  };
   window.speechSynthesis.speak(utterance);
 }
 function recognitionConstructor() { return window.SpeechRecognition || window.webkitSpeechRecognition || null; }
 async function startListening() {
-  // Always wait for privacy preferences before permitting recognition.
-  await calibrationPrefsReady;
-  if (calibrationPrefs?.localOnly !== false) {
-    // Previously granted browser consent MUST NOT override local-only mode.
-    setListening(false);
-    setStatus("Local-only mode is enabled: browser SpeechRecognition is blocked (cannot guarantee on-device processing). Type instead, use the Windows native voice host, or adjust Voice Calibration.", "error");
-    return;
-  }
-  const Recognition = recognitionConstructor();
-  if (!Recognition) {
-    setStatus("Speech recognition is unavailable in this browser. Type a message or use the Windows voice host.", "error");
-    return;
-  }
-  if (!recognitionConsented) {
-    const accepted = window.confirm("Browser speech recognition may send microphone audio to the browser’s speech provider. Continue? For on-device recognition, use the Windows voice host or a configured local transcription engine.");
-    if (!accepted) return;
-    recognitionConsented = true;
-    sessionStorage.setItem("quasnooze.voice.speech-consent", "yes");
-  }
-  if (!recognition) {
-    recognition = new Recognition();
-    recognition.lang = calibrationPrefs?.language || localStorage.getItem("pinch.miclang") || navigator.language || "en-US";
-    recognition.interimResults = true;
-    recognition.continuous = false;
-    recognition.onresult = (event) => {
+  if (listening || startingListening) return;
+  startingListening = true;
+  const myEpoch = lifecycle.beginRecognition();
+  try {
+    // Always wait for privacy preferences before permitting recognition.
+    await calibrationPrefsReady;
+    if (!lifecycle.isCurrentRecognition(myEpoch)) return;
+    if (calibrationPrefs?.localOnly !== false) {
+      // Previously granted browser consent MUST NOT override local-only mode.
+      setListening(false);
+      setStatus("Local-only mode is enabled: browser SpeechRecognition is blocked (cannot guarantee on-device processing). Type instead, use the Windows native voice host, or adjust Voice Calibration.", "error", VOICE_STATES.ERROR);
+      return;
+    }
+    const Recognition = recognitionConstructor();
+    if (!Recognition) {
+      setStatus("Speech recognition is unavailable in this browser. Type a message or use the Windows voice host.", "error", VOICE_STATES.ERROR);
+      return;
+    }
+    if (!recognitionConsented) {
+      const accepted = window.confirm("Browser speech recognition may send microphone audio to the browser’s speech provider. Continue? For on-device recognition, use the Windows voice host or a configured local transcription engine.");
+      if (!accepted || !lifecycle.isCurrentRecognition(myEpoch)) return;
+      recognitionConsented = true;
+      sessionStorage.setItem("quasnooze.voice.speech-consent", "yes");
+    }
+    // Always create a fresh recognizer per session epoch so late callbacks
+    // from a prior cancelled session cannot touch the new session.
+    try { recognition?.abort(); } catch {}
+    const instance = new Recognition();
+    recognition = instance;
+    instance.lang = calibrationPrefs?.language || localStorage.getItem("pinch.miclang") || navigator.language || "en-US";
+    instance.interimResults = true;
+    instance.continuous = false;
+    instance.onresult = (event) => {
+      if (!lifecycle.isCurrentRecognition(myEpoch) || recognition !== instance) return;
       let interim = "", finalText = "", finalScore = null;
       for (let i = event.resultIndex; i < event.results.length; i++) {
         const result = event.results[i];
@@ -240,7 +372,7 @@ async function startListening() {
           finalScore = Number.isFinite(score) && score >= 0 && score <= 1 ? score : null;
         } else interim += result[0].transcript;
       }
-      if (interim) { $("message").value = interim; setStatus("Listening · recognizing speech…", "ready"); }
+      if (interim) { $("message").value = interim; setStatus("Listening · recognizing speech…", "ready", VOICE_STATES.TRANSCRIBING); }
       if (finalText.trim() && !sentThisUtterance) {
         sentThisUtterance = true;
         speechOriginConfidence = finalScore;
@@ -248,7 +380,8 @@ async function startListening() {
         $("composer").requestSubmit();
       }
     };
-    recognition.onerror = (event) => {
+    instance.onerror = (event) => {
+      if (!lifecycle.isCurrentRecognition(myEpoch) || recognition !== instance) return;
       setListening(false);
       const explanations = {
         "not-allowed": "Microphone permission denied. Allow microphone access for this site and try again.",
@@ -257,25 +390,39 @@ async function startListening() {
         "network": "The browser speech service could not be reached. This does not indicate an Ollama problem; try text or another speech engine.",
         "no-speech": "No speech was detected. Check your microphone and try again.",
       };
-      setStatus(explanations[event.error] || `Speech recognition failed (${event.error || "unknown error"}). Type your message or retry.`, "error");
+      setStatus(explanations[event.error] || `Speech recognition failed (${event.error || "unknown error"}). Type your message or retry.`, "error", VOICE_STATES.ERROR);
     };
-    recognition.onend = () => {
+    instance.onend = () => {
+      if (!lifecycle.isCurrentRecognition(myEpoch) || recognition !== instance) return;
       setListening(false);
-      if (!sentThisUtterance && $("message").value.trim()) setStatus("Speech ended without a final transcript. Review the text and press Send.", "error");
-      else if (!activeRequest) setStatus("Ready · connected to local assistant", "ready");
+      if (!sentThisUtterance && $("message").value.trim()) setStatus("Speech ended without a final transcript. Review the text and press Send.", "error", VOICE_STATES.REVIEWING);
+      else if (!activeRequest) setStatus("Ready · connected to local assistant", "ready", VOICE_STATES.IDLE);
     };
+    sentThisUtterance = false;
+    instance.start();
+    setListening(true);
+  } catch (error) {
+    if (lifecycle.isCurrentRecognition(myEpoch)) {
+      setListening(false);
+      setStatus(`Could not start speech recognition: ${error.message || error}. Check microphone permissions, then retry.`, "error", VOICE_STATES.ERROR);
+    }
+  } finally {
+    startingListening = false;
   }
-  sentThisUtterance = false;
-  try { recognition.start(); setListening(true); }
-  catch (error) { setListening(false); setStatus(`Could not start speech recognition: ${error.message || error}. Check microphone permissions, then retry.`, "error"); }
 }
 function stopVoice() {
   $("continue").checked = false;
-  try { recognition?.stop(); } catch {}
-  window.speechSynthesis?.cancel();
+  startingListening = false;
+  lifecycle.cancelAll();
+  // Use abort() rather than stop() so pending buffered audio cannot fire a
+  // late final onresult that submits a request after cancellation.
+  try { recognition?.abort(); } catch {}
+  recognition = null;
+  try { window.speechSynthesis?.cancel(); } catch {}
   activeRequest?.abort();
+  activeRequest = null;
   setListening(false);
-  setStatus("Voice stopped", "ready");
+  setStatus("Voice stopped", "ready", VOICE_STATES.CANCELLED);
 }
 async function approve(id, allowed) {
   const response = await fetch("/api/approve", {
@@ -295,8 +442,9 @@ async function sendMessage(text) {
   $("message").value = "";
   const pending = addMessage("assistant", "Thinking with your configured model…", "pending");
   const controller = new AbortController(); activeRequest = controller;
+  const myRequestEpoch = lifecycle.beginRequest();
   let answer = "", gotFinal = false;
-  setStatus("Working · waiting for your local model", "checking");
+  setStatus("Working · waiting for your local model", "checking", VOICE_STATES.PROCESSING);
   try {
     const response = await fetch("/api/chat", {
       method: "POST", headers: apiHeaders(true), signal: controller.signal,
@@ -311,6 +459,7 @@ async function sendMessage(text) {
     for await (const item of readSse(response)) {
       const data = item.data;
       if (item.event === "step" && data?.type === "approval") {
+        setStatus("Approval required before running this action", "checking", VOICE_STATES.AWAITING_APPROVAL);
         const card = document.createElement("section"); card.className = "approval";
         const description = document.createElement("div"); description.textContent = `Approval required: ${data.description || "Review this action"}`;
         const allow = document.createElement("button"); allow.textContent = "Allow once";
@@ -326,13 +475,18 @@ async function sendMessage(text) {
         throw new Error(data?.message || "The local assistant returned an error.");
       }
     }
+    if (!lifecycle.isCurrentRequest(myRequestEpoch)) {
+      pending.remove();
+      return;
+    }
     if (!gotFinal && !answer) throw new Error("The assistant stream ended before a final reply. Check the server output and model readiness.");
     pending.classList.remove("pending"); pending.textContent = answer;
     lastAssistantText = answer;
     storage?.setItem("quasnooze.voice.last", answer.slice(0, 220));
-    speak(answer);
+    speak(answer, myRequestEpoch);
     if (!$("speak").checked || !window.speechSynthesis || !localVoice()) {
-      if ($("continue").checked && calibrationPrefs?.localOnly === false) startListening(); else setStatus("Ready · connected to local assistant", "ready");
+      if ($("continue").checked && calibrationPrefs?.localOnly === false && lifecycle.isCurrentRequest(myRequestEpoch)) void startListening();
+      else setStatus("Ready · connected to local assistant", "ready", VOICE_STATES.IDLE);
     }
   } catch (error) {
     pending.remove();
@@ -347,8 +501,8 @@ async function sendMessage(text) {
 
 if (hasDom) {
   $("composer").addEventListener("submit", (event) => { event.preventDefault(); void sendMessage($("message").value); });
-  $("mic").addEventListener("click", () => { if (listening) { try { recognition?.stop(); } catch {} setListening(false); } else startListening(); });
-  $("voiceEmptyMic")?.addEventListener("click", () => { if (listening) { try { recognition?.stop(); } catch {} setListening(false); } else startListening(); });
+  $("mic").addEventListener("click", () => { if (listening || startingListening) { stopVoice(); } else void startListening(); });
+  $("voiceEmptyMic")?.addEventListener("click", () => { if (listening || startingListening) { stopVoice(); } else void startListening(); });
   for (const chip of document.querySelectorAll("[data-voice-prompt]")) {
     chip.addEventListener("click", () => {
       $("message").value = chip.dataset.voicePrompt || "";
@@ -364,7 +518,7 @@ if (hasDom) {
   $("message").addEventListener("keydown", (event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); $("composer").requestSubmit(); } });
   // Issue #171: a human typing means the next send is not speech.
   $("message").addEventListener("input", () => { speechOriginConfidence = undefined; });
-  window.addEventListener("pagehide", () => { try { recognition?.abort(); } catch {} window.speechSynthesis?.cancel(); activeRequest?.abort(); });
+  window.addEventListener("pagehide", () => { lifecycle.cancelAll(); try { recognition?.abort(); } catch {} recognition = null; try { window.speechSynthesis?.cancel(); } catch {} activeRequest?.abort(); activeRequest = null; });
   // Release listening cleanly if the active microphone disconnects or the browser drops offline.
   navigator.mediaDevices?.addEventListener?.("devicechange", async () => {
     if (!listening) return;
@@ -372,19 +526,23 @@ if (hasDom) {
       const devices = await navigator.mediaDevices.enumerateDevices?.();
       const hasMic = Array.isArray(devices) && devices.some((d) => d.kind === "audioinput");
       if (!hasMic) {
+        lifecycle.cancelAll();
         try { recognition?.abort(); } catch {}
+        recognition = null;
         setListening(false);
-        setStatus("Microphone disconnected — listening stopped. Reconnect your mic or type your message.", "error");
+        setStatus("Microphone disconnected — listening stopped. Reconnect your mic or type your message.", "error", VOICE_STATES.ERROR);
       }
     } catch { /* ignore enumeration permission errors */ }
   });
   window.addEventListener("offline", () => {
     if (!listening) return;
-    const isLocalOnly = calibrationState?.localOnly !== false;
+    const isLocalOnly = calibrationPrefs?.localOnly !== false;
     if (!isLocalOnly) {
+      lifecycle.cancelAll();
       try { recognition?.abort(); } catch {}
+      recognition = null;
       setListening(false);
-      setStatus("Offline — browser speech recognition is unavailable without a connection. Type instead or switch to local-only mode.", "error");
+      setStatus("Offline — browser speech recognition is unavailable without a connection. Type instead or switch to local-only mode.", "error", VOICE_STATES.ERROR);
     }
   });
 
