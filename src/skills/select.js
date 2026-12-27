@@ -160,7 +160,7 @@ export function renderSelection(selection) {
 
 /* ─────────────────────────── fitting through the window ────────────────── */
 
-const approxTokens = (text) => Math.ceil(String(text ?? "").length / 3.6);
+import { approxTokens } from "../budget.js";
 
 /**
  * Compact a rendered selection to fit `maxTokens`, keeping the caveat AND the

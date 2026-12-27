@@ -100,8 +100,99 @@ function addGroup(set, groupName) {
 }
 
 /**
+ * Fail-closed allowlist of positively proven read-only & preview-only tools.
+ * Anything NOT in this set — including dynamically registered tools, MCP tools,
+ * and every tool marked `dangerous: true` — is stripped automatically whenever
+ * a turn is classified as read-only, how-to, negated, preview-only, or cancelled.
+ */
+export const READ_ONLY_TOOL_NAMES = Object.freeze(new Set([
+  "time_now",
+  "calculator",
+  "list_tasks",
+  "list_reminders",
+  "recall",
+  "search_history",
+  "docs_search",
+  "docs_compare",
+  "docs_ask",
+  "search_documents",
+  "organize_list_folders",
+  "organize_plan",
+  "workflow_list",
+  "workflow_inspect",
+  "read_file",
+  "list_dir",
+  "grep",
+  "scan_project",
+  "list_recent_changes",
+  "search_web",
+  "open_url",
+  "list_windows",
+  "find_on_screen",
+  "tracker_list_tickets",
+  "tracker_read_ticket",
+]));
+
+/**
+ * General structural intent classifier separating:
+ *   - CANCELLATION_CURRENT (abort current generation/request, NOT a stored object)
+ *   - EXPLAIN_OR_HOWTO     (information/explanation without executing)
+ *   - NEGATED_ACTION       (explicit refusal to mutate/execute/cancel)
+ *   - PREVIEW_ONLY         (plan/preview/diff before approval)
+ *   - READ_ONLY_LIST       (pure listing/inspection requests)
+ *   - ACTION               (normal execution / conditional-approval turns)
+ */
+export function classifyTurnIntent(rawText) {
+  const t = String(rawText || "").toLowerCase().trim();
+  if (!t) return "ACTION";
+
+  // 1. Current-generation / current-request cancellation (never matches "cancel my 5 PM reminder" or "stop the running workflow").
+  const isCurrentCancel =
+    /^(?:(?:actually|please|ok|okay|hey)[,\s]+)*(?:never\s*mind|stop(?:\s+what\s+you(?:'re|\s+are)\s+doing|\s+now|\s+generating|\s+right\s+now)?|abort|drop\s+it|forget\s+(?:that|this|the|my)?\s*(?:request|message|instruction)|cancel\s+(?:that|this|the)\s*(?:request|message|instruction|current\s+operation|current\s+turn|generation))[.!\s]*$/.test(t);
+  if (isCurrentCancel) return "CANCELLATION_CURRENT";
+
+  // 2. Explicit conditional-approval execution request stays actionable (normal approval gate still enforces confirmation).
+  const isApprovedAction =
+    /\b(?:move|delete|trash|rename|write|run|execute|apply|organize|organise)\b/.test(t)
+    && /\bafter\s+i\s+approve\b/.test(t)
+    && !/\b(?:don'?t|do\s+not|without|before\s+doing)\b/.test(t);
+  if (isApprovedAction) return "ACTION";
+
+  // 3. Explicit negation / non-mutation guards anywhere in the clause.
+  const hasNegatedVerb =
+    /\b(?:don'?t|do\s+not|must\s+not|never|shouldn'?t|no)\s+(?:delete|remove|move|rename|trash|write|change|modify|edit|touch|execute|run|save|cancel|stop|pause|update|complete|reopen|apply|alter)\b/.test(t)
+    || /\bdon'?t\s+want\s+(?:you\s+)?to\s+(?:delete|remove|move|rename|trash|write|change|modify|edit|touch|execute|run|save|cancel|alter)\b/.test(t)
+    || /\bleave\s+(?:everything|all(?:\s+files|\s+documents)?|it|them|this|that)\s+(?:alone|untouched|as\s+is|unchanged)\b/.test(t)
+    || /\bwithout\s+(?:running|executing|modifying|changing|deleting|moving|touching|applying|saving)\b/.test(t)
+    || /\bdo\s+not\s+execute\b/.test(t)
+    || /\bwas\s+(?:only|just)\s+asking\b/.test(t);
+  if (hasNegatedVerb) return "NEGATED_ACTION";
+
+  // 4. Plan / preview-only before any mutation.
+  const isPreviewOnly =
+    /\b(?:just|only)\s+preview\b/.test(t)
+    || /\bbefore\s+(?:doing|making|running|changing|moving|deleting)\s+anything\b/.test(t)
+    || /\bshow\s+me\s+what\s+would\s+(?:happen|change|be\s+(?:deleted|moved|modified|renamed|changed))\b/.test(t)
+    || /\bexplain\s+(?:the\s+)?(?:plan|changes?)\s+and\s+(?:then\s+)?ask\s+for\s+approval\b/.test(t);
+  if (isPreviewOnly) return "PREVIEW_ONLY";
+
+  // 5. Pure how-to / explanation / retrospective questions (polite prefixes allowed).
+  const isExplainOrHowTo =
+    /^(?:(?:please|hey|can\s+you|could\s+you|would\s+you|just)[,\s]+)*(?:tell\s+me\s+)?(?:how\s+(?:to\b|(?:do|would|can|should|could)\s+i\b)|explain\b|what\s+(?:happened|did\s+you\s+change|does\s+(?:this|that|the)\s+(?:command|tool|script|button)\s+do))\b/.test(t);
+  if (isExplainOrHowTo) return "EXPLAIN_OR_HOWTO";
+
+  // 6. Explicit read-only listing requests.
+  const isReadOnlyList =
+    /^\s*(?:please\s+)?(?:only\s+)?(?:show|list|view|display)\s+(?:me\s+)?(?:the\s+|my\s+)?(?:files?|folders?|directories|documents?|tasks?|reminders?|workflows?)\b/.test(t)
+    && !/\b(?:and|then)\s+(?:delete|remove|move|rename|trash|write|update|cancel|complete|run|execute|organize|organise)\b/.test(t);
+  if (isReadOnlyList) return "READ_ONLY_LIST";
+
+  return "ACTION";
+}
+
+/**
  * Determine which tool groups match a user request + active session referents.
- * Returns `{ names: Set<string>, groups: Set<string>, compactDescriptions: boolean }`.
+ * Returns `{ names: Set<string>, groups: Set<string>, compactDescriptions: boolean, intentHint: string, readOnlyEnforced: boolean }`.
  */
 export function selectToolsForTurn({
   text = "",
@@ -109,6 +200,7 @@ export function selectToolsForTurn({
   hasAttachments = false,
   executedTools = [],
   allRegisteredNames = null,
+  toolMeta = null,
 } = {}) {
   const t = String(text || "").toLowerCase();
   const groups = new Set();
@@ -169,22 +261,17 @@ export function selectToolsForTurn({
   const wantsMemory = /\b(remember|recall|my\s+preference|my\s+name|my\s+timezone|save\s+this\s+fact)\b/.test(t)
     || (/\bforget\b/.test(t) && !/\bforget\s+(?:that|this|the|my)?\s*(?:request|message|instruction|last\s+request)\b/.test(t));
 
-  // Pure standalone cancellations or explicit non-action statements must not attach mutating tools.
-  const isPureCancellation = /^(?:(?:actually|please|ok|okay)[,\s]+)*(?:never\s*mind|stop|abort|forget\s+(?:that|this|the|my)?\s*(?:request|message|instruction)|cancel\s+(?:that|this|the)\s*(?:request|message|instruction)|drop\s+it)[.!\s]*$/.test(t);
-  if (isPureCancellation && executedTools.length === 0) {
-    if (allRegisteredNames) {
-      for (const regName of allRegisteredNames) {
-        if (!KNOWN_GROUPED_TOOLS.has(regName) && !FLAGSHIP_TOOL_NAMES.has(regName)) {
-          names.add(regName);
-        }
-      }
-    }
-    return { names, groups: new Set(), compactDescriptions: true, intentHint: "CANCELLATION" };
+  // Pure standalone current-request cancellations never attach tools (including dynamic extensions).
+  const intentHint = classifyTurnIntent(t);
+  if (intentHint === "CANCELLATION_CURRENT" && executedTools.length === 0) {
+    return {
+      names: new Set(),
+      groups: new Set(),
+      compactDescriptions: true,
+      intentHint,
+      readOnlyEnforced: true,
+    };
   }
-
-  const isHowToQuestion = /^(?:how\s+(?:do|would|can|should|could)\s+i|what\s+(?:happened|did\s+you\s+change)|can\s+you\s+explain\b)/.test(t);
-  const isDoNotMutate = /\b(?:don'?t|do\s+not)\s+(?:delete|remove|move|write|change|modify|touch|execute|run|save|cancel)\s+(?:anything|it|them|this|that|yet)\b/.test(t);
-  const isReadOnlyFiles = /^\s*(?:only\s+)?(?:show|list|view|display)\s+(?:me\s+)?(?:the\s+|my\s+)?files?\b/.test(t);
 
   const wantsCalcOrTime = /\b(time|clock|date|day\s+is\s+it|timezone|calculate|math|percent|gst|plus|minus|times|divided|total|sum|[\d]+\s*[+\-*/%]\s*[\d]+)\b/.test(t);
 
@@ -263,23 +350,25 @@ export function selectToolsForTurn({
     }
   }
 
-  // Strip mutating tools on pure how-to questions, explicit "don't mutate yet" guards,
-  // and read-only file listing requests so informational turns never trigger side effects
-  // or waste context budget on irrelevant write schemas.
-  if (isHowToQuestion || isDoNotMutate || isReadOnlyFiles) {
-    const MUTATING_TOOLS = new Set([
-      "add_task", "update_task", "cancel_task", "complete_task", "reopen_task",
-      "remind", "reschedule_reminder", "cancel_reminder",
-      "remember", "forget",
-      "write_file", "move_path", "rename_path", "trash_path", "undo_last",
-      "organize_execute", "organize_undo",
-      "workflow_create", "workflow_control", "workflow_run", "schedule",
-      "shell", "write_clipboard", "type_text", "click_on_screen", "close_window",
-    ]);
-    for (const m of MUTATING_TOOLS) {
-      if (!executedTools.includes(m)) names.delete(m);
+  // Fail-closed read-only enforcement for non-action intents: keep ONLY tools
+  // positively listed in READ_ONLY_TOOL_NAMES and NOT flagged dangerous in toolMeta.
+  // Dynamically registered tools and MCP extensions are stripped automatically unless
+  // already executed earlier in this same turn.
+  const readOnlyEnforced = intentHint !== "ACTION";
+  if (readOnlyEnforced) {
+    if (intentHint === "PREVIEW_ONLY" && (hasOrgRef || /\b(organize|organise|folder|files?|downloads|desktop|changes?|plan|preview|deleted|moved)\b/.test(t))) {
+      names.add("organize_plan");
+      names.add("organize_list_folders");
+    }
+    for (const toolName of [...names]) {
+      if (executedTools.includes(toolName)) continue;
+      const meta = toolMeta && (typeof toolMeta.get === "function" ? toolMeta.get(toolName) : toolMeta[toolName]);
+      const isDangerous = Boolean(meta?.dangerous);
+      if (isDangerous || !READ_ONLY_TOOL_NAMES.has(toolName)) {
+        names.delete(toolName);
+      }
     }
   }
 
-  return { names, groups, compactDescriptions: true };
+  return { names, groups, compactDescriptions: true, intentHint, readOnlyEnforced };
 }

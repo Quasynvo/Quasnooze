@@ -1285,6 +1285,7 @@ async function runAgentTurn({
     });
 
     let out;
+    let activeRoute = null;
     if (round === 0 && macroFast) {
       out = { content: "", toolCalls: macroCalls(macroFast), tokens: 0 };
     } else {
@@ -1306,7 +1307,9 @@ async function runAgentTurn({
               hasAttachments: attachments.length > 0,
               executedTools,
               allRegisteredNames: [...TOOL_MAP.keys()],
+              toolMeta: TOOL_MAP,
             });
+            activeRoute = route;
             return toolSchemas({
               includeTool: (name) => route.names.has(name),
               compact: route.compactDescriptions,
@@ -1433,6 +1436,17 @@ async function runAgentTurn({
       if (macroStop) break;
       if (call.macro) macroStepsAttempted += 1;
       const tool = TOOL_MAP.get(call.name);
+      // Independent execution-time intent guard: even if a model hallucinates or
+      // prompt injection emits a mutating/dynamic tool on a read-only, preview-only,
+      // negated, or cancelled turn, refuse it BEFORE execution.
+      if (activeRoute?.readOnlyEnforced && (!activeRoute.names.has(call.name) || tool?.dangerous === true)) {
+        const why = `Refused ${String(call.name).slice(0, 100)}: this turn is ${activeRoute.intentHint} and does not authorize changes.`;
+        traceCall(call, { tool: call.name, args: call.arguments, ok: false, denied: true, reason: "intent-guard" });
+        noteRefusal(call.name, call.arguments, "intent-guard");
+        onEvent({ type: "tool_done", name: call.name, ok: false, preview: why });
+        messages.push({ role: "tool", name: call.name, content: `Blocked by intent guard: ${why}` });
+        continue;
+      }
       if (call.macro && unattended) {
         const why = "A scheduled run cannot invoke a macro; macro actions need an interactive owner.";
         traceCall(call, { tool: call.name, args: call.arguments, ok: false, denied: true, reason: "unattended" });
