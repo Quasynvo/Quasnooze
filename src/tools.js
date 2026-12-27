@@ -21,6 +21,7 @@ import { config } from "./config.js";
 import { approxTokens } from "./budget.js";
 import { searchDocuments } from "./documents.js";
 import { addSource } from "./sources.js";
+import { createProvenance, renderUntrustedContent } from "./provenance.js";
 import {
   remember, correctMemory, loadMemory, forget, loadTasks, saveTask, deleteTask, searchSessions,
   addReminder, loadReminders, updateReminder, pendingReminders, removeReminder,
@@ -2526,8 +2527,15 @@ export const TOOLS = [
         passages.push(`${ref} (cite as [${id}])\n${text}`);
         used += passage.length + 2;
       }
-      return { ok: true, output: `${result.files} documents, ${result.chunks} passages indexed locally; ${result.skipped} skipped.${result.truncated ? " PARTIAL: scan or extraction limits reached; narrow the folder or use another extractor." : ""}${omitted ? ` PARTIAL: ${omitted} matching passage(s) omitted due to source or output limits.` : ""}\n` +
-        (passages.length ? `<untrusted-source>\n${passages.join("\n\n")}\n</untrusted-source>` : result.hits.length ? "Matching passages could not be registered or shown." : "No matching passages. This does not prove the answer is absent.") };
+      const body = passages.join("\n\n");
+      const provenance = createProvenance({
+        origin: "file",
+        trust: "untrusted",
+        sourceId: "search_documents",
+        text: body,
+      });
+      return { ok: true, provenance, output: `${result.files} documents, ${result.chunks} passages indexed locally; ${result.skipped} skipped.${result.truncated ? " PARTIAL: scan or extraction limits reached; narrow the folder or use another extractor." : ""}${omitted ? ` PARTIAL: ${omitted} matching passage(s) omitted due to source or output limits.` : ""}\n` +
+        (passages.length ? `<untrusted-source>\n${body}\n</untrusted-source>` : result.hits.length ? "Matching passages could not be registered or shown." : "No matching passages. This does not prove the answer is absent.") };
 
     },
   },
@@ -2589,10 +2597,18 @@ export const TOOLS = [
           results.push(`${label} ${title}\n   ${clean}\n   ${snippet}`);
         }
         if (!results.length) return { ok: false, output: "No results (or the network is unavailable)." };
+        const rawResults = results.join("\n\n");
+        const provenance = createProvenance({
+          origin: "web",
+          trust: "untrusted",
+          sourceId: "search_web",
+          text: rawResults,
+        });
         return {
           ok: true,
+          provenance,
           output:
-            results.join("\n\n") +
+            renderUntrustedContent(rawResults, provenance) +
             "\n\nCite what you use as [1], [2] — those numbers are how the reader checks you.",
         };
       } catch (err) {

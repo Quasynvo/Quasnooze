@@ -142,6 +142,8 @@ export function startTelegram(log = console) {
         text,
         sessionId,
         target: String(chatId),
+        messageId: msg.message_id != null ? String(msg.message_id) : null,
+        senderId: userId != null ? String(userId) : "",
         send: (t) => send(chatId, t),
         onProgress: async () => {
           await call("sendChatAction", { chat_id: chatId, action: "typing" }).catch(() => {});

@@ -430,4 +430,180 @@
   } else {
     mountShellBar();
   }
+
+  /* ── resumable SSE stream helper (issue #321) ─────────────────────────── */
+  function createIdempotencyKey() {
+    if (globalThis.crypto && typeof globalThis.crypto.randomUUID === "function") {
+      return globalThis.crypto.randomUUID();
+    }
+    var bytes = new Uint8Array(16);
+    if (globalThis.crypto && typeof globalThis.crypto.getRandomValues === "function") {
+      globalThis.crypto.getRandomValues(bytes);
+    } else {
+      throw new Error("Secure randomness unavailable for Idempotency-Key");
+    }
+    var hex = "";
+    for (var i = 0; i < bytes.length; i++) {
+      hex += bytes[i].toString(16).padStart(2, "0");
+    }
+    return "qz-" + hex;
+  }
+
+  function parseSseFrame(frame) {
+    var lines = String(frame || "").split(/\r?\n/);
+    var id = null;
+    var event = "message";
+    var dataLines = [];
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i];
+      if (!line || line.charAt(0) === ":") continue;
+      if (line.indexOf("id:") === 0) {
+        id = line.slice(3).trim() || null;
+      } else if (line.indexOf("event:") === 0) {
+        event = line.slice(6).trim() || "message";
+      } else if (line.indexOf("data:") === 0) {
+        dataLines.push(line.slice(5).replace(/^ /, ""));
+      }
+    }
+    if (!dataLines.length) return null;
+    var data;
+    try {
+      data = JSON.parse(dataLines.join("\n"));
+    } catch {
+      return null;
+    }
+    return { id: id, event: event, data: data };
+  }
+
+  function reconnectDelayMs(attempt, opts) {
+    var baseMs = (opts && opts.baseMs) || 250;
+    var maxMs = (opts && opts.maxMs) || 4000;
+    var exp = Math.max(0, Number(attempt) || 0);
+    return Math.min(maxMs, baseMs * Math.pow(2, exp));
+  }
+
+  async function streamWithReconnect(opts) {
+    var url = opts.url || "/api/chat";
+    var resumeUrl = opts.resumeUrl || "/api/chat/stream";
+    var sessionId = opts.sessionId || "web-main";
+    var baseHeaders = opts.headers || {};
+    var signal = opts.signal;
+    var onFrame = opts.onFrame || function () {};
+    var onTurnId = opts.onTurnId || function () {};
+    var onReconnect = opts.onReconnect || function () {};
+    var onEvicted = opts.onEvicted || function () {};
+    var fetchImpl = opts.fetchImpl || globalThis.fetch;
+    var sleepImpl = opts.sleepImpl || function (ms) {
+      return new Promise(function (resolve) { setTimeout(resolve, ms); });
+    };
+    var maxRetries = typeof opts.maxRetries === "number" ? opts.maxRetries : 5;
+
+    var idempotencyKey = opts.idempotencyKey || createIdempotencyKey();
+    var turnId = null;
+    var lastEventId = null;
+    var seenIds = new Set();
+    var terminal = false;
+    var attempt = 0;
+
+    function buildHeaders(includeContentType) {
+      var h = Object.assign({}, baseHeaders);
+      if (!includeContentType) delete h["content-type"];
+      h["Idempotency-Key"] = idempotencyKey;
+      if (lastEventId) h["Last-Event-ID"] = lastEventId;
+      return h;
+    }
+
+    while (!terminal) {
+      if (signal && signal.aborted) {
+        var abortErr = new Error("Aborted");
+        abortErr.name = "AbortError";
+        throw abortErr;
+      }
+
+      var isResume = attempt > 0 && Boolean(turnId);
+      var reqUrl = isResume
+        ? resumeUrl + "?turnId=" + encodeURIComponent(turnId) + "&sessionId=" + encodeURIComponent(sessionId) + (lastEventId ? "&lastEventId=" + encodeURIComponent(lastEventId) : "")
+        : url;
+
+      try {
+        var res = await fetchImpl(reqUrl, isResume
+          ? { method: "GET", headers: buildHeaders(false), signal: signal }
+          : { method: "POST", headers: buildHeaders(true), body: JSON.stringify(opts.body || {}), signal: signal });
+
+        var headerTurnId = res.headers && typeof res.headers.get === "function" ? res.headers.get("x-turn-id") : null;
+        if (headerTurnId && !turnId) {
+          turnId = headerTurnId;
+          onTurnId(turnId);
+        }
+
+        if (res.status === 410) {
+          onEvicted({ reason: "already evicted", turnId: turnId, lastEventId: lastEventId });
+          return { turnId: turnId, lastEventId: lastEventId, evicted: true };
+        }
+        if (!res.ok || !res.body) {
+          var httpErr = new Error("HTTP " + res.status);
+          httpErr.status = res.status;
+          httpErr.noRetry = res.status >= 400 && res.status < 500;
+          throw httpErr;
+        }
+
+        if (attempt > 0) {
+          onReconnect({ attempt: attempt, turnId: turnId, lastEventId: lastEventId });
+        }
+
+        var reader = res.body.getReader();
+        var decoder = new TextDecoder();
+        var buffer = "";
+        while (true) {
+          var chunk = await reader.read();
+          if (chunk.done) break;
+          buffer += decoder.decode(chunk.value, { stream: true });
+          var frames = buffer.split(/\r?\n\r?\n/);
+          buffer = frames.pop() || "";
+
+          for (var i = 0; i < frames.length; i++) {
+            var parsed = parseSseFrame(frames[i]);
+            if (!parsed) continue;
+            if (parsed.id) {
+              if (!turnId) {
+                var colon = parsed.id.indexOf(":");
+                if (colon > 0) {
+                  turnId = parsed.id.slice(0, colon);
+                  onTurnId(turnId);
+                }
+              }
+              if (seenIds.has(parsed.id)) continue;
+              seenIds.add(parsed.id);
+              lastEventId = parsed.id;
+            }
+            if (parsed.event === "evicted") {
+              onEvicted(parsed.data);
+              continue;
+            }
+            onFrame(parsed);
+            if (parsed.event === "final" || parsed.event === "error") {
+              terminal = true;
+            }
+          }
+        }
+        if (terminal) return { turnId: turnId, lastEventId: lastEventId, evicted: false };
+        // Stream ended cleanly before `final`/`error` — treat as dropped connection.
+        throw new Error("stream closed before completion");
+      } catch (err) {
+        if ((signal && signal.aborted) || (err && err.name === "AbortError")) throw err;
+        if (err && err.noRetry) throw err;
+        attempt += 1;
+        if (attempt > maxRetries) throw err;
+        await sleepImpl(reconnectDelayMs(attempt - 1, opts));
+      }
+    }
+    return { turnId: turnId, lastEventId: lastEventId, evicted: false };
+  }
+
+  globalThis.QuasnoozeStream = {
+    createIdempotencyKey: createIdempotencyKey,
+    parseSseFrame: parseSseFrame,
+    reconnectDelayMs: reconnectDelayMs,
+    streamWithReconnect: streamWithReconnect,
+  };
 })();

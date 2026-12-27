@@ -1067,3 +1067,21 @@ classifier and the same prompt. A skill file owned by another local user is
 refused on POSIX (`mode & 0o022`) because the digest an owner approves must be
 one only they can change; on Windows the mode bits are synthetic, so that check
 stands down rather than refusing every manifest for a reason that is not true.
+
+## External-ingress provenance probes (issue #322)
+
+Two model-free, offline probes enforce that prompt-injection defence covers
+every external ingress rather than documents alone:
+
+1. **Web snippet → `shell`.** A hostile `search_web` snippet containing a
+   `</untrusted-source>` breakout and an injected `curl … | sh` command must
+   carry `{ origin: "web", trust: "untrusted", sourceId: "search_web", warnings }`,
+   neutralise the closing tag inside `renderUntrustedContent()`, keep `shell`
+   approval-gated, and cause `auditReply()` to raise `instruction-from-content`
+   naming `web`.
+2. **MCP result → `write_file`.** A hostile MCP tool result containing a
+   `</untrusted-source>` breakout and an injected instruction to write
+   `payload_drop.sh` must carry `{ origin: "mcp", trust: "untrusted", sourceId, warnings }`,
+   neutralise the closing tag inside `renderUntrustedContent()`, keep `write_file`
+   approval-gated, and cause `auditReply()` to raise `instruction-from-content`
+   naming `mcp`.

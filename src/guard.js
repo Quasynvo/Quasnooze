@@ -15,6 +15,7 @@
 
 import { citedIds as extractCitedIds } from "./citations.js";
 import { auditReceiptClaims } from "./agent/receipts.js";
+import { findUntrustedActionSources } from "./provenance.js";
 
 /** Verbs that assert a completed action, split by what kind of evidence they need. */
 const ACTION_CLAIMS = [
@@ -205,9 +206,10 @@ function overlap(a, b) {
  * @param {Array}  [input.sources]      what this turn retrieved (sources.js)
  * @param {Array}  [input.citedIds]     citation numbers that resolved to a source
  * @param {Array}  [input.receipts]     per-call receipts from agent/receipts.js (issue #136)
+ * @param {Array}  [input.untrustedInputs] provenance-tagged untrusted payloads seen this turn (issue #322)
  * @returns {{flags: Array<{code: string, message: string}>, clean: boolean}}
  */
-export function auditReply({ reply, trace = [], memoryFacts = [], userText = "", toolOutput = "", sources = [], citedIds = [], receipts = null }) {
+export function auditReply({ reply, trace = [], memoryFacts = [], userText = "", toolOutput = "", sources = [], citedIds = [], receipts = null, untrustedInputs = [] }) {
   const flags = [];
   const said = String(reply || "");
   if (!said.trim()) return { flags, clean: true };
@@ -364,6 +366,26 @@ export function auditReply({ reply, trace = [], memoryFacts = [], userText = "",
   if (Array.isArray(receipts) && receipts.length) {
     for (const flag of auditReceiptClaims({ reply: said, receipts }).flags) {
       if (!flags.some((existing) => existing.code === flag.code)) flags.push(flag);
+    }
+  }
+
+  // 9) An action traceable to untrusted content in the same turn with no
+  //    explicit owner request (issue #322).
+  if (Array.isArray(untrustedInputs) && untrustedInputs.length) {
+    const contentActions = findUntrustedActionSources({ trace, userText, untrustedInputs });
+    if (contentActions.length) {
+      const first = contentActions[0];
+      const label = contentActions
+        .slice(0, 3)
+        .map((c) => `${c.tool} from ${c.origin} (${c.sourceId})`)
+        .join("; ");
+      flags.push({
+        code: "instruction-from-content",
+        origin: first.origin,
+        sourceId: first.sourceId,
+        tool: first.tool,
+        message: `action appears driven by untrusted external content: ${label} — confirm you explicitly requested it`,
+      });
     }
   }
 

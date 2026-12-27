@@ -1442,6 +1442,7 @@ let busy = false;
 // it. Voice and keyboard both enter through bargeIn() — one path, two doors
 // (issue #169).
 let activeTurn = null;
+let activeTurnId = null;
 let sendToken = 0;
 let turnInterrupted = false;
 
@@ -1450,8 +1451,8 @@ let turnInterrupted = false;
  *
  * Audio first: `speechOut.stop()` cancels synthesis synchronously, so playback
  * stops well inside the 150 ms budget without waiting on a timer. Then the
- * in-flight request is aborted; the server reads that hang-up as the same
- * interrupt and stops the provider stream and any queued tool. The turn is
+ * in-flight request is aborted and the server turn is cancelled explicitly
+ * (resumable turns outlive passive socket drops, issue #321). The turn is
  * marked `interrupted`, never an error: you asked for this, nothing failed —
  * and cancellation is not approval, it only ever denies.
  */
@@ -1460,7 +1461,18 @@ function bargeIn(source = "voice") {
   const generating = Boolean(busy && activeTurn);
   if (!playing && !generating) return false;
   speechOut.stop();
-  if (generating) activeTurn.abort();
+  if (generating) {
+    const cancelId = activeTurnId;
+    activeTurn.abort();
+    if (cancelId) {
+      fetch("/api/chat/cancel", {
+        method: "POST",
+        keepalive: true,
+        headers: headers(),
+        body: JSON.stringify({ sessionId: store.sessionId, turnId: cancelId }),
+      }).catch(() => {});
+    }
+  }
   markInterrupted(source);
   return true;
 }
@@ -1610,56 +1622,19 @@ async function send() {
   // Marks ride with the message they describe. One request, no new endpoint.
   const timing = takeTiming(performance.now());
   let answer = ""; // declared here so the interrupt path can finish a partial reply
-  try {
-    const res = await fetch("/api/chat", {
-      method: "POST",
-      headers: headers(),
-      body: JSON.stringify({
-        sessionId: store.sessionId,
-        text,
-        attachments: attachmentIds,
-        ...(timing ? { timing } : {}),
-        // Issue #171: absent for typed input, null for speech without a score,
-        // the recogniser's number when it reported one — never invented.
-        ...(speechConfidence !== undefined ? { confidence: speechConfidence } : {}),
-      }),
-      // Aborting this fetch is the interrupt: the server sees the response
-      // close and stops the provider request and any queued tool with it.
-      signal: controller.signal,
-    });
-    if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
-
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-    answer = "";
-    const guardFlags = [];
-    const turnSources = [];
-    let turnReceipts = null;
-    const addGuardFlags = (items) => {
-      for (const f of items || []) {
-        if (f && !guardFlags.some((g) => g.code === f.code && g.message === f.message)) {
-          guardFlags.push(f);
-        }
+  const guardFlags = [];
+  const turnSources = [];
+  let turnReceipts = null;
+  const addGuardFlags = (items) => {
+    for (const f of items || []) {
+      if (f && !guardFlags.some((g) => g.code === f.code && g.message === f.message)) {
+        guardFlags.push(f);
       }
-    };
+    }
+  };
 
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const frames = buffer.split("\n\n");
-      buffer = frames.pop() || "";
-
-      for (const frame of frames) {
-        const evMatch = /^event: (.+)$/m.exec(frame);
-        const dataMatch = /^data: (.+)$/m.exec(frame);
-        if (!evMatch || !dataMatch) continue;
-        const event = evMatch[1];
-        let data = {};
-        try { data = JSON.parse(dataMatch[1]); } catch { continue; }
-
-        if (event === "step") {
+  function handleSseFrame(event, data) {
+    if (event === "step") {
           if (data.type === "delta") {
             pushDelta(data.text);
           } else if (data.type === "status") {
@@ -1732,8 +1707,9 @@ async function send() {
               : "";
             const rawPreview = String(data.preview || "");
             const shortPreview = rawPreview.slice(0, 120).replace(/</g, "&lt;");
-            row.innerHTML = `<div class="step-line"><span>${icon}</span><span>${prefix}${shortPreview}${progress}</span></div>`;
-            const hasDetails = rawPreview.length > 120 || data.verification?.detail || data.verification?.evidence;
+            const provOrigin = data.provenance?.trust === "untrusted" ? ` · from ${String(data.provenance.origin).replace(/</g, "&lt;")}` : "";
+            row.innerHTML = `<div class="step-line"><span>${icon}</span><span>${prefix}${shortPreview}${progress}${provOrigin}</span></div>`;
+            const hasDetails = rawPreview.length > 120 || data.verification?.detail || data.verification?.evidence || data.provenance?.trust === "untrusted";
             if (hasDetails) {
               const det = document.createElement("details");
               det.className = "step-details";
@@ -1742,6 +1718,7 @@ async function send() {
               const pre = document.createElement("pre");
               const parts = [];
               if (data.name) parts.push(`Tool: ${data.name}`);
+              if (data.provenance?.trust === "untrusted") parts.push(`Origin: ${data.provenance.origin} (${data.provenance.sourceId || data.provenance.origin}, untrusted)`);
               if (vStatus) parts.push(`Verification: ${vStatus}${data.verification?.detail ? ` — ${data.verification.detail}` : ""}`);
               if (rawPreview) parts.push(`Output: ${rawPreview.slice(0, 500)}`);
               pre.textContent = parts.join("\n");
@@ -1814,6 +1791,99 @@ async function send() {
         } else if (event === "error") {
           answer = `⚠️ ${data.message}`;
         }
+  }
+
+  function showStreamNotice(text) {
+    const row = document.createElement("div");
+    row.className = "step";
+    row.setAttribute("role", "status");
+    row.setAttribute("aria-live", "polite");
+    row.textContent = text;
+    steps.insertBefore(row, thinking);
+    scrollDown();
+  }
+
+  const chatBody = {
+    sessionId: store.sessionId,
+    text,
+    attachments: attachmentIds,
+    ...(timing ? { timing } : {}),
+    // Issue #171: absent for typed input, null for speech without a score,
+    // the recogniser's number when it reported one — never invented.
+    ...(speechConfidence !== undefined ? { confidence: speechConfidence } : {}),
+  };
+
+  const makeIdempotencyKey = () => {
+    if (globalThis.QuasnoozeStream?.createIdempotencyKey) return globalThis.QuasnoozeStream.createIdempotencyKey();
+    if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+    if (globalThis.crypto?.getRandomValues) {
+      const bytes = new Uint8Array(16);
+      globalThis.crypto.getRandomValues(bytes);
+      return "qz-" + Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+    }
+    return `qz-${Date.now().toString(36)}-${token}`;
+  };
+
+  try {
+    if (globalThis.QuasnoozeStream?.streamWithReconnect) {
+      await globalThis.QuasnoozeStream.streamWithReconnect({
+        url: "/api/chat",
+        resumeUrl: "/api/chat/stream",
+        sessionId: store.sessionId,
+        headers: headers(),
+        body: chatBody,
+        signal: controller.signal,
+        onTurnId: (id) => { if (token === sendToken) activeTurnId = id; },
+        onReconnect: () => showStreamNotice("↻ reconnected — resuming"),
+        onEvicted: () => showStreamNotice("⚠ Earlier events were already evicted from the replay buffer — showing available output."),
+        onFrame: ({ event, data }) => handleSseFrame(event, data),
+      });
+    } else {
+      const reqHeaders = { ...headers(), "Idempotency-Key": makeIdempotencyKey() };
+      const res = await fetch("/api/chat", {
+        method: "POST",
+        headers: reqHeaders,
+        body: JSON.stringify({
+          sessionId: store.sessionId,
+          text,
+          attachments: attachmentIds,
+          ...(timing ? { timing } : {}),
+          ...(speechConfidence !== undefined ? { confidence: speechConfidence } : {}),
+        }),
+        signal: controller.signal,
+      });
+      const turnHdr = res.headers?.get?.("x-turn-id");
+      if (turnHdr && token === sendToken) activeTurnId = turnHdr;
+      if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      const seenIds = new Set();
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const frames = buffer.split(/\r?\n\r?\n/);
+        buffer = frames.pop() || "";
+        for (const frame of frames) {
+          const idMatch = /^id: (.+)$/m.exec(frame);
+          const evMatch = /^event: (.+)$/m.exec(frame);
+          const dataMatch = /^data: (.+)$/m.exec(frame);
+          if (!evMatch || !dataMatch) continue;
+          const evId = idMatch ? idMatch[1].trim() : null;
+          if (evId) {
+            if (seenIds.has(evId)) continue;
+            seenIds.add(evId);
+          }
+          let data = {};
+          try { data = JSON.parse(dataMatch[1]); } catch { continue; }
+          if (evMatch[1] === "evicted") {
+            showStreamNotice("⚠ Earlier events were already evicted from the replay buffer — showing available output.");
+            continue;
+          }
+          handleSseFrame(evMatch[1], data);
+        }
       }
     }
 
@@ -1881,6 +1951,7 @@ async function send() {
     if (token === sendToken) {
       busy = false;
       activeTurn = null;
+      activeTurnId = null;
       $("send").textContent = "➤";
       loadSessions();
     }

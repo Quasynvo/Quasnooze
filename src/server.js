@@ -134,6 +134,9 @@ import { registerSender } from "./outbound.js";
 import { normalizeStages, stats as turnStats } from "./telemetry.js";
 import { costSummary, costLedger, spendState } from "./cost.js";
 import { ctx as ctxWindow } from "./budget.js";
+import { createTurnStreamStore, normalizeIdempotencyKey, parseEventId } from "./event-stream.js";
+
+export const turnStreams = createTurnStreamStore();
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -346,21 +349,85 @@ function authorised(req, url) {
   return false;
 }
 
-function sse(res) {
+function sse(res, extraHeaders = {}) {
   res.writeHead(200, {
     "content-type": "text/event-stream; charset=utf-8",
     "cache-control": "no-cache, no-transform",
     connection: "keep-alive",
     "x-accel-buffering": "no",
+    ...extraHeaders,
   });
   // A client that hung up (barge-in, stop, closed tab) must not turn later
   // writes into stream errors: writing to a dead response is a no-op here.
   const alive = () => !res.writableEnded && !res.destroyed;
-  const send = (event, data) => {
+  const send = (event, data, id = null) => {
     if (!alive()) return;
-    res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    const idLine = id ? `id: ${String(id)}\n` : "";
+    res.write(`${idLine}event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   };
   return { send, close: () => { if (alive()) res.end(); } };
+}
+
+/**
+ * Attach an HTTP response to a turn's replayable SSE stream.
+ * Replays every buffered event strictly after `lastEventId`, emits an explicit
+ * `evicted` event if any requested event fell out of the bounded buffer, then
+ * streams live events without gaps or duplicates until the turn finishes.
+ */
+function attachTurnStream(res, { sessionId, turn, lastEventId = null, idempotentReplay = false }) {
+  const replay = turnStreams.replay(sessionId, lastEventId, turn.turnId);
+  const stream = sse(res, {
+    "x-turn-id": turn.turnId,
+    ...(idempotentReplay ? { "x-idempotent-replay": "true" } : {}),
+  });
+
+  let highWaterSeq = 0;
+  const parsed = parseEventId(lastEventId);
+  if (parsed && parsed.turnId === turn.turnId) highWaterSeq = parsed.seq;
+
+  if (replay.status === "evicted") {
+    stream.send("evicted", {
+      reason: "already evicted",
+      turnId: turn.turnId,
+      lastEventId,
+      evictedBeforeSeq: replay.evictedBeforeSeq,
+      lastSeq: replay.lastSeq,
+    });
+  }
+
+  for (const entry of replay.events) {
+    if (entry.seq > highWaterSeq) {
+      highWaterSeq = entry.seq;
+      stream.send(entry.event, entry.data, entry.id);
+    }
+  }
+
+  if (turn.status === "done") {
+    stream.close();
+    return;
+  }
+
+  const unsubscribe = turn.subscribe({
+    send(entry) {
+      if (entry.seq > highWaterSeq) {
+        highWaterSeq = entry.seq;
+        stream.send(entry.event, entry.data, entry.id);
+      }
+    },
+    close() {
+      stream.close();
+    },
+  });
+
+  res.on("close", () => {
+    unsubscribe();
+    // Legacy non-idempotent clients cancel on socket close. Resumable turns
+    // keep running into the bounded replay buffer so a dropped phone/tunnel
+    // can reconnect with Last-Event-ID; explicit interrupts hit /api/chat/cancel.
+    if (!res.writableEnded && !turn.resumable) {
+      turn.abortController.abort();
+    }
+  });
 }
 
 async function serveStatic(req, res, pathname) {
@@ -636,6 +703,31 @@ async function handleApi(req, res, url) {
     });
   }
 
+  if (path === "/api/chat/stream" && req.method === "GET") {
+    const sessionId = String(url.searchParams.get("sessionId") || req.headers["x-quasnooze-session"] || req.headers["x-pinch-session"] || "web-main")
+      .replace(/[^a-zA-Z0-9._-]/g, "_");
+    const lastEventId = String(req.headers["last-event-id"] || url.searchParams.get("lastEventId") || "").trim() || null;
+    const requestedTurnId = String(url.searchParams.get("turnId") || "").trim() || parseEventId(lastEventId)?.turnId || null;
+    if (!requestedTurnId) return json(res, 400, { error: "turnId or Last-Event-ID required" });
+    const parsedLast = parseEventId(lastEventId);
+    if (parsedLast && requestedTurnId && parsedLast.turnId !== requestedTurnId) {
+      return json(res, 404, { error: "Last-Event-ID does not match turnId" });
+    }
+    const turn = turnStreams.getTurn(sessionId, requestedTurnId);
+    if (!turn) return json(res, 404, { error: "turn not found for this session" });
+    attachTurnStream(res, { sessionId, turn, lastEventId });
+    return;
+  }
+
+  if (path === "/api/chat/cancel" && req.method === "POST") {
+    const body = await readBody(req, 8_000);
+    const sessionId = String(body.sessionId || "web-main").replace(/[^a-zA-Z0-9._-]/g, "_");
+    const turnId = String(body.turnId || "").trim();
+    if (!turnId) return json(res, 400, { error: "turnId required" });
+    const cancelled = turnStreams.cancelTurn(sessionId, turnId);
+    return json(res, cancelled.ok ? 200 : 404, cancelled);
+  }
+
   if (path === "/api/chat" && req.method === "POST") {
     // The one instant the browser and the server can both name: arrival here.
     const arrivedAt = Date.now();
@@ -643,6 +735,11 @@ async function handleApi(req, res, url) {
     const text = String(body.text || "").trim();
     if (!text) return json(res, 400, { error: "text required" });
     const sessionId = String(body.sessionId || "web-main").replace(/[^a-zA-Z0-9._-]/g, "_");
+
+    const idempotencyKey = normalizeIdempotencyKey(
+      req.headers["idempotency-key"] ?? body.idempotencyKey ?? null,
+    );
+    const lastEventId = String(req.headers["last-event-id"] || body.lastEventId || "").trim() || null;
 
     // Speech-recognition confidence as the client carried it (issue #171): a
     // number 0..1 when the recogniser reported one, `null` when speech arrived
@@ -661,7 +758,33 @@ async function handleApi(req, res, url) {
       if (stages.firstTokenMs === null) stages.firstTokenMs = Math.max(0, Date.now() - arrivedAt);
     };
 
-    const stream = sse(res);
+    const abort = new AbortController();
+    const acquired = turnStreams.acquireTurn({
+      sessionId,
+      idempotencyKey,
+      resumable: Boolean(idempotencyKey),
+      abortController: abort,
+    });
+
+    if (acquired.duplicate) {
+      if (acquired.evicted || !acquired.turn) {
+        return json(res, 410, {
+          error: "already evicted — this Idempotency-Key already ran and its replay buffer expired",
+          evicted: true,
+          turnId: acquired.turnId || null,
+        });
+      }
+      attachTurnStream(res, {
+        sessionId,
+        turn: acquired.turn,
+        lastEventId,
+        idempotentReplay: true,
+      });
+      return;
+    }
+
+    const turn = acquired.turn;
+    attachTurnStream(res, { sessionId, turn });
 
     // Approval replies typed into the panel ("yes" / "no").
     //
@@ -674,24 +797,24 @@ async function handleApi(req, res, url) {
       const no = /^(no|n|deny|stop|cancel)$/i.test(text);
       if (yes || no) {
         answerApprovalFor({ sessionId, channel: "web" }, yes);
-        stream.send("final", { text: yes ? "✦ Allowed. On it." : "✦ Denied — I'll leave that alone.", trace: [], sessionId });
-        return stream.close();
+        turn.emit("final", { text: yes ? "✦ Allowed. On it." : "✦ Denied — I'll leave that alone.", trace: [], sessionId });
+        turn.finish();
+        return;
       }
     }
     try {
       const modelReply = await modelCommand(text);
       if (modelReply !== null) {
-        stream.send("final", { text: modelReply, trace: [], sessionId });
-        return stream.close();
+        turn.emit("final", { text: modelReply, trace: [], sessionId });
+        turn.finish();
+        return;
       }
       const attachments = takeAttachments(body.attachments, sessionId);
-      // Barge-in / stop / closed tab: the client's fetch ends the response,
-      // and the end of the response ends the turn — the in-flight provider
-      // request and any queued tool stop with it (issue #169). Cancellation is
-      // not approval: this signal can only ever reach `answerApproval(id,
-      // false)` inside the agent, never widen a permission.
-      const abort = new AbortController();
-      res.on("close", () => { if (!res.writableEnded) abort.abort(); });
+      // Barge-in / stop / closed tab: explicit cancellation arrives through
+      // POST /api/chat/cancel (or socket close for legacy non-idempotent clients),
+      // stopping the provider request and any queued tool (issue #169).
+      // Cancellation is not approval: this signal can only ever reach
+      // `answerApproval(id, false)` inside the agent, never widen a permission.
 
       const result = await runAgent({
         sessionId,
@@ -707,10 +830,10 @@ async function handleApi(req, res, url) {
           // First assistant text on the wire. The agent marks this too, for
           // turns that produce their answer in one piece; first real mark wins.
           if (event?.type === "delta") markFirstTextWritten();
-          stream.send("step", event);
+          turn.emit("step", event);
         },
       });
-      stream.send("final", {
+      turn.emit("final", {
         text: result.text,
         error: result.error || null,
         ms: result.ms,
@@ -733,9 +856,11 @@ async function handleApi(req, res, url) {
       // An internal error message is a map of the internals, and this stream is
       // reachable from any device on the LAN.
       console.error("[quasnooze] chat failed:", err);
-      stream.send("error", { message: "the agent hit an internal error — see the server log" });
+      turn.emit("error", { message: "the agent hit an internal error — see the server log" });
+    } finally {
+      turn.finish();
     }
-    return stream.close();
+    return;
   }
 
   if (path === "/api/approve" && req.method === "POST") {
@@ -1710,7 +1835,8 @@ async function respond(req, res) {
       if (sameOrigin) res.setHeader("access-control-allow-origin", req.headers.origin);
     }
     res.setHeader("vary", "origin");
-    res.setHeader("access-control-allow-headers", "content-type, x-quasnooze-key, x-pinch-key, x-quasnooze-session, x-pinch-session");
+    res.setHeader("access-control-allow-headers", "content-type, x-quasnooze-key, x-pinch-key, x-quasnooze-session, x-pinch-session, idempotency-key, last-event-id");
+    res.setHeader("access-control-expose-headers", "x-turn-id, x-idempotent-replay");
     res.setHeader("access-control-allow-methods", "GET, POST, DELETE, OPTIONS");
     if (req.method === "OPTIONS") return res.writeHead(204).end();
 

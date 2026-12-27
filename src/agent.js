@@ -20,7 +20,7 @@ import { assistantText } from "./assistant-text.js";
 import { buildSystemPrompt, buildConversationPrompt, buildTalkPrompt, buildPersonaMessage,
   buildWorkflowDesignMessages, buildWorkflowPlanMessage, RECEIPT_CONTRACT, withSkillIndex, buildSkillMessage,
   buildReferentMessage, buildClarificationQuestion, buildClarificationContext, clarificationOptions,
-  resolveClarificationAnswer } from "./prompt.js";
+  resolveClarificationAnswer, renderUntrustedContent } from "./prompt.js";
 import { skillContextForTurn, enabledSkillIndex, notesFromToolOutput, knownTaskNames, isKnownTaskName } from "./agent/instruction-skills.js";
 import { createSources, addSource, listSources } from "./sources.js";
 import { validateCitations, renderSourceBlock } from "./citations.js";
@@ -513,6 +513,9 @@ async function runAgentTurn({
   // fire. It is never written into the prompt; the dangerous-tool gate below
   // is its only reader.
   confidence,
+  // Optional ingress provenance envelope (issue #322): e.g. channel messages
+  // from an allowlisted non-owner sender enter as { origin: "channel", trust: "untrusted" }.
+  provenance = null,
 }) {
   const activeHarness = resolveHarnessPipeline(harness, config.harnessEvents, { paths: config.configScanPaths, tools: config.configScanTools });
   const turnSecrets = () => [
@@ -1145,7 +1148,10 @@ async function runAgentTurn({
   // the mitigation against a document that contains instructions; see
   // docs/AUDIT.md for why it is a mitigation and not a promise.
   const attachmentBlock = renderForPrompt(attachments);
-  const userTurn = { role: "user", content: attachmentBlock.text ? `${attachmentBlock.text}\n\n---\n\n${text}` : text };
+  const renderedUserText = provenance?.trust === "untrusted"
+    ? renderUntrustedContent(text, provenance)
+    : text;
+  const userTurn = { role: "user", content: attachmentBlock.text ? `${attachmentBlock.text}\n\n---\n\n${renderedUserText}` : renderedUserText };
   if (attachmentBlock.images.length) userTurn.images = attachmentBlock.images;
   // The note is prompt-scoped, not stored: the session keeps the user's own
   // words, and the outcome lives in the reply and the trace that follow.
@@ -1175,6 +1181,17 @@ async function runAgentTurn({
   const numericReadbacks = [];
   const executedForReferents = [];
   const toolOutputs = [];
+  const untrustedInputs = [];
+  if (provenance?.trust === "untrusted") {
+    untrustedInputs.push({
+      origin: provenance.origin,
+      trust: provenance.trust,
+      sourceId: provenance.sourceId,
+      warnings: provenance.warnings || [],
+      text: String(text || ""),
+      isTurnMessage: true,
+    });
+  }
   /** Shown once per turn, before the first tool call it describes. */
   let turnPlan = null;
   let finalText = "";
@@ -1949,6 +1966,16 @@ async function runAgentTurn({
         verification,
       });
       toolOutputs.push(kept);
+      const toolProv = result.provenance?.trust === "untrusted" ? result.provenance : null;
+      if (toolProv) {
+        untrustedInputs.push({
+          origin: toolProv.origin,
+          trust: toolProv.trust,
+          sourceId: toolProv.sourceId,
+          warnings: toolProv.warnings || [],
+          text: kept,
+        });
+      }
       const safePreview = typeof result.traceSummary === "string" ? result.traceSummary : kept;
       traceCall(call,
         sanitizeTraceEntry({
@@ -1959,6 +1986,7 @@ async function runAgentTurn({
           traceSummary: result.traceSummary,
           ...(macroPreapproved ? { macroPreapproved: true } : {}),
           ...(verification ? { verification } : {}),
+          ...(toolProv ? { provenance: { origin: toolProv.origin, trust: toolProv.trust, sourceId: toolProv.sourceId, warnings: toolProv.warnings || [] } } : {}),
           ...(tier?.tier === TIER_READ && !policyMustAsk ? { tier: "read", auto: true } : {}),
           ...(sessionGranted ? { sessionGrant: true } : {}),
         }),
@@ -1972,6 +2000,7 @@ async function runAgentTurn({
         ...(outcomeReceipt?.kind === "batch"
           ? { progress: { applied: outcomeReceipt.applied, requested: outcomeReceipt.requested, failed: outcomeReceipt.failed } }
           : {}),
+        ...(toolProv ? { provenance: { origin: toolProv.origin, trust: toolProv.trust, sourceId: toolProv.sourceId, warnings: toolProv.warnings || [] } } : {}),
         verification: verification ? { status: verification.status, detail: verification.detail } : null,
         preview:
           verification?.status === VERIFY_CONTRADICTED
@@ -2000,7 +2029,10 @@ async function runAgentTurn({
       const proof = verification?.status === VERIFY_CONTRADICTED
         ? `\n\n[verification: contradicted — ${verification.detail}. Do not describe this action as done; state what is actually true and what you will try instead.]`
         : "";
-      messages.push({ role: "tool", name: call.name, toolCallId: call.id, content: content + poisonProof + proof });
+      const modelContent = toolProv && !/<untrusted-source\s+origin="/i.test(content)
+        ? renderUntrustedContent(content, toolProv)
+        : content;
+      messages.push({ role: "tool", name: call.name, toolCallId: call.id, content: modelContent + poisonProof + proof });
 
       if (call.macro && !result.ok) {
         stopMacro(call, `${tool.name} failed`);
@@ -2182,6 +2214,8 @@ async function runAgentTurn({
       // The counts behind check #8. Optional by design: a caller with no
       // receipts gets exactly the checks it had before.
       receipts: receiptList,
+      // Provenance-tagged untrusted payloads behind check #9 (issue #322).
+      untrustedInputs,
     });
     if (!guard.clean) {
       finalText += renderGuardNote(guard.flags);
