@@ -19,6 +19,7 @@ import { pathToFileURL } from "node:url";
 import { homedir } from "node:os";
 import { config } from "./config.js";
 import { approxTokens } from "./budget.js";
+import { evaluateNaturalMath, formatResult } from "./math-nl.js";
 import { searchDocuments } from "./documents.js";
 import { addSource } from "./sources.js";
 import { createProvenance, renderUntrustedContent } from "./provenance.js";
@@ -1643,8 +1644,11 @@ export function calculate(expression) {
   }
   const result = stack.pop();
   if (result === undefined || Number.isNaN(result)) throw new Error("Could not evaluate that.");
+  if (!Number.isFinite(result)) throw new Error("Result is not finite (check for division by zero).");
   return result;
 }
+
+export { evaluateNaturalMath };
 
 /* ────────────────────────── workspace inspection ───────────────────────── */
 
@@ -2354,17 +2358,24 @@ export const TOOLS = [
   },
   {
     name: "calculator",
-    description: "Evaluate an arithmetic expression exactly. Supports + - * / % ^, parentheses, and sqrt/log/sin/cos/min/max/round.",
+    description: "Evaluate arithmetic or common natural-language calculations (percentages, ₹/Rs/INR, lakh/crore, add, difference, split, convert to rupees) exactly.",
     parameters: {
       type: "object",
-      properties: { expression: stringProp("e.g. '(1200 * 1.18) / 3'") },
+      properties: { expression: stringProp("e.g. '(1200 * 1.18) / 3' or '18% of ₹12,500'") },
       required: ["expression"],
     },
     async run({ expression }) {
-      // calculate() throws on non-arithmetic — a parser should. The tool layer
-      // is where that becomes a normal { ok:false } the model can read, like
-      // every other tool here.
+      // Zero eval() / Function() — both evaluateNaturalMath() and calculate()
+      // are strict deterministic parsers.
       try {
+        const nl = evaluateNaturalMath(expression);
+        if (nl) {
+          if (nl.normalized) {
+            const val = calculate(nl.normalized);
+            return { ok: true, output: `${expression} = ${formatResult(val, nl.unit)}` };
+          }
+          return { ok: true, output: `${expression} = ${nl.formatted}` };
+        }
         return { ok: true, output: `${expression} = ${calculate(expression)}` };
       } catch (err) {
         return { ok: false, output: err.message };

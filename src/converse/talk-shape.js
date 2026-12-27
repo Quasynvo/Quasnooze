@@ -22,6 +22,10 @@ const MAX_TALK_WORDS = 40;
 const ACT_RE =
   /\b(remember|remind|reminder|reminders|task|tasks|todo|todos|pending|due|overdue|upcoming|remaining|still\s+left|what(?:'s|\s+is)\s+left|delete|remove|trash|move|rename|write|save|create|mkdir|touch|run|exec|shell|install|commit|push|pull|grep|open|send|email|slack|discord|matrix|whatsapp|telegram|clipboard|screenshot|schedule|schedules|calendar|workflow|workflows|routine|routines|files?|folders?|documents?|docs|proposals?|invoices?|reports?|search my|look in|list dir|read file|edit|refactor|implement|kill switch|approve|undo|revert|organize|organise|costs?\s+more|previous\s+version|my\s+latest)\b/i;
 
+/** Quantitative calculations ("18% of ₹12,500", "difference between 1.2 lakh and 95,000") need the calculator tool. */
+const CALC_RE =
+  /(?:₹|\brs\.?\s*\d|\binr\s*\d|\d\s*%|\blakhs?\b|\blacs?\b|\bcrores?\b|\b\d+\s*[+\-*/^]\s*\d+\b|\bpercentage\s+is\s+\d)/i;
+
 /** Closed question/explanation shapes. Not "what files" — that has ACT_RE. */
 const TALK_RE =
   /^(?:please\s+)?(?:what(?:'s| is| are| was| were| do| does| did)|why(?: do| does| is| are)?|who(?:'s| is| was| are)|where(?:'s| is| are)(?! my)|when(?: is| was| did)(?! my)|how(?:'s| is| are| do| does| did| come)|explain|tell me(?: about)?|define|meaning of|difference between|compare|opinion on|joke|story about)\b/i;
@@ -42,6 +46,7 @@ export function classifyTalk(text, attachments = []) {
   if (raw.startsWith("/")) return { kind: "act", reason: "command" };
   if (/[\n\r]/.test(raw) || /;|\band then\b|\balso\b/i.test(raw)) return { kind: "act", reason: "multi" };
   if (ACT_RE.test(raw)) return { kind: "act", reason: "action-verb" };
+  if (CALC_RE.test(raw)) return { kind: "act", reason: "calculation" };
   if (tooBig(raw)) return { kind: "act", reason: "long" };
   if (TALK_RE.test(raw)) return { kind: "talk", reason: "question" };
   return { kind: "act", reason: "default" };
