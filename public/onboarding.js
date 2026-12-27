@@ -136,11 +136,25 @@ function renderDiagnostics() {
   );
   $("diagNote").textContent = `Runtime Node ${diagnostics.node} · Deterministic tasks/reminders/memory: READY. Recommended local model: ${diagnostics.recommendation.model} (~${diagnostics.recommendation.approxDownloadGb} GB).`;
 
-  // AI step
-  $("ollamaStatus").textContent = diagnostics.ollama.reachable ? "Connected (local)" : "Not installed / not running";
-  $("ollamaModelsText").textContent = diagnostics.ollama.models.length
-    ? `Installed: ${diagnostics.ollama.models.map((m) => m.name).join(", ")}`
-    : "No models detected yet. Install Ollama or skip to keep using deterministic features.";
+  // AI step — distinguish service availability, installed models, and verified inference.
+  const oState = diagnostics.ollamaState || null;
+  if (oState) {
+    const labelByCode = {
+      SERVICE_UNAVAILABLE: "Not running (offline tools ready)",
+      NO_MODELS_INSTALLED: "Running — no model installed",
+      SELECTED_MODEL_MISSING: "Running — selected model missing",
+      MODEL_AVAILABLE: "Model installed (inference unverified)",
+    };
+    $("ollamaStatus").textContent = labelByCode[oState.code] || "Status unavailable";
+    $("ollamaModelsText").textContent = diagnostics.ollama.models.length
+      ? `${oState.message} Installed: ${diagnostics.ollama.models.map((m) => m.name).join(", ")}`
+      : oState.message;
+  } else {
+    $("ollamaStatus").textContent = diagnostics.ollama.reachable ? "Connected (local)" : "Not installed / not running";
+    $("ollamaModelsText").textContent = diagnostics.ollama.models.length
+      ? `Installed: ${diagnostics.ollama.models.map((m) => m.name).join(", ")}`
+      : "No models detected yet. Install Ollama or skip to keep using deterministic features.";
+  }
   $("recModel").textContent = `${diagnostics.recommendation.model} (~${diagnostics.recommendation.approxDownloadGb} GB)`;
   $("recReason").textContent = diagnostics.recommendation.reason;
   if (diagnostics.recommendation.diskWarning) {

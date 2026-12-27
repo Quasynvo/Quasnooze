@@ -259,13 +259,62 @@ export async function probeOllama(ollamaHost = "http://127.0.0.1:11434") {
   }
 }
 
-export async function collectSystemDiagnostics({ config, calibration, rootDir, includeGpu = true }) {
+/**
+ * Classify local Ollama readiness honestly without equating service reachability
+ * to verified model inference.
+ */
+export function classifyOllamaState(ollama, selectedModel = null) {
+  if (!ollama || ollama.reachable !== true) {
+    return {
+      code: "SERVICE_UNAVAILABLE",
+      serviceReachable: false,
+      modelInstalled: false,
+      modelSelected: Boolean(selectedModel),
+      inferenceVerified: false,
+      message: "Your local AI service is not running. Tasks and reminders are still available.",
+    };
+  }
+  const models = Array.isArray(ollama.models) ? ollama.models : [];
+  if (models.length === 0) {
+    return {
+      code: "NO_MODELS_INSTALLED",
+      serviceReachable: true,
+      modelInstalled: false,
+      modelSelected: Boolean(selectedModel),
+      inferenceVerified: false,
+      message: "Quasnooze found Ollama, but no model is installed.",
+    };
+  }
+  const names = models.map((m) => String(m?.name || "")).filter(Boolean);
+  if (selectedModel && !names.some((n) => n === selectedModel || n.split(":")[0] === selectedModel)) {
+    return {
+      code: "SELECTED_MODEL_MISSING",
+      serviceReachable: true,
+      modelInstalled: false,
+      modelSelected: true,
+      inferenceVerified: false,
+      message: `Your selected model (${selectedModel}) is not installed in Ollama. Tasks and reminders are still available.`,
+    };
+  }
+  const active = selectedModel || names[0];
+  return {
+    code: "MODEL_AVAILABLE",
+    serviceReachable: true,
+    modelInstalled: true,
+    modelSelected: Boolean(selectedModel),
+    inferenceVerified: false,
+    message: `Model installed: ${active}. Inference is verified after your first completed reply.`,
+  };
+}
+
+export async function collectSystemDiagnostics({ config, calibration, rootDir, includeGpu = true, selectedModel = null }) {
   const totalMemBytes = os.totalmem();
   const freeMemBytes = os.freemem();
   const freeDiskBytes = getFreeDiskBytes(config.dataDir || rootDir);
   const cpus = os.cpus();
   const recommendation = recommendOllamaModel({ totalMemBytes, freeDiskBytes });
   const ollama = await probeOllama(config.llm?.ollamaUrl || config.ollamaUrl || "http://127.0.0.1:11434");
+  const ollamaState = classifyOllamaState(ollama, selectedModel || config.llm?.model || null);
   const gpu = includeGpu ? await detectGpuBestEffort() : (cachedGpuInfo || { detected: false, names: [], skipped: true });
   const voice = detectVoiceProviders({ config, calibration, rootDir });
 
@@ -292,6 +341,7 @@ export async function collectSystemDiagnostics({ config, calibration, rootDir, i
     },
     gpu,
     ollama,
+    ollamaState,
     recommendation,
     audioDevices: {
       note: "Microphone & speaker enumeration runs in your browser (Step 5) or native Windows host.",
