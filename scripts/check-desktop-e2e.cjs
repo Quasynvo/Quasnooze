@@ -681,7 +681,9 @@ function readJsonFile(filePath, fallback) {
     const jBRem = await jBRemRes.json();
     assert.equal(jBRem.at, '2030-06-21T10:00:00.123Z');
 
-    // Open Reminders tab & cancel inline edit with Escape
+    // Reload and open Reminders tab so drawer fetches the newly created reminder
+    await chat.goto(base, { waitUntil: 'domcontentloaded' });
+    await chat.locator('#memBtn').click();
     await chat.locator('#tabReminders').click();
     const rRow = chat.locator(`#remindersView .fact[data-reminder-id="${jBRem.id}"]`);
     await rRow.waitFor({ state: 'visible' });
