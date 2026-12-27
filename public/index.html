@@ -1731,7 +1731,7 @@ async function send() {
           } else if (data.type === "approval") {
             thinking.querySelector("b").textContent = "waiting for your call";
             addApproval(data.id, data.description, async (allowed) => {
-              await fetch("/api/approve", { method: "POST", headers: headers(), body: JSON.stringify({ id: data.id, allowed }) });
+              await fetch("/api/approve", { method: "POST", headers: headers(), body: JSON.stringify({ id: data.id, sessionId: store.sessionId, allowed }) });
             }, data.preview);
           } else if (data.type === "auto") {
             // A command that ran without a prompt must never be invisible.

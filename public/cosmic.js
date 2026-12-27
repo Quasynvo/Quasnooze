@@ -265,7 +265,7 @@ function init() {
         target.kind === "native" ? "/api/desktop" : "/api/approve",
         target.kind === "native"
           ? { approval: { id: target.id, allowed } }
-          : { id: target.id, allowed },
+          : { id: target.id, sessionId: session, allowed },
       );
       if (!pending || pending === target) {
         pending = null;
@@ -434,7 +434,7 @@ function init() {
         pending = null;
         $("approval").hidden = true;
         try {
-          await api("/api/approve", { id: target.id, allowed: false });
+          await api("/api/approve", { id: target.id, sessionId: session, allowed: false });
         } catch {
           message(
             "assistant",

@@ -866,8 +866,11 @@ async function handleApi(req, res, url) {
 
   if (path === "/api/approve" && req.method === "POST") {
     const body = await readBody(req);
-    const sessionId = typeof body.sessionId === "string" && body.sessionId.trim() ? body.sessionId.trim() : undefined;
-    const ok = answerApproval(String(body.id || ""), Boolean(body.allowed), sessionId ? { sessionId } : {});
+    if (typeof body.allowed !== "boolean") {
+      return json(res, 400, { ok: false, error: "allowed must be a boolean" });
+    }
+    const sessionId = typeof body.sessionId === "string" && body.sessionId.trim() ? body.sessionId.trim() : "";
+    const ok = answerApproval(String(body.id || ""), body.allowed, { sessionId, requireSession: true });
     return json(res, ok ? 200 : 404, { ok });
   }
 

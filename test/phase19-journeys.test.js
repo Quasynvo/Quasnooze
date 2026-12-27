@@ -116,7 +116,7 @@ async function createRealBackendHarness(handler) {
           const ar = await fetch(`${base}/api/approve`, {
             method: "POST",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify({ id: payload.id, allow }),
+            body: JSON.stringify({ id: payload.id, sessionId, allowed: allow }),
           });
           assert.equal(ar.status, 200);
         }

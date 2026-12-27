@@ -348,7 +348,7 @@ test("real HTTP server: socket killed mid-turn resumes via Last-Event-ID with ex
           await fetch(`${base}/api/approve`, {
             method: "POST",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify({ id: f.data.id, allowed: true }),
+            body: JSON.stringify({ id: f.data.id, sessionId: "sess-a", allowed: true }),
           });
         }
       }
@@ -360,7 +360,7 @@ test("real HTTP server: socket killed mid-turn resumes via Last-Event-ID with ex
         await fetch(`${base}/api/approve`, {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ id: f.data.id, allowed: true }),
+          body: JSON.stringify({ id: f.data.id, sessionId: "sess-a", allowed: true }),
         });
       }
     }

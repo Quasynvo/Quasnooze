@@ -198,7 +198,7 @@ test("Phase 18 Step 1: full real-backend controlled-provider Journey C (reject r
           const ar = await fetch(`${base}/api/approve`, {
             method: "POST",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify({ id: payload.id, allowed }),
+            body: JSON.stringify({ id: payload.id, sessionId, allowed }),
           });
           assert.equal(ar.status, 200);
         }

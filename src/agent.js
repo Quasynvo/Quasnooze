@@ -170,8 +170,10 @@ export function createApproval({ channel, sessionId = "", description, preview }
 export function answerApproval(id, allowed, opts = {}) {
   const entry = approvals.get(id);
   if (!entry) return false;
-  if (opts?.sessionId && entry.sessionId && String(opts.sessionId) !== String(entry.sessionId)) {
-    return false;
+  if (entry.sessionId) {
+    const provided = typeof opts?.sessionId === "string" ? opts.sessionId.trim() : "";
+    if (opts?.requireSession === true && !provided) return false;
+    if (provided && provided !== String(entry.sessionId)) return false;
   }
   clearTimeout(entry.timer);
   approvals.delete(id);
