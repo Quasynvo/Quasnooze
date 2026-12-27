@@ -538,7 +538,6 @@
 
         if (res.status === 410) {
           onEvicted({ reason: "already evicted", turnId: turnId, lastEventId: lastEventId });
-          terminal = true;
           return { turnId: turnId, lastEventId: lastEventId, evicted: true };
         }
         if (!res.ok || !res.body) {
