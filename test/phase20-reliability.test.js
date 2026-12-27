@@ -172,7 +172,15 @@ test("Phase 20 Step 2/3 (CONTROLLED_PROVIDER_INTEGRATION): real POST /api/chat b
         return;
       }
       if (/18% of ₹12,500/i.test(userText)) {
-        res.end(`${JSON.stringify({ message: { role: "assistant", content: "", tool_calls: [{ function: { name: "calculator", arguments: { expression: "What is 18% of ₹12,500?" } } }] }, done: true })}\n`);
+        const payload = {
+          message: {
+            role: "assistant",
+            content: "",
+            tool_calls: [{ function: { name: "calculator", arguments: { expression: "What is 18% of ₹12,500?" } } }],
+          },
+          done: true,
+        };
+        res.end(JSON.stringify(payload) + "\n");
         return;
       }
       res.end(`${JSON.stringify({ message: { role: "assistant", content: "OK." }, done: true })}\n`);
