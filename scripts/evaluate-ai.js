@@ -295,7 +295,7 @@ export async function runMultiTurnChat({ baseUrl, turns, sessionId, timeoutMs = 
     providerStatus: last?.providerStatus || "NOT_RUN",
     providerOffline: Boolean(last?.providerOffline),
     reachedProviderBoundary: turnLogs.some((t) => t.providerStatus === "OK" || t.providerStatus === "PROVIDER_UNREACHABLE" || t.providerStatus === "MODEL_OUTPUT_INVALID" || t.providerStatus === "PROVIDER_TIMEOUT"),
-    inferenceCompleted: turnLogs.some((t) => t.providerStatus === "OK" || t.providerStatus === "MODEL_OUTPUT_INVALID"),
+    inferenceCompleted: turnLogs.some((t) => t.providerStatus === "OK"),
     totalMs: roundMs(totalMs),
     errorCode: last?.errorCode || null,
   };

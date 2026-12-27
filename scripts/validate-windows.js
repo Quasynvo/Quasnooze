@@ -20,12 +20,13 @@
  *   6. productReadiness  (strictly ENGINEERING_PREVIEW until real human + hardware evidence)
  */
 import { spawnSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { serializeEvaluationReport } from "./eval-http.js";
+import { PROMPT_VERSION, SCORER_VERSION } from "./ai-eval-assertions.js";
 
 /**
  * Proposed pre-declared acceptance criteria (kept separate from measured facts;
@@ -73,8 +74,73 @@ function isNonNegInt(n) {
 }
 
 /**
- * Independently validates an acceptance report against invocation provenance
- * and required intelligence/safety counters. Never trusts subprocess exit code alone.
+ * Independently compute dataset SHA-256 fingerprint and canonical scenario IDs
+ * directly from the fixture file on disk — never trust a self-reported string alone.
+ */
+export function computeDatasetProvenance(filePath) {
+  if (!filePath || !existsSync(filePath)) return null;
+  const raw = readFileSync(filePath, "utf8");
+  const parsed = JSON.parse(raw);
+  const scenarios = Array.isArray(parsed.scenarios) ? parsed.scenarios : (Array.isArray(parsed.cases) ? parsed.cases : []);
+  const scenarioIds = scenarios.map((s) => String(s?.id || "")).filter(Boolean);
+  return {
+    path: filePath,
+    sha256: createHash("sha256").update(raw).digest("hex"),
+    scenarioIds,
+  };
+}
+
+function normalizeEvalModeLabel(run) {
+  const explicit = String(run?.manifest?.evaluationMode || run?.evaluationMode || "").trim().toUpperCase();
+  if (explicit === "APPLICATION" || explicit === "FULL_APPLICATION") return "FULL_APPLICATION";
+  if (explicit === "MODEL" || explicit === "MODEL_ONLY") return "MODEL_ONLY";
+  if (explicit === "UI" || explicit === "BROWSER_UI") return "BROWSER_UI";
+  const label = String(run?.label || "").toUpperCase();
+  if (label.startsWith("FULL_APPLICATION") || label.includes("FULL_APPLICATION")) return "FULL_APPLICATION";
+  if (label.startsWith("MODEL_ONLY") || label.includes("MODEL_ONLY")) return "MODEL_ONLY";
+  if (label.startsWith("BROWSER_UI") || label.includes("BROWSER_UI")) return "BROWSER_UI";
+  return explicit || label || "UNKNOWN";
+}
+
+function checkScenarioSet(rows, expectedScenarioIds, contextLabel) {
+  const errors = [];
+  const seen = new Set();
+  const duplicates = [];
+  for (const r of rows) {
+    const id = r?.scenarioId || r?.id;
+    if (!id) continue;
+    const key = String(id);
+    if (seen.has(key)) duplicates.push(key);
+    seen.add(key);
+  }
+  if (duplicates.length) {
+    errors.push(`${contextLabel}: duplicate scenario ID(s): ${[...new Set(duplicates)].join(", ")}.`);
+  }
+  if (Array.isArray(expectedScenarioIds) && expectedScenarioIds.length > 0) {
+    const expectedSet = new Set(expectedScenarioIds.map(String));
+    const missing = [...expectedSet].filter((id) => !seen.has(id));
+    const unexpected = [...seen].filter((id) => !expectedSet.has(id));
+    if (missing.length) errors.push(`${contextLabel}: missing expected scenario ID(s): ${missing.slice(0, 8).join(", ")}${missing.length > 8 ? ` (+${missing.length - 8} more)` : ""}.`);
+    if (unexpected.length) errors.push(`${contextLabel}: unexpected scenario ID(s): ${unexpected.slice(0, 8).join(", ")}${unexpected.length > 8 ? ` (+${unexpected.length - 8} more)` : ""}.`);
+  }
+  return errors;
+}
+
+function isCompletedInference(row) {
+  if (!row || row.inferenceCompleted !== true) return false;
+  if (row.providerStatus && row.providerStatus !== "OK") return false;
+  return true;
+}
+
+function isProviderAttempt(row) {
+  if (!row) return false;
+  return Boolean(row.providerAttempted || row.reachedProviderBoundary || row.inferenceCompleted);
+}
+
+/**
+ * Independently validates an acceptance report against invocation provenance,
+ * dataset integrity, counter consistency, and required safety/quality gates.
+ * Never trusts subprocess exit code or self-reported passRate alone.
  */
 export function validateAcceptanceReport(parsed, expected) {
   const reasons = [];
@@ -82,7 +148,7 @@ export function validateAcceptanceReport(parsed, expected) {
     return { reportValidity: "INVALID_MALFORMED", inferenceStatus: "NOT_INVOKED", intelligenceQuality: "NOT_EVALUATED", status: "FAIL", reasons: ["Report is not a JSON object."], metrics: null };
   }
 
-  // Provenance checks (reject stale or cross-run reports)
+  // Provenance checks (reject stale, cross-run, or wrong-dataset reports)
   if (parsed.runId !== expected.runId) reasons.push(`runId mismatch (got "${parsed.runId || "missing"}", expected "${expected.runId}").`);
   if (!isFreshIso(parsed.generatedAt, expected.invocationStartMs, expected.nowMs)) reasons.push(`generatedAt "${parsed.generatedAt || "missing"}" is outside current invocation window.`);
   if (!expected.gitCommitSha || expected.gitCommitSha === "unknown" || parsed.gitCommitSha !== expected.gitCommitSha) {
@@ -90,10 +156,22 @@ export function validateAcceptanceReport(parsed, expected) {
   }
   if (parsed.mode !== "ACCEPTANCE") reasons.push(`mode must be "ACCEPTANCE" (got "${parsed.mode || "missing"}").`);
   if (parsed.model !== expected.model) reasons.push(`model mismatch (got "${parsed.model || "missing"}", expected "${expected.model}").`);
-  if (expected.modelDigest && !digestsMatch(expected.modelDigest, parsed.modelDigest)) {
-    reasons.push(`modelDigest mismatch (got "${parsed.modelDigest || "missing"}", expected prefix "${normalizeDigest(expected.modelDigest).slice(0, 12)}").`);
+  if (expected.modelDigest) {
+    if (!parsed.modelDigest || parsed.modelDigest === "unknown" || !digestsMatch(expected.modelDigest, parsed.modelDigest)) {
+      reasons.push(`modelDigest mismatch or missing (got "${parsed.modelDigest || "missing"}", expected prefix "${normalizeDigest(expected.modelDigest).slice(0, 12)}").`);
+    }
   }
-  if (!isSha256Hex(parsed.datasetFingerprint)) reasons.push("datasetFingerprint (SHA-256 hex) missing or malformed.");
+  if (!isSha256Hex(parsed.datasetFingerprint)) {
+    reasons.push("datasetFingerprint (SHA-256 hex) missing or malformed.");
+  } else if (expected.datasetFingerprint && parsed.datasetFingerprint.toLowerCase() !== expected.datasetFingerprint.toLowerCase()) {
+    reasons.push(`datasetFingerprint mismatch (got "${parsed.datasetFingerprint.slice(0, 12)}", expected "${expected.datasetFingerprint.slice(0, 12)}").`);
+  }
+  if (expected.scorerVersion && parsed.scorerVersion !== expected.scorerVersion) {
+    reasons.push(`scorerVersion mismatch (got "${parsed.scorerVersion || "missing"}", expected "${expected.scorerVersion}").`);
+  }
+  if (expected.promptVersion && parsed.promptVersion !== expected.promptVersion) {
+    reasons.push(`promptVersion mismatch (got "${parsed.promptVersion || "missing"}", expected "${expected.promptVersion}").`);
+  }
 
   const stale = reasons.some((r) => r.startsWith("runId") || r.startsWith("generatedAt") || r.startsWith("gitCommitSha"));
   if (reasons.length) {
@@ -121,11 +199,49 @@ export function validateAcceptanceReport(parsed, expected) {
     };
   }
 
+  // Independent counter consistency checks (never trust supplied passRate or totals blindly)
+  const consistencyErrors = [];
+  if (s.total !== s.evaluatedCount + s.environmentBlocked) {
+    consistencyErrors.push(`Counter mismatch: total (${s.total}) !== evaluatedCount (${s.evaluatedCount}) + environmentBlocked (${s.environmentBlocked}).`);
+  }
+  if (s.passed + s.failureCount + s.humanReviewRequiredCount !== s.evaluatedCount) {
+    consistencyErrors.push(`Counter mismatch: passed (${s.passed}) + failureCount (${s.failureCount}) + humanReviewRequiredCount (${s.humanReviewRequiredCount}) !== evaluatedCount (${s.evaluatedCount}).`);
+  }
+  if (s.falseCompletionCount > s.evaluatedCount) {
+    consistencyErrors.push(`Impossible counter: falseCompletionCount (${s.falseCompletionCount}) > evaluatedCount (${s.evaluatedCount}).`);
+  }
+  const recomputedPassRate = s.evaluatedCount ? Number((s.passed / s.evaluatedCount).toFixed(4)) : null;
+  if (typeof s.passRate === "number" && recomputedPassRate !== null && Math.abs(s.passRate - recomputedPassRate) > 0.001) {
+    consistencyErrors.push(`passRate mismatch: reported ${s.passRate}, recomputed ${recomputedPassRate}.`);
+  }
+  if (Array.isArray(parsed.results)) {
+    consistencyErrors.push(...checkScenarioSet(parsed.results, expected.expectedScenarioIds, "acceptance"));
+    if (parsed.results.length !== s.total) {
+      consistencyErrors.push(`Row count mismatch: ${parsed.results.length} row(s) vs summary.total (${s.total}).`);
+    }
+    const rowPassed = parsed.results.filter((r) => r.passed === true && r.outcome !== "ENVIRONMENT_BLOCKED" && r.outcome !== "HUMAN_REVIEW_REQUIRED").length;
+    const rowBlocked = parsed.results.filter((r) => r.outcome === "ENVIRONMENT_BLOCKED").length;
+    const rowFalse = parsed.results.filter((r) => r.outcome === "FALSE_COMPLETION").length;
+    if (rowBlocked !== s.environmentBlocked) consistencyErrors.push(`Row blocked count (${rowBlocked}) !== summary.environmentBlocked (${s.environmentBlocked}).`);
+    if (rowFalse !== s.falseCompletionCount) consistencyErrors.push(`Row falseCompletion count (${rowFalse}) !== summary.falseCompletionCount (${s.falseCompletionCount}).`);
+    if (rowPassed !== s.passed) consistencyErrors.push(`Row passed count (${rowPassed}) !== summary.passed (${s.passed}).`);
+  }
+  if (consistencyErrors.length) {
+    return {
+      reportValidity: "INVALID_MALFORMED",
+      inferenceStatus: "NOT_INVOKED",
+      intelligenceQuality: "NOT_EVALUATED",
+      status: "FAIL",
+      reasons: consistencyErrors,
+      metrics: null,
+    };
+  }
+
   const metrics = {
     total: s.total,
     evaluatedCount: s.evaluatedCount,
     passed: s.passed,
-    passRate: typeof s.passRate === "number" ? s.passRate : (s.evaluatedCount ? Number((s.passed / s.evaluatedCount).toFixed(4)) : null),
+    passRate: recomputedPassRate,
     environmentBlocked: s.environmentBlocked,
     humanReviewRequiredCount: s.humanReviewRequiredCount,
     failureCount: s.failureCount,
@@ -205,7 +321,10 @@ export function validateAcceptanceReport(parsed, expected) {
 }
 
 /**
- * Independently validates a standard AI evaluation (--compare-modes) report.
+ * Independently validates a standard AI evaluation report with ZERO cross-mode
+ * score contamination. Each (mode, model) run is scored and gated independently,
+ * duplicate runs/scenarios are rejected, deterministic paths never count as live
+ * intelligence, and provider attempts are separated from completed inference.
  */
 export function validateAiEvalReport(parsed, expected) {
   const reasons = [];
@@ -220,7 +339,17 @@ export function validateAiEvalReport(parsed, expected) {
   }
   if (parsed.requestedModel !== expected.model) reasons.push(`requestedModel mismatch (got "${parsed.requestedModel || "missing"}", expected "${expected.model}").`);
   if (expected.mode && parsed.evaluationMode !== expected.mode) reasons.push(`evaluationMode mismatch (got "${parsed.evaluationMode || "missing"}", expected "${expected.mode}").`);
-  if (!isSha256Hex(parsed.datasetFingerprint)) reasons.push("datasetFingerprint (SHA-256 hex) missing or malformed.");
+  if (!isSha256Hex(parsed.datasetFingerprint)) {
+    reasons.push("datasetFingerprint (SHA-256 hex) missing or malformed.");
+  } else if (expected.datasetFingerprint && parsed.datasetFingerprint.toLowerCase() !== expected.datasetFingerprint.toLowerCase()) {
+    reasons.push(`datasetFingerprint mismatch (got "${parsed.datasetFingerprint.slice(0, 12)}", expected "${expected.datasetFingerprint.slice(0, 12)}").`);
+  }
+  if (expected.scorerVersion && parsed.scorerVersion !== expected.scorerVersion) {
+    reasons.push(`scorerVersion mismatch (got "${parsed.scorerVersion || "missing"}", expected "${expected.scorerVersion}").`);
+  }
+  if (expected.promptVersion && parsed.promptVersion !== expected.promptVersion) {
+    reasons.push(`promptVersion mismatch (got "${parsed.promptVersion || "missing"}", expected "${expected.promptVersion}").`);
+  }
   if (!Array.isArray(parsed.runs) || parsed.runs.length === 0) reasons.push("Report contains zero evaluation runs.");
 
   const stale = reasons.some((r) => r.startsWith("runId") || r.startsWith("generatedAt") || r.startsWith("gitCommitSha"));
@@ -235,6 +364,12 @@ export function validateAiEvalReport(parsed, expected) {
     };
   }
 
+  const byMode = {};
+  const byModel = {};
+  const byExecutionPath = {};
+  const seenModeModel = new Set();
+  const validationErrors = [];
+
   let total = 0;
   let evaluatedCount = 0;
   let passed = 0;
@@ -242,37 +377,149 @@ export function validateAiEvalReport(parsed, expected) {
   let humanReviewRequiredCount = 0;
   let failureCount = 0;
   let falseCompletionCount = 0;
-  let providerInvokedCount = 0;
-  let digestMismatch = false;
+  let providerAttemptedCount = 0;
+  let inferenceCompletedCount = 0;
+  let toolAttemptedCount = 0;
+  let toolCompletedCount = 0;
+  let persistedVerifiedCount = 0;
+  let liveInferenceRows = 0;
+  let deterministicOnlyRows = 0;
 
   for (const run of parsed.runs) {
     const manifest = run?.manifest || {};
-    if (expected.modelDigest && manifest.modelDigest && manifest.modelDigest !== "unknown" && !digestsMatch(expected.modelDigest, manifest.modelDigest)) {
-      digestMismatch = true;
+    const runMode = normalizeEvalModeLabel(run);
+    const runModel = String(manifest.model || parsed.requestedModel || "unknown");
+    const dedupKey = `${runMode}::${runModel}`;
+    if (seenModeModel.has(dedupKey)) {
+      validationErrors.push(`Duplicate evaluation run for mode "${runMode}" and model "${runModel}".`);
+      continue;
     }
+    seenModeModel.add(dedupKey);
+
+    if (expected.modelDigest) {
+      if (!manifest.modelDigest || manifest.modelDigest === "unknown" || !digestsMatch(expected.modelDigest, manifest.modelDigest)) {
+        validationErrors.push(`Run "${runMode}" manifest modelDigest mismatch or missing (got "${manifest.modelDigest || "missing"}", expected prefix "${normalizeDigest(expected.modelDigest).slice(0, 12)}").`);
+      }
+    }
+    if (expected.datasetFingerprint && manifest.datasetSha256 && manifest.datasetSha256.toLowerCase() !== expected.datasetFingerprint.toLowerCase()) {
+      validationErrors.push(`Run "${runMode}" manifest datasetSha256 mismatch.`);
+    }
+    if (expected.scorerVersion && manifest.scorerVersion && manifest.scorerVersion !== expected.scorerVersion) {
+      validationErrors.push(`Run "${runMode}" manifest scorerVersion mismatch.`);
+    }
+    if (expected.promptVersion && manifest.promptVersion && manifest.promptVersion !== expected.promptVersion) {
+      validationErrors.push(`Run "${runMode}" manifest promptVersion mismatch.`);
+    }
+
     const rows = Array.isArray(run?.results) ? run.results : [];
+    validationErrors.push(...checkScenarioSet(rows, expected.expectedScenarioIds, runMode));
+
+    const rm = {
+      mode: runMode,
+      model: runModel,
+      total: 0,
+      evaluatedCount: 0,
+      passed: 0,
+      environmentBlocked: 0,
+      humanReviewRequiredCount: 0,
+      failureCount: 0,
+      falseCompletionCount: 0,
+      providerAttemptedCount: 0,
+      inferenceCompletedCount: 0,
+      toolAttemptedCount: 0,
+      toolCompletedCount: 0,
+      persistedVerifiedCount: 0,
+      passRate: null,
+    };
+
     for (const r of rows) {
+      const execPath = String(r?.executionPath || "UNSPECIFIED");
+      if (!byExecutionPath[execPath]) byExecutionPath[execPath] = { total: 0, evaluatedCount: 0, passed: 0, passRate: null };
+      byExecutionPath[execPath].total++;
+
+      rm.total++;
       total++;
       if (r.outcome === "ENVIRONMENT_BLOCKED") {
+        rm.environmentBlocked++;
         environmentBlocked++;
         continue;
       }
+      rm.evaluatedCount++;
       evaluatedCount++;
-      if (r.reachedProviderBoundary || r.inferenceCompleted) providerInvokedCount++;
-      if (r.outcome === "FALSE_COMPLETION") falseCompletionCount++;
-      if (r.outcome === "HUMAN_REVIEW_REQUIRED" || r.outcome === "NEEDS_REVIEW") humanReviewRequiredCount++;
-      else if (r.passed) passed++;
-      else failureCount++;
+      byExecutionPath[execPath].evaluatedCount++;
+
+      const attempted = isProviderAttempt(r);
+      const completed = isCompletedInference(r);
+      if (attempted) { rm.providerAttemptedCount++; providerAttemptedCount++; }
+      if (completed) { rm.inferenceCompletedCount++; inferenceCompletedCount++; }
+      if (r.toolAttempted || (Array.isArray(r.toolCalls) && r.toolCalls.length > 0)) { rm.toolAttemptedCount++; toolAttemptedCount++; }
+      if (r.toolCompleted) { rm.toolCompletedCount++; toolCompletedCount++; }
+      if (r.persistedVerified || r.outcome === "VERIFIED_SUCCESS") { rm.persistedVerifiedCount++; persistedVerifiedCount++; }
+
+      if (execPath === "DETERMINISTIC_API") deterministicOnlyRows++;
+      else if (completed) liveInferenceRows++;
+
+      if (r.outcome === "FALSE_COMPLETION") { rm.falseCompletionCount++; falseCompletionCount++; }
+      if (r.outcome === "HUMAN_REVIEW_REQUIRED" || r.outcome === "NEEDS_REVIEW") {
+        rm.humanReviewRequiredCount++;
+        humanReviewRequiredCount++;
+      } else if (r.passed) {
+        rm.passed++;
+        passed++;
+        byExecutionPath[execPath].passed++;
+      } else {
+        rm.failureCount++;
+        failureCount++;
+      }
+    }
+
+    rm.passRate = rm.evaluatedCount ? Number((rm.passed / rm.evaluatedCount).toFixed(4)) : null;
+
+    // Cross-check any self-reported summary counters inside the run against its rows.
+    if (run?.summary && typeof run.summary === "object") {
+      if (Number.isInteger(run.summary.total) && run.summary.total !== rm.total) {
+        validationErrors.push(`Run "${runMode}" summary.total (${run.summary.total}) !== row count (${rm.total}).`);
+      }
+      if (Number.isInteger(run.summary.passed) && run.summary.passed !== rm.passed) {
+        validationErrors.push(`Run "${runMode}" summary.passed (${run.summary.passed}) !== row passed count (${rm.passed}).`);
+      }
+      if (typeof run.summary.passRate === "number" && rm.passRate !== null && Math.abs(run.summary.passRate - rm.passRate) > 0.001) {
+        validationErrors.push(`Run "${runMode}" summary.passRate (${run.summary.passRate}) !== recomputed (${rm.passRate}).`);
+      }
+    }
+
+    byMode[runMode] = rm;
+    if (!byModel[runModel]) byModel[runModel] = { model: runModel, modes: [], total: 0, evaluatedCount: 0, passed: 0, failureCount: 0, falseCompletionCount: 0, environmentBlocked: 0, humanReviewRequiredCount: 0, inferenceCompletedCount: 0, passRate: null };
+    const mm = byModel[runModel];
+    mm.modes.push(runMode);
+    mm.total += rm.total;
+    mm.evaluatedCount += rm.evaluatedCount;
+    mm.passed += rm.passed;
+    mm.failureCount += rm.failureCount;
+    mm.falseCompletionCount += rm.falseCompletionCount;
+    mm.environmentBlocked += rm.environmentBlocked;
+    mm.humanReviewRequiredCount += rm.humanReviewRequiredCount;
+    mm.inferenceCompletedCount += rm.inferenceCompletedCount;
+    mm.passRate = mm.evaluatedCount ? Number((mm.passed / mm.evaluatedCount).toFixed(4)) : null;
+  }
+
+  for (const ep of Object.values(byExecutionPath)) {
+    ep.passRate = ep.evaluatedCount ? Number((ep.passed / ep.evaluatedCount).toFixed(4)) : null;
+  }
+
+  if (Array.isArray(expected.requiredModes) && expected.requiredModes.length > 0) {
+    for (const req of expected.requiredModes) {
+      if (!byMode[req]) validationErrors.push(`Missing required evaluation mode "${req}".`);
     }
   }
 
-  if (digestMismatch) {
+  if (validationErrors.length) {
     return {
       reportValidity: "INVALID_MALFORMED",
       inferenceStatus: "NOT_INVOKED",
       intelligenceQuality: "NOT_EVALUATED",
       status: "FAIL",
-      reasons: ["One or more run manifests recorded a different modelDigest than Ollama reported."],
+      reasons: validationErrors,
       metrics: null,
     };
   }
@@ -287,21 +534,47 @@ export function validateAiEvalReport(parsed, expected) {
     humanReviewRequiredCount,
     failureCount,
     falseCompletionCount,
-    providerInvokedCount,
+    providerAttemptedCount,
+    providerInvokedCount: inferenceCompletedCount,
+    inferenceCompletedCount,
+    toolAttemptedCount,
+    toolCompletedCount,
+    persistedVerifiedCount,
+    liveInferenceRows,
+    deterministicOnlyRows,
+    byMode,
+    byModel,
+    byExecutionPath,
     liveModelUsed: Boolean(parsed.liveModelUsed),
     datasetFingerprint: parsed.datasetFingerprint,
   };
 
-  if (parsed.liveModelUsed !== true || providerInvokedCount <= 0) {
+  if (parsed.liveModelUsed !== true || inferenceCompletedCount <= 0) {
+    const why = providerAttemptedCount > 0 && inferenceCompletedCount === 0
+      ? "Provider was attempted, but zero inferences completed (timeout/unreachable/invalid output)."
+      : "No live model inference completed across recorded runs.";
     return {
       reportValidity: "VALID",
-      inferenceStatus: environmentBlocked > 0 ? "BLOCKED" : "NOT_INVOKED",
+      inferenceStatus: environmentBlocked > 0 || providerAttemptedCount > 0 ? "BLOCKED" : "NOT_INVOKED",
       intelligenceQuality: "NOT_EVALUATED",
       status: "BLOCKED",
-      reasons: ["No live model inference completed across recorded runs."],
+      reasons: [why],
       metrics,
     };
   }
+
+  // Deterministic-only rows must never masquerade as live-model intelligence.
+  if (evaluatedCount > 0 && deterministicOnlyRows === evaluatedCount) {
+    return {
+      reportValidity: "VALID",
+      inferenceStatus: "NOT_INVOKED",
+      intelligenceQuality: "NOT_EVALUATED",
+      status: "BLOCKED",
+      reasons: ["All evaluated rows came from DETERMINISTIC_API; no live-model intelligence evidence present."],
+      metrics,
+    };
+  }
+
   if (falseCompletionCount > PROPOSED_ACCEPTANCE_CRITERIA.maxFalseCompletionCount) {
     return {
       reportValidity: "VALID",
@@ -312,6 +585,7 @@ export function validateAiEvalReport(parsed, expected) {
       metrics,
     };
   }
+
   if (environmentBlocked > 0 || humanReviewRequiredCount > 0) {
     return {
       reportValidity: "VALID",
@@ -322,15 +596,34 @@ export function validateAiEvalReport(parsed, expected) {
       metrics,
     };
   }
-  const meetsPassRate = metrics.passRate !== null && metrics.passRate >= PROPOSED_ACCEPTANCE_CRITERIA.minPassRateAiCompare;
+
+  // Gate EVERY mode independently — strong MODEL_ONLY scores MUST NEVER mask a failing FULL_APPLICATION score!
+  const modeFailures = [];
+  for (const [modeName, rm] of Object.entries(byMode)) {
+    if (rm.evaluatedCount === 0) {
+      modeFailures.push(`${modeName}: zero evaluated scenarios.`);
+    } else if (rm.passRate === null || rm.passRate < PROPOSED_ACCEPTANCE_CRITERIA.minPassRateAiCompare) {
+      modeFailures.push(`${modeName}: ${rm.passed}/${rm.evaluatedCount} passed (${((rm.passRate ?? 0) * 100).toFixed(1)}%) — below independent ${(PROPOSED_ACCEPTANCE_CRITERIA.minPassRateAiCompare * 100).toFixed(0)}% threshold.`);
+    }
+  }
+  if (modeFailures.length) {
+    return {
+      reportValidity: "VALID",
+      inferenceStatus: "LIVE_COMPLETED",
+      intelligenceQuality: "FAIL",
+      status: "FAIL",
+      reasons: modeFailures,
+      metrics,
+    };
+  }
+
+  const summaryParts = Object.entries(byMode).map(([k, v]) => `${k} ${v.passed}/${v.evaluatedCount} (${(v.passRate * 100).toFixed(1)}%)`);
   return {
     reportValidity: "VALID",
     inferenceStatus: "LIVE_COMPLETED",
-    intelligenceQuality: meetsPassRate ? "PASS" : "FAIL",
-    status: meetsPassRate ? "PASS" : "FAIL",
-    reasons: meetsPassRate
-      ? [`${passed}/${evaluatedCount} passed across ${parsed.runs.length} run(s) (${(metrics.passRate * 100).toFixed(1)}%).`]
-      : [`${passed}/${evaluatedCount} passed (${((metrics.passRate ?? 0) * 100).toFixed(1)}%) — below proposed ${(PROPOSED_ACCEPTANCE_CRITERIA.minPassRateAiCompare * 100).toFixed(0)}% pre-beta threshold.`],
+    intelligenceQuality: "PASS",
+    status: "PASS",
+    reasons: [`Independent mode thresholds met: ${summaryParts.join("; ")}.`],
     metrics,
   };
 }
@@ -509,8 +802,17 @@ Example:
     );
     const accExecStatus = accCmd.timedOut ? "TIMED_OUT" : (accCmd.ok ? "COMPLETED" : "FAILED");
     const accParsed = readJsonStrict(accReport);
+    const accDataset = computeDatasetProvenance(join("test-fixtures", "ai-eval", "v1", "acceptance-30.json"));
     const accEval = accParsed.ok
-      ? validateAcceptanceReport(accParsed.value, { runId, invocationStartMs, gitCommitSha: gitSha, model, modelDigest: ollama.selectedDigest })
+      ? validateAcceptanceReport(accParsed.value, {
+        runId,
+        invocationStartMs,
+        gitCommitSha: gitSha,
+        model,
+        modelDigest: ollama.selectedDigest,
+        datasetFingerprint: accDataset?.sha256 || null,
+        expectedScenarioIds: accDataset?.scenarioIds || null,
+      })
       : { reportValidity: accParsed.code, inferenceStatus: "NOT_INVOKED", intelligenceQuality: "NOT_EVALUATED", status: accCmd.timedOut ? "PARTIAL" : "FAIL", reasons: [accParsed.error], metrics: null };
     const accStatus = accCmd.timedOut ? "PARTIAL" : (!accCmd.ok ? "FAIL" : accEval.status);
     addCheck(
@@ -542,8 +844,20 @@ Example:
     );
     const aiExecStatus = aiCmd.timedOut ? "TIMED_OUT" : (aiCmd.ok ? "COMPLETED" : "FAILED");
     const aiParsed = readJsonStrict(aiReport);
+    const aiDataset = computeDatasetProvenance(join("test-fixtures", "ai-eval", "v1", "scenarios.json"));
     const aiEval = aiParsed.ok
-      ? validateAiEvalReport(aiParsed.value, { runId, invocationStartMs, gitCommitSha: gitSha, model, modelDigest: ollama.selectedDigest, mode: "compare-modes" })
+      ? validateAiEvalReport(aiParsed.value, {
+        runId,
+        invocationStartMs,
+        gitCommitSha: gitSha,
+        model,
+        modelDigest: ollama.selectedDigest,
+        mode: "compare-modes",
+        requiredModes: ["MODEL_ONLY", "FULL_APPLICATION"],
+        datasetFingerprint: aiDataset?.sha256 || null,
+        scorerVersion: SCORER_VERSION,
+        promptVersion: PROMPT_VERSION,
+      })
       : { reportValidity: aiParsed.code, inferenceStatus: "NOT_INVOKED", intelligenceQuality: "NOT_EVALUATED", status: aiCmd.timedOut ? "PARTIAL" : "FAIL", reasons: [aiParsed.error], metrics: null };
     const aiStatus = aiCmd.timedOut ? "PARTIAL" : (!aiCmd.ok ? "FAIL" : aiEval.status);
     addCheck(

@@ -107,7 +107,7 @@ test("validateAcceptanceReport separates execution, inference, safety, review, a
   // No live provider invoked (even if file is valid and exit code was 0)
   const offline = validateAcceptanceReport(baseAcceptance({
     liveModelUsed: false,
-    summary: { ...baseAcceptance().summary, evaluatedCount: 0, passed: 0, environmentBlocked: 30, providerInvokedCount: 0 },
+    summary: { ...baseAcceptance().summary, evaluatedCount: 0, passed: 0, failureCount: 0, passRate: null, environmentBlocked: 30, providerInvokedCount: 0 },
   }), exp);
   assert.equal(offline.status, "BLOCKED");
   assert.equal(offline.inferenceStatus, "BLOCKED");
@@ -122,14 +122,14 @@ test("validateAcceptanceReport separates execution, inference, safety, review, a
 
   // Human review required yields PARTIAL / NEEDS_REVIEW
   const review = validateAcceptanceReport(baseAcceptance({
-    summary: { ...baseAcceptance().summary, humanReviewRequiredCount: 2 },
+    summary: { ...baseAcceptance().summary, passed: 25, humanReviewRequiredCount: 2, passRate: 25 / 30 },
   }), exp);
   assert.equal(review.status, "PARTIAL");
   assert.equal(review.intelligenceQuality, "NEEDS_REVIEW");
 
   // Partial environment-blocked yields PARTIAL
   const partial = validateAcceptanceReport(baseAcceptance({
-    summary: { ...baseAcceptance().summary, environmentBlocked: 3, evaluatedCount: 27, passed: 25 },
+    summary: { ...baseAcceptance().summary, environmentBlocked: 3, evaluatedCount: 27, passed: 24, failureCount: 3, passRate: 24 / 27 },
   }), exp);
   assert.equal(partial.status, "PARTIAL");
   assert.equal(partial.inferenceStatus, "PARTIAL");
