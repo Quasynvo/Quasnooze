@@ -866,7 +866,8 @@ async function handleApi(req, res, url) {
 
   if (path === "/api/approve" && req.method === "POST") {
     const body = await readBody(req);
-    const ok = answerApproval(String(body.id || ""), Boolean(body.allowed));
+    const sessionId = typeof body.sessionId === "string" && body.sessionId.trim() ? body.sessionId.trim() : undefined;
+    const ok = answerApproval(String(body.id || ""), Boolean(body.allowed), sessionId ? { sessionId } : {});
     return json(res, ok ? 200 : 404, { ok });
   }
 

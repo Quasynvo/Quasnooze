@@ -167,9 +167,12 @@ export function createApproval({ channel, sessionId = "", description, preview }
 }
 
 /** Called by any channel/handler when the user says yes/no or taps a button. */
-export function answerApproval(id, allowed) {
+export function answerApproval(id, allowed, opts = {}) {
   const entry = approvals.get(id);
   if (!entry) return false;
+  if (opts?.sessionId && entry.sessionId && String(opts.sessionId) !== String(entry.sessionId)) {
+    return false;
+  }
   clearTimeout(entry.timer);
   approvals.delete(id);
   entry.resolve(Boolean(allowed));

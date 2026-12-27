@@ -27,8 +27,9 @@ export function toSpokenText(rawText, { maxChars = 700 } = {}) {
   s = s.replace(/```[\s\S]*?```/g, " Code block omitted; shown on screen. ");
   // Simplify markdown tables (header + separator rows) to a brief hint while keeping surrounding prose.
   s = s.replace(/(?:^|\n)\|[^\n]+\|\n\|[\s:|-]+\|(?:\n\|[^\n]+\|)*/g, "\n Table shown on screen. \n");
-  // Replace raw URLs and long hex checksums/digests with brief spoken placeholders.
+  // Replace raw URLs, absolute local paths, and long hex checksums/digests with brief spoken placeholders.
   s = s.replace(/https?:\/\/[^\s)]+/gi, "link shown on screen");
+  s = s.replace(/(?:[A-Za-z]:\\|\/(?:home|Users|tmp|var|etc|opt|mnt)\/)[^\s,;)]+/g, "file path shown on screen");
   s = s.replace(/\b[a-f0-9]{32,}\b/gi, "checksum shown on screen");
   // Strip markdown formatting while keeping literal words.
   s = s.replace(/`([^`]+)`/g, "$1");
@@ -426,7 +427,7 @@ function stopVoice() {
 }
 async function approve(id, allowed) {
   const response = await fetch("/api/approve", {
-    method: "POST", headers: apiHeaders(true), body: JSON.stringify({ id, allowed }),
+    method: "POST", headers: apiHeaders(true), body: JSON.stringify({ id, sessionId, allowed }),
   });
   if (!response.ok) throw new Error(`Approval response failed (HTTP ${response.status}).`);
 }
