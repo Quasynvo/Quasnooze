@@ -134,7 +134,7 @@ jobs:
           test -n "$ID"
           curl -sf -X POST http://localhost:7777/api/approve \
             -H 'content-type: application/json' \
-            -d "{\"id\":\"$ID\",\"allowed\":false}"
+            -d "{\"id\":\"$ID\",\"sessionId\":\"ci-deny\",\"allowed\":false}"
           sleep 2
           test ! -f SHOULD_NOT_EXIST
           echo "denied command correctly did not execute"
