@@ -84,7 +84,8 @@ test("Phase 18 Steps 3-8: UI markup preserves accessible approval dialog, starte
   assert.match(wfJs, /More actions for/);
   assert.match(wfJs, /text: 'Latest result'/);
   assert.match(wfJs, /text: wf\.enabled \? 'Pause' : 'Resume'/);
-  assert.doesNotMatch(indexHtml, /https:\/\/fonts\.(googleapis|gstatic)\.com/);
+  const externalRefs = [...indexHtml.matchAll(/\b(?:href|src)=["'](https?:\/\/[^"']+)["']/gi)].map((m) => new URL(m[1]).hostname.toLowerCase());
+  assert.equal(externalRefs.some((h) => h === "fonts.googleapis.com" || h.endsWith(".fonts.googleapis.com") || h === "fonts.gstatic.com" || h.endsWith(".fonts.gstatic.com")), false, "public/index.html must not load external Google Fonts");
 });
 
 test("Phase 18 Step 1: full real-backend controlled-provider Journey C (reject reschedule -> approve reschedule -> reject delete -> restart)", async () => {
