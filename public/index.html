@@ -1902,9 +1902,14 @@ async function loadTasksAndReminders() {
           loadTasksAndReminders();
         };
         const span = document.createElement("span");
-        span.textContent = String(t.title || t.text || t.id || "");
+        const dueMs = t.dueAt ? Date.parse(t.dueAt) : NaN;
+        const isOverdue = !t.done && !t.cancelled && Number.isFinite(dueMs) && dueMs < Date.now();
+        const dueLabel = Number.isFinite(dueMs) ? ` · due ${new Date(dueMs).toLocaleString()}${isOverdue ? " (overdue)" : ""}` : "";
+        const statusLabel = t.cancelled ? " (cancelled)" : "";
+        span.textContent = `${String(t.title || t.text || t.id || "")}${dueLabel}${statusLabel}`;
         span.style.flex = "1";
-        if (t.done) span.style.textDecoration = "line-through";
+        if (t.done || t.cancelled) span.style.textDecoration = "line-through";
+        if (isOverdue) span.style.color = "var(--bad, #fca5a5)";
         const del = document.createElement("button");
         del.type = "button";
         del.title = "Delete task";
@@ -1955,23 +1960,49 @@ async function loadTasksAndReminders() {
           input.value = String(r.text || "");
           input.setAttribute("aria-label", "Updated reminder text");
           input.style.flex = "1";
+          input.style.minWidth = "120px";
+          const atInput = document.createElement("input");
+          atInput.type = "datetime-local";
+          if (r.at && !Number.isNaN(Date.parse(r.at))) {
+            const d = new Date(r.at);
+            const pad = (n) => String(n).padStart(2, "0");
+            atInput.value = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+          }
+          atInput.setAttribute("aria-label", "Updated reminder date and time");
           const save = document.createElement("button");
           save.type = "button";
           save.textContent = "Save";
           save.setAttribute("aria-label", "Save reminder edit");
+          const cancelBtn = document.createElement("button");
+          cancelBtn.type = "button";
+          cancelBtn.textContent = "Cancel";
+          cancelBtn.setAttribute("aria-label", "Cancel reminder edit");
+          cancelBtn.onclick = () => loadTasksAndReminders();
+          const onKey = (ev) => { if (ev.key === "Escape") { ev.preventDefault(); loadTasksAndReminders(); } };
+          input.addEventListener("keydown", onKey);
+          atInput.addEventListener("keydown", onKey);
           save.onclick = async () => {
             const next = input.value.trim();
             if (!next) { showDrawerError("Reminder text cannot be empty."); return; }
+            const payload = { id: r.id, text: next };
+            if (atInput.value) {
+              const iso = new Date(atInput.value).toISOString();
+              if (Number.isNaN(Date.parse(iso))) { showDrawerError("Pick a valid future date and time."); return; }
+              payload.at = iso;
+            }
             showDrawerError("");
+            save.disabled = true;
             const resEdit = await fetch("/api/reminders", {
               method: "POST",
               headers: headers(),
-              body: JSON.stringify({ id: r.id, text: next }),
+              body: JSON.stringify(payload),
             });
+            save.disabled = false;
             if (!resEdit.ok) { showDrawerError((await resEdit.json().catch(() => ({}))).error || "Failed to update reminder."); return; }
             loadTasksAndReminders();
           };
-          el.replaceChildren(input, save);
+          el.style.flexWrap = "wrap";
+          el.replaceChildren(input, atInput, save, cancelBtn);
           input.focus();
         };
         const del = document.createElement("button");
@@ -1999,10 +2030,18 @@ $("taskForm").onsubmit = async (e) => {
   showDrawerError("");
   const title = $("taskInput").value.trim();
   if (!title) { showDrawerError("Enter a task title first."); return; }
-  const res = await fetch("/api/tasks", { method: "POST", headers: headers(), body: JSON.stringify({ title }) });
-  if (!res.ok) { showDrawerError((await res.json().catch(() => ({}))).error || "Could not create task."); return; }
-  $("taskInput").value = "";
-  loadTasksAndReminders();
+  const btn = $("taskForm").querySelector("button[type=submit]");
+  if (btn) btn.disabled = true;
+  try {
+    const res = await fetch("/api/tasks", { method: "POST", headers: headers(), body: JSON.stringify({ title }) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) { showDrawerError(data.error || "Could not create task."); return; }
+    if (data.duplicate) showDrawerError("That open task already exists — duplicate skipped.");
+    $("taskInput").value = "";
+    loadTasksAndReminders();
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 };
 
 $("remForm").onsubmit = async (e) => {
@@ -2013,11 +2052,19 @@ $("remForm").onsubmit = async (e) => {
   if (!text) { showDrawerError("Enter reminder text first."); return; }
   const at = rawAt ? new Date(rawAt).toISOString() : "";
   if (!at || Number.isNaN(Date.parse(at))) { showDrawerError("Pick a valid future date and time."); return; }
-  const res = await fetch("/api/reminders", { method: "POST", headers: headers(), body: JSON.stringify({ text, at }) });
-  if (!res.ok) { showDrawerError((await res.json().catch(() => ({}))).error || "Could not create reminder."); return; }
-  $("remInput").value = "";
-  $("remAt").value = "";
-  loadTasksAndReminders();
+  const btn = $("remForm").querySelector("button[type=submit]");
+  if (btn) btn.disabled = true;
+  try {
+    const res = await fetch("/api/reminders", { method: "POST", headers: headers(), body: JSON.stringify({ text, at }) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) { showDrawerError(data.error || "Could not create reminder."); return; }
+    if (data.duplicate) showDrawerError("That reminder already exists for the same minute — duplicate skipped.");
+    $("remInput").value = "";
+    $("remAt").value = "";
+    loadTasksAndReminders();
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 };
 
 async function loadMemory() {
