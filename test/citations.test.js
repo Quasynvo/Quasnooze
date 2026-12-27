@@ -204,3 +204,31 @@ test("guard flags unknown members of citation ranges, including long ranges and 
     assert.ok(auditReply({ reply, sources, citedIds: v.cited }).flags.some((f) => f.code === "invented-citation"), reply);
   }
 });
+
+test("a citation with no retrieved sources stays unknown and triggers the guard", () => {
+  const text = "The cap is 4,200 EUR [2].";
+  const validation = validateCitations({ text, sources: [] });
+  assert.deepEqual(validation.cited, []);
+  assert.deepEqual(validation.unknown, [2]);
+  assert.deepEqual(validation.unused, []);
+  assert.ok(validation.byId instanceof Map);
+  assert.equal(validation.byId.size, 0);
+  assert.equal(validation.byId.get(2), undefined);
+  assert.equal(renderSourceBlock(validation), "");
+  const audit = auditReply({ reply: text, sources: [], citedIds: validation.cited });
+  assert.ok(audit.flags.some((flag) => flag.code === "invented-citation"));
+});
+
+test("a reply without citations or sources has no footer", () => {
+  const validation = validateCitations({ text: "I don't know.", sources: [] });
+  assert.deepEqual(validation.unknown, []);
+  assert.equal(renderSourceBlock(validation), "");
+});
+
+test("a search with no results leaves every range member unknown, just like omitted sources", () => {
+  const text = "Claim [1-3]";
+  const empty = validateCitations({ text, sources: [] });
+  assert.deepEqual(empty.unknown, [1, 2, 3]);
+  assert.deepEqual(validateCitations({ text }), empty);
+  assert.deepEqual(validateCitations({ text, sources: listSources(createSources()) }), empty);
+});
