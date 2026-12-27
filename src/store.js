@@ -12,7 +12,7 @@
  * re-reads; writes are still synchronous and still atomic, because a debounced
  * write trades durability for a millisecond and this is someone's chat history.
  */
-import { mkdirSync, readFileSync, writeFileSync, renameSync, existsSync, readdirSync, unlinkSync, openSync, fchmodSync, fsyncSync, closeSync, lstatSync, realpathSync, fstatSync, readSync, copyFileSync, chmodSync, constants } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync, renameSync, existsSync, readdirSync, unlinkSync, openSync, fchmodSync, fsyncSync, closeSync, lstatSync, realpathSync, fstatSync, readSync, copyFileSync, chmodSync, constants, statSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { config } from "./config.js";
 import { MEMORY_VERSION, memoryScope, migrateMemory, validFact, createFact } from "./memory/provenance.js";
@@ -75,10 +75,161 @@ function isInside(root, target) {
   return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
 }
 
-function readJson(path, fallback) {
+/* ─────────────────── retention, archive, and honest failure ────────────── */
+
+/**
+ * Caps on the stores that grow without a natural end.
+ *
+ * A cap bounds two real costs: the full-file rewrite on every save, and the
+ * size of the payload a model is ever handed. Neither is a reason to delete
+ * someone's data, so a record that falls off the end is appended to
+ * `data/archive/<store>.jsonl` before the store shrinks (issue #319). When the
+ * archive cannot be written the save fails and the store keeps everything,
+ * because an unrecorded eviction is a deletion.
+ */
+export const RETENTION = Object.freeze({
+  tasks: Object.freeze({
+    file: "tasks.json",
+    cap: 100,
+    keepOldest: true, // the live queue keeps the newest work; older work is archived
+    reason: "one full-file rewrite per save, and the model only ever needs the active queue",
+  }),
+  reminders: Object.freeze({
+    file: "reminders.json",
+    cap: 500,
+    keepOldest: false, // reminders are appended in time order; the oldest are the ones to retire
+    reason: "past-due reminders would otherwise accumulate forever",
+  }),
+});
+
+const ARCHIVE_DIR = join(DATA, "archive");
+
+/** One-shot, per-process records of anything that changed the user's data. */
+const notices = [];
+export function takeStoreNotices() {
+  return notices.splice(0, notices.length);
+}
+function notice(entry) {
+  // Coalesce repeated evictions of the same store while the notices are still
+  // undrained: one line for the user, not one per record and not one per save.
+  if (entry.kind === "evicted") {
+    const open = notices.find((n) => n.kind === "evicted" && n.store === entry.store);
+    if (open) {
+      open.count += entry.count;
+      open.at = new Date().toISOString();
+      return;
+    }
+  }
+  notices.push({ at: new Date().toISOString(), ...entry });
+}
+
+function archivePath(store) {
+  return join(ARCHIVE_DIR, `${store}.jsonl`);
+}
+
+/**
+ * Append evicted records to the archive, one JSON object per line.
+ *
+ * O_APPEND + fsync, and deliberately allowed to throw: if this fails, the
+ * caller must not shrink the store. Silent data loss is the bug this function
+ * exists to prevent, so it fails the save rather than the promise.
+ */
+function appendArchive(store, records) {
+  if (!records.length) return null;
+  mkdirSync(ARCHIVE_DIR, { recursive: true, mode: 0o700 });
+  const path = archivePath(store);
+  const stamp = new Date().toISOString();
+  const lines = records.map((record) => JSON.stringify({ archivedAt: stamp, record })).join("\n") + "\n";
+  const fd = openSync(path, "a", 0o600);
   try {
-    return JSON.parse(readFileSync(path, "utf8"));
+    writeFileSync(fd, lines, "utf8");
+    try {
+      fsyncSync(fd);
+    } catch {
+      // Some filesystems refuse to fsync a directory-backed append; the data
+      // is still written, and the store is not shrunk until it is.
+    }
+  } finally {
+    closeSync(fd);
+  }
+  return path;
+}
+
+/**
+ * Write `records` under a store's retention policy.
+ *
+ * Under the cap this is just the write it always was. Over the cap, the
+ * evicted slice is archived first and only then dropped.
+ */
+function writeWithRetention(store, records, write) {
+  const policy = RETENTION[store];
+  if (!policy || records.length <= policy.cap) {
+    write(records);
+    return records;
+  }
+  const over = records.length - policy.cap;
+  const evicted = policy.keepOldest ? records.slice(policy.cap) : records.slice(0, over);
+  const kept = policy.keepOldest ? records.slice(0, policy.cap) : records.slice(over);
+  appendArchive(store, evicted); // throws → the store keeps everything
+  write(kept);
+  notice({ kind: "evicted", store, count: evicted.length, cap: policy.cap, archive: archivePath(store) });
+  return kept;
+}
+
+/**
+ * Preserve a file we cannot parse, instead of treating it as absent.
+ *
+ * The old reader returned its fallback on *any* error, so a truncated
+ * tasks.json read back as "no tasks" and the next save wrote that emptiness to
+ * disk. The bytes are copied aside and reported; callers still get their
+ * fallback so the product stays usable.
+ */
+function quarantine(path, err) {
+  // Copy, never move. Several stores (memory, personas) already refuse to save
+  // over an unreadable file, and renaming it out from under them would turn
+  // "I cannot read this" into "there was never anything here". The original
+  // stays exactly where it is; a dated copy is added beside it and reported.
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const savedAs = `${path}.corrupt-${stamp}`;
+  let preserved = false;
+  try {
+    if (lstatSync(path).isFile()) {
+      copyFileSync(path, savedAs);
+      chmodSync(savedAs, 0o600);
+      preserved = true;
+    }
   } catch {
+    // A locked or vanished file still gets reported; nothing is renamed.
+  }
+  notice({
+    kind: "corrupt",
+    path,
+    preserved,
+    savedAs: preserved ? savedAs : null,
+    error: String((err && err.message) || err || "unreadable").slice(0, 200),
+  });
+  return preserved ? savedAs : null;
+}
+
+function readJson(path, fallback) {
+  let text;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch (err) {
+    // Absent is normal: a store is created by its first write. Anything else
+    // (permissions, a directory where a file should be) is worth reporting.
+    if (err && err.code !== "ENOENT") {
+      // A directory or a permission problem is not corruption of a store we
+      // own; report it without pretending the bytes are ours to copy.
+      if (err.code !== "EISDIR" && err.code !== "EACCES" && err.code !== "EPERM") quarantine(path, err);
+      else notice({ kind: "unreadable", path, error: String(err.message).slice(0, 200) });
+    }
+    return fallback;
+  }
+  try {
+    return JSON.parse(text);
+  } catch (err) {
+    quarantine(path, err);
     return fallback;
   }
 }
@@ -787,8 +938,9 @@ export function loadReminders() {
 }
 
 function writeReminders(list) {
-  atomicWrite(REMINDERS_FILE, JSON.stringify(list.slice(-500), null, 2), { validated: true });
-  return list;
+  return writeWithRetention("reminders", list, (kept) =>
+    atomicWrite(REMINDERS_FILE, JSON.stringify(kept, null, 2), { validated: true }),
+  );
 }
 
 export function addReminder(reminder) {
@@ -873,7 +1025,7 @@ export function saveTask(task) {
   const i = tasks.findIndex((t) => t.id === task.id);
   if (i === -1) tasks.unshift(task);
   else tasks[i] = task;
-  atomicWrite(TASKS_FILE, JSON.stringify(tasks.slice(0, 100)), { validated: true });
+  writeWithRetention("tasks", tasks, (kept) => atomicWrite(TASKS_FILE, JSON.stringify(kept), { validated: true }));
   return task;
 }
 
@@ -884,7 +1036,7 @@ export function updateTask(id, mutator) {
   const next = mutator({ ...tasks[i] });
   if (!next) return null;
   tasks[i] = next;
-  atomicWrite(TASKS_FILE, JSON.stringify(tasks.slice(0, 100)), { validated: true });
+  writeWithRetention("tasks", tasks, (kept) => atomicWrite(TASKS_FILE, JSON.stringify(kept), { validated: true }));
   return next;
 }
 
@@ -1117,4 +1269,144 @@ export function removePersona(name) {
   state.personas = state.personas.filter(p => p.name !== name);
   state.selections = state.selections.filter(s => s.name !== name);
   savePersonaState(state);
+}
+
+/* ────────────────────────────── storage census ──────────────────────────── */
+
+/**
+ * Every store this module owns, as a census row. `kind` decides how a record
+ * count is read out of a file whose shape differs per store.
+ */
+export const STORAGE_STORES = Object.freeze({
+  tasks: { file: "tasks.json", kind: "array" },
+  reminders: { file: "reminders.json", kind: "array" },
+  schedules: { file: "schedules.json", kind: "array" },
+  "file-journal": { file: "file-journal.json", kind: "array" },
+  memory: { file: "memory.json", kind: "facts" },
+  personas: { file: "personas.json", kind: "personas" },
+  documents: { file: "documents-library.json", kind: "document" },
+  workflows: { file: "workflows.json", kind: "document" },
+  onboarding: { file: "onboarding.json", kind: "document" },
+  "voice-calibration": { file: "voice-calibration.json", kind: "document" },
+});
+
+const TIME_KEYS = ["createdAt", "updatedAt", "at", "dueAt", "when", "ts", "time", "lastUsedAt"];
+
+function countRecords(value, kind) {
+  if (kind === "array") return Array.isArray(value) ? value.length : 0;
+  if (kind === "facts") return Array.isArray(value?.facts) ? value.facts.length : 0;
+  if (kind === "personas") return Array.isArray(value?.personas) ? value.personas.length : 0;
+  return value && typeof value === "object" ? 1 : 0;
+}
+
+function recordTimes(value, kind) {
+  const rows = kind === "array" ? value : kind === "facts" ? value?.facts : kind === "personas" ? value?.personas : [];
+  let oldest = null;
+  let newest = null;
+  for (const row of Array.isArray(rows) ? rows : []) {
+    if (!row || typeof row !== "object") continue;
+    for (const key of TIME_KEYS) {
+      const raw = row[key];
+      if (raw === undefined || raw === null) continue;
+      const t = typeof raw === "number" ? raw : Date.parse(raw);
+      if (!Number.isFinite(t)) continue;
+      if (oldest === null || t < oldest) oldest = t;
+      if (newest === null || t > newest) newest = t;
+    }
+  }
+  return { oldest, newest };
+}
+
+function fileSize(path) {
+  try {
+    const s = statSync(path);
+    return s.isFile() ? s.size : 0;
+  } catch {
+    return 0; // no file is a size of zero, not an error worth surfacing here
+  }
+}
+
+function archiveStats(store) {
+  const path = archivePath(store);
+  try {
+    const text = readFileSync(path, "utf8");
+    const lines = text.split("\n").filter((line) => line.trim().length > 0);
+    return { records: lines.length, bytes: Buffer.byteLength(text, "utf8"), path };
+  } catch {
+    return { records: 0, bytes: 0, path };
+  }
+}
+
+/**
+ * Read-only census of everything Quasnooze keeps on this machine.
+ *
+ * Answers the question `quasnooze export` cannot: *what is in here, how big is
+ * it, what is capped, and what has already been archived?* It parses each file
+ * through the same reader the product uses, so a corrupt store shows up as
+ * corrupt rather than as an empty one.
+ */
+export function storageStats() {
+  const rows = [];
+  for (const [store, spec] of Object.entries(STORAGE_STORES)) {
+    const path = join(DATA, spec.file);
+    let value = null;
+    let readable = true;
+    try {
+      value = readJson(path, null);
+      if (value === null && existsSync(path)) readable = false;
+    } catch {
+      readable = false;
+    }
+    const { oldest, newest } = recordTimes(value, spec.kind);
+    const archive = archiveStats(store);
+    rows.push({
+      store,
+      file: path,
+      records: readable ? countRecords(value, spec.kind) : 0,
+      cap: RETENTION[store]?.cap ?? null,
+      bytes: fileSize(path),
+      oldest,
+      newest,
+      readable,
+      archived: archive.records,
+      archivedBytes: archive.bytes,
+      archiveFile: archive.path,
+    });
+  }
+
+  // Conversation history is a directory of one file per session, so it is
+  // counted the same way rather than pretending it is a single record.
+  let sessions = 0;
+  let sessionBytes = 0;
+  let sessionOldest = null;
+  let sessionNewest = null;
+  try {
+    for (const name of readdirSync(join(DATA, "sessions"))) {
+      if (!name.endsWith(".json")) continue;
+      sessions += 1;
+      const full = join(DATA, "sessions", name);
+      sessionBytes += fileSize(full);
+      const s = statSync(full);
+      const t = s.mtimeMs;
+      if (sessionOldest === null || t < sessionOldest) sessionOldest = t;
+      if (sessionNewest === null || t > sessionNewest) sessionNewest = t;
+    }
+  } catch {
+    /* no sessions directory yet — an empty history is not an error */
+  }
+  rows.push({
+    store: "sessions",
+    file: join(DATA, "sessions"),
+    records: sessions,
+    cap: null,
+    bytes: sessionBytes,
+    oldest: sessionOldest,
+    newest: sessionNewest,
+    readable: true,
+    archived: 0,
+    archivedBytes: 0,
+    archiveFile: null,
+  });
+
+  return rows;
 }

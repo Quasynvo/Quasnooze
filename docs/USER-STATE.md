@@ -83,3 +83,35 @@ Three things, plainly:
    is no automatic destructive purge command, and there never will be one
    that runs without your hand on it. Checkout deletion still deletes
    checkout-local state; migrate or back it up first.
+
+## Caps are archives, not deletions
+
+Two stores grow without a natural end, so they carry a cap. A cap bounds the
+full-file rewrite on every save and the size of the payload a model is ever
+handed — neither is a reason to delete someone's work, so a record that falls
+off the end is written to `data/archive/<store>.jsonl` **first**, and the save
+fails rather than shrink the store if that append cannot land (issue #319).
+
+| Store | Cap | Keeps | Why |
+| --- | ---: | --- | --- |
+| `tasks.json` | 100 | newest | the live queue; finished work belongs in the archive |
+| `reminders.json` | 500 | newest | past-due reminders would otherwise accumulate forever |
+
+Check the whole picture — record counts, caps, bytes, oldest/newest, and what is
+already archived — without touching a store:
+
+```bash
+quasnooze storage            # human-readable census
+quasnooze storage --json     # same data, for a script
+```
+
+Archived records are still yours: each line in `data/archive/*.jsonl` is
+`{archivedAt, record}`, and `quasnooze export` includes the live stores. Nothing
+in this path deletes a file.
+
+**A store that cannot be parsed is never treated as empty.** The reader copies
+the unreadable bytes to `<store>.json.corrupt-<timestamp>` (owner-only, beside
+the original), leaves the original exactly where it is, and reports the problem
+through `quasnooze storage` and the panel. Stores with their own strict
+contract — memory and personas — keep refusing to save over an unreadable file;
+copying rather than renaming is what keeps that promise intact.

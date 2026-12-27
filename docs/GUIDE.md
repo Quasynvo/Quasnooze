@@ -509,6 +509,7 @@ Installs only when you ask. `systemctl stop pinch` and it is gone; `data/` and `
 | `quasnooze growth` | what to build next, measured from this checkout |
 | `quasnooze export [--out F] [--include-telemetry]` | one versioned JSON of memory, reminders, schedules, sessions |
 | `quasnooze cost [days] [--json]` | what your turns cost, as a range, priced locally |
+| `quasnooze storage [--json]` | what is stored, how big, what is capped, and what was already archived — read-only (see `docs/USER-STATE.md`) |
 | `quasnooze help` / `quasnooze --version` | the command list / the installed version |
 | `quasnooze service --install` | boot-time service |
 | `npm run demo` | run everything with a mock brain |

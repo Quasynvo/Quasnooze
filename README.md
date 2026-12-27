@@ -15,12 +15,13 @@
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-6ee7f9?style=flat-square&labelColor=080d19" /></a>
   <img alt="Node.js 22 or newer" src="https://img.shields.io/badge/Node.js-22%2B-a78bfa?style=flat-square&labelColor=080d19" />
   <img alt="Zero runtime dependencies" src="https://img.shields.io/badge/runtime%20deps-0-34d399?style=flat-square&labelColor=080d19" />
-  <img alt="1509 tests passing" src="https://img.shields.io/badge/tests-1509%20passing-6ee7f9?style=flat-square&labelColor=080d19" />
+  <img alt="1517 tests passing" src="https://img.shields.io/badge/tests-1517%20passing-6ee7f9?style=flat-square&labelColor=080d19" />
   <a href="docs/VOICE.md"><img alt="Microphone access is opt in" src="https://img.shields.io/badge/microphone-opt--in-f0abfc?style=flat-square&labelColor=080d19" /></a>
   <a href="https://github.com/Quasynvo/Quasnooze/discussions"><img alt="Discussions" src="https://img.shields.io/badge/chat-discussions-a78bfa?style=flat-square&labelColor=080d19" /></a>
 </p>
 
 <p align="center">
+  <a href="docs/START-HERE.md">Start here</a> ·
   <a href="https://quasynvo.github.io/Quasnooze/demo/">▶ Live demo</a> ·
   <a href="#install">Install</a> ·
   <a href="#quick-start">Quick start</a> ·
@@ -139,10 +140,10 @@ audit trail — including the failures — lives in **[docs/RESULTS.md](docs/RES
 | Retrieval — Recall@1 / Recall@5 · MRR@5 | **0.93 / 1.00 · 1.00** | 7 answerable + 3 no-answer queries | `node scripts/evaluate-retrieval.js` |
 | Speech command accuracy — clean / accented / noisy / numbers-&-names | **100% / 75.0% / 66.7% / 70.0%** | 48 synthetic text utterances | `npm run speech` |
 | Physical-microphone acceptance — Windows host | **withheld — not yet run on hardware** | 0 spoken trials | `npm run speech:hardware` |
-| Full regression suite | **1509/1509 passed** | 137 test files, ~30 s | `node --test --test-concurrency=4` |
+| Full regression suite | **1517/1517 passed** | 138 test files, ~30 s | `node --test --test-concurrency=4` |
 
 Numbers come from the versioned corpora in `test-fixtures/` (speech corpus CC0-1.0), first measured
-5 November 2026 and re-verified 26 December 2026. The committed baselines are the runners' own
+5 November 2026 and re-verified 27 December 2026. The committed baselines are the runners' own
 output — a test compares them byte-for-byte, so a stale number fails the build instead of sitting
 here looking measured.
 
@@ -344,7 +345,7 @@ keep `.env` and personal data in a stable per-user location, never in the npm/np
 ## Build and verify
 
 ```bash
-node --test --test-concurrency=4   # 1509 tests across 137 files
+node --test --test-concurrency=4   # 1517 tests across 138 files
 node scripts/audit.js               # local audit
 npm run health                      # environment, baselines, speech-corpus freshness
 npm run bench:check                 # re-measures every published number; fails on drift
@@ -359,6 +360,9 @@ Pillow as developer tools and run `python3 scripts/build-brand-assets.py`. The
 acceptance.
 
 ## Documentation
+
+**New here? Start with [docs/START-HERE.md](docs/START-HERE.md)** — one page: what it is, why it is
+different, and how to try each part in minutes.
 
 [User guide](docs/GUIDE.md) · [Providers](docs/PROVIDERS.md) · [Results & reproduction](docs/RESULTS.md) ·
 [Voice boundaries](docs/VOICE.md) · [Visualizer contract](docs/VISUALIZER.md) · [Channels](docs/CHANNELS.md) ·
