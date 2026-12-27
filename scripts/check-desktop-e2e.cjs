@@ -646,7 +646,7 @@ function readJsonFile(filePath, fallback) {
     const jACancelledList = await (await fetch(`${base}/api/tasks?view=cancelled`)).json();
     assert.equal(jACancelledList.some((t) => t.id === jATask1.id && t.cancelled && !t.done), true);
 
-    await chat.goto(base, { waitUntil: 'domcontentloaded' });
+    await chat.goto(`${base}/index.html`, { waitUntil: 'domcontentloaded' });
     await chat.locator('#memBtn').click();
     await chat.locator('#tabTasks').click();
     const t1Row = chat.locator(`#tasksView .fact[data-task-id="${jATask1.id}"]`);
@@ -682,7 +682,7 @@ function readJsonFile(filePath, fallback) {
     assert.equal(jBRem.at, '2030-06-21T10:00:00.123Z');
 
     // Reload and open Reminders tab so drawer fetches the newly created reminder
-    await chat.goto(base, { waitUntil: 'domcontentloaded' });
+    await chat.goto(`${base}/index.html`, { waitUntil: 'domcontentloaded' });
     await chat.locator('#memBtn').click();
     await chat.locator('#tabReminders').click();
     const rRow = chat.locator(`#remindersView .fact[data-reminder-id="${jBRem.id}"]`);
