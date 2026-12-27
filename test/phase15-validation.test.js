@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import { join } from "node:path";
 import {
@@ -182,6 +182,36 @@ test("validateAiEvalReport verifies provenance, run manifests, digest match, and
 
   // Offline / no live inference -> BLOCKED
   assert.equal(validateAiEvalReport(makeReport({ liveModelUsed: false }), exp).status, "BLOCKED");
+});
+
+test("validate-windows help flags print usage without creating report files", () => {
+  const tmp = mkdtempSync(join(os.tmpdir(), "qz-p15-winval-help-"));
+  const outJson = join(tmp, "windows-validation.json");
+  const outMd = join(tmp, "windows-validation.md");
+  try {
+    for (const flag of ["--help", "-h"]) {
+      const result = spawnSync(
+        process.execPath,
+        ["scripts/validate-windows.js", "--out", outJson, "--markdown", outMd, flag],
+        { encoding: "utf8" },
+      );
+
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(result.stdout, /Usage: npm run validate:windows/);
+      assert.match(result.stdout, /--model <name>.*default: qwen3:4b/);
+      assert.match(result.stdout, /--out <path>.*reports\/windows-validation\.json/);
+      assert.match(result.stdout, /--markdown <path>.*reports\/windows-validation\.md/);
+      assert.match(result.stdout, /--acceptance-timeout-ms <ms>.*1200000 \/ 20 minutes/);
+      assert.match(result.stdout, /--ai-timeout-ms <ms>.*1800000 \/ 30 minutes/);
+      assert.match(result.stdout, /--installer-report <path>.*default: none/);
+      assert.match(result.stdout, /--json.*default: false/);
+      assert.ok(result.stdout.includes("npm run validate:windows -- --model qwen3:4b"));
+      assert.equal(existsSync(outJson), false);
+      assert.equal(existsSync(outMd), false);
+    }
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
 });
 
 test("validate-windows CLI emits schema v2 report with hardware, provenance, timeouts, and honest BLOCKED/NOT_RUN statuses", () => {
