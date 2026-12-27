@@ -15,7 +15,7 @@
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-6ee7f9?style=flat-square&labelColor=080d19" /></a>
   <img alt="Node.js 22 or newer" src="https://img.shields.io/badge/Node.js-22%2B-a78bfa?style=flat-square&labelColor=080d19" />
   <img alt="Zero runtime dependencies" src="https://img.shields.io/badge/runtime%20deps-0-34d399?style=flat-square&labelColor=080d19" />
-  <img alt="1586 tests passing" src="https://img.shields.io/badge/tests-1586%20passing-6ee7f9?style=flat-square&labelColor=080d19" />
+  <img alt="1589 tests passing" src="https://img.shields.io/badge/tests-1589%20passing-6ee7f9?style=flat-square&labelColor=080d19" />
   <a href="docs/VOICE.md"><img alt="Microphone access is opt in" src="https://img.shields.io/badge/microphone-opt--in-f0abfc?style=flat-square&labelColor=080d19" /></a>
   <a href="https://github.com/Quasynvo/Quasnooze/discussions"><img alt="Discussions" src="https://img.shields.io/badge/chat-discussions-a78bfa?style=flat-square&labelColor=080d19" /></a>
 </p>
@@ -140,7 +140,7 @@ audit trail — including the failures — lives in **[docs/RESULTS.md](docs/RES
 | Retrieval — Recall@1 / Recall@5 · MRR@5 | **0.93 / 1.00 · 1.00** | 7 answerable + 3 no-answer queries | `node scripts/evaluate-retrieval.js` |
 | Speech command accuracy — clean / accented / noisy / numbers-&-names | **100% / 75.0% / 66.7% / 70.0%** | 48 synthetic text utterances | `npm run speech` |
 | Physical-microphone acceptance — Windows host | **withheld — not yet run on hardware** | 0 spoken trials | `npm run speech:hardware` |
-| Full regression suite | **1586/1586 passed** | 148 test files, ~30 s | `node --test --test-concurrency=4` |
+| Full regression suite | **1589/1589 passed** | 149 test files, ~30 s | `node --test --test-concurrency=4` |
 
 Numbers come from the versioned corpora in `test-fixtures/` (speech corpus CC0-1.0), first measured
 5 November 2026 and re-verified 27 December 2026. The committed baselines are the runners' own
@@ -346,7 +346,7 @@ keep `.env` and personal data in a stable per-user location, never in the npm/np
 ## Build and verify
 
 ```bash
-node --test --test-concurrency=4   # 1586 tests across 148 files
+node --test --test-concurrency=4   # 1589 tests across 149 files
 node scripts/audit.js               # local audit
 npm run health                      # environment, baselines, speech-corpus freshness
 npm run bench:check                 # re-measures every published number; fails on drift
