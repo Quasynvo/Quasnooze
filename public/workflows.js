@@ -108,10 +108,43 @@
     }
 
     for (const wf of wfs) {
+      const moreMenu = el('details', { class: 'wf-more' }, [
+        el('summary', { 'aria-label': `More actions for ${wf.name}`, text: 'More ▾' }),
+        el('div', { class: 'wf-more-menu', role: 'group', 'aria-label': `Secondary actions for ${wf.name}` }, [
+          el('button', { type: 'button', class: 'small', text: 'Duplicate', onclick: async () => {
+            const res = await api(`/api/workflows/${encodeURIComponent(wf.id)}/duplicate`, { method: 'POST' });
+            state.overview = res.overview;
+            renderAll();
+          } }),
+          el('button', { type: 'button', class: 'small', text: 'Export', onclick: async () => {
+            const data = await api(`/api/workflows/${encodeURIComponent(wf.id)}/export`);
+            const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = el('a', { href: url, download: `${wf.id}.workflow.json` });
+            a.click();
+            URL.revokeObjectURL(url);
+          } }),
+          wf.history?.length > 1 ? el('button', { type: 'button', class: 'small', text: 'Restore v' + (wf.version - 1), onclick: async () => {
+            const res = await api(`/api/workflows/${encodeURIComponent(wf.id)}/restore`, {
+              method: 'POST',
+              body: JSON.stringify({ version: wf.version - 1 }),
+            });
+            state.overview = res.overview;
+            notice(`Restored "${wf.name}" to version ${wf.version - 1}.`, 'ok');
+            renderAll();
+          } }) : null,
+          el('button', { type: 'button', class: 'small danger', 'aria-label': `Delete workflow ${wf.name}`, text: 'Delete', onclick: async () => {
+            const res = await api(`/api/workflows/${encodeURIComponent(wf.id)}`, { method: 'DELETE' });
+            state.overview = res.overview;
+            renderAll();
+          } }),
+        ]),
+      ]);
+
       const actionsRow = el('div', { class: 'row' }, [
         el('button', { type: 'button', class: 'primary small', text: 'Run', onclick: () => openRunDialog(wf) }),
         el('button', { type: 'button', class: 'small', text: 'Edit', onclick: () => loadIntoBuilder(wf) }),
-        el('button', { type: 'button', class: 'small', text: wf.enabled ? 'Disable' : 'Enable', onclick: async () => {
+        el('button', { type: 'button', class: 'small', text: wf.enabled ? 'Pause' : 'Resume', onclick: async () => {
           try {
             const res = await api(`/api/workflows/${encodeURIComponent(wf.id)}`, {
               method: 'PATCH',
@@ -121,35 +154,13 @@
             renderAll();
           } catch (err) { notice(err.message, 'bad'); }
         } }),
-        el('button', { type: 'button', class: 'small', text: 'Duplicate', onclick: async () => {
-          const res = await api(`/api/workflows/${encodeURIComponent(wf.id)}/duplicate`, { method: 'POST' });
-          state.overview = res.overview;
-          renderAll();
-        } }),
-        el('button', { type: 'button', class: 'small', text: 'Export', onclick: async () => {
-          const data = await api(`/api/workflows/${encodeURIComponent(wf.id)}/export`);
-          const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-          const url = URL.createObjectURL(blob);
-          const a = el('a', { href: url, download: `${wf.id}.workflow.json` });
-          a.click();
-          URL.revokeObjectURL(url);
-        } }),
-        wf.history?.length > 1 ? el('button', { type: 'button', class: 'small', text: 'Restore v' + (wf.version - 1), onclick: async () => {
-          const res = await api(`/api/workflows/${encodeURIComponent(wf.id)}/restore`, {
-            method: 'POST',
-            body: JSON.stringify({ version: wf.version - 1 }),
-          });
-          state.overview = res.overview;
-          notice(`Restored "${wf.name}" to version ${wf.version - 1}.`, 'ok');
-          renderAll();
-        } }) : null,
-        el('button', { type: 'button', class: 'small danger', text: 'Delete', onclick: async () => {
-          const res = await api(`/api/workflows/${encodeURIComponent(wf.id)}`, { method: 'DELETE' });
-          state.overview = res.overview;
-          renderAll();
-        } }),
+        wf.lastExecution ? el('button', { type: 'button', class: 'small', text: 'Latest result', onclick: () => switchTab('history') }) : null,
+        moreMenu,
       ]);
 
+      const scheduleLabel = wf.trigger?.label || 'Manual';
+      const tzNote = wf.trigger?.timezone ? ` (${wf.trigger.timezone})` : '';
+      const nextNote = wf.nextRunAt ? wf.nextRunAt.slice(0, 16).replace('T', ' ') : (wf.enabled ? 'Manual only' : 'Paused');
       grid.append(el('div', { class: 'card' }, [
         el('div', { class: 'row', style: 'justify-content:space-between' }, [
           el('strong', { text: wf.name }),
@@ -159,9 +170,9 @@
           ]),
         ]),
         el('p', { class: 'muted', text: wf.description || 'No description.' }),
-        el('div', { class: 'mono', text: `Trigger: ${wf.trigger?.label || 'Manual'} · Steps: ${wf.steps?.length || 0} · Enabled: ${wf.enabled ? 'yes' : 'no'}` }),
+        el('div', { class: 'mono', text: `Schedule: ${scheduleLabel}${tzNote} · Steps: ${wf.steps?.length || 0} · ${wf.enabled ? 'Active' : 'Paused'}` }),
         el('div', { class: 'mono', text: `Permissions: ${(wf.permissions || []).join(', ') || 'none'}` }),
-        el('div', { class: 'mono', text: `Next run: ${wf.nextRunAt ? wf.nextRunAt.slice(0, 16).replace('T', ' ') : '—'} · Last: ${wf.lastExecution ? `${wf.lastExecution.status}${wf.lastExecution.verified ? ' (verified)' : ''}` : 'never'}` }),
+        el('div', { class: 'mono', text: `Next run: ${nextNote} · Last: ${wf.lastExecution ? `${wf.lastExecution.status}${wf.lastExecution.verified ? ' (verified)' : ''}` : 'never'}` }),
         wf.imported && !wf.reviewed ? el('div', { class: 'notice', text: 'Imported workflow: review steps & permissions before enabling.' }) : null,
         actionsRow,
       ]));

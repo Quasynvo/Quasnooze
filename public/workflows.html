@@ -43,6 +43,11 @@
     button.primary{background:var(--cyan);border-color:var(--cyan);color:#06232f;font-weight:650}
     button.danger{border-color:#ff8fa366;color:var(--bad)}
     button.small{padding:5px 9px;font-size:12px}
+    .wf-more{position:relative;display:inline-block}
+    .wf-more summary{list-style:none;cursor:pointer;background:#18233a;border:1px solid var(--line);border-radius:8px;padding:5px 10px;font-size:12px;color:var(--text);user-select:none}
+    .wf-more summary::-webkit-details-marker{display:none}
+    .wf-more summary:hover,.wf-more summary:focus-visible{border-color:var(--cyan);outline:none}
+    .wf-more[open] .wf-more-menu{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;padding:8px;background:var(--panel);border:1px solid var(--line);border-radius:10px}
     .tabs{display:flex;gap:8px;border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:14px;flex-wrap:wrap}
     .tab{padding:6px 12px;border-radius:8px;border:1px solid transparent;background:none;color:var(--muted);font-size:13px}
     .tab.active{color:var(--cyan);border-color:#83f5ed44;background:#83f5ed0d}
