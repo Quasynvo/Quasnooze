@@ -145,7 +145,7 @@ test("Phase 21 Step 7/9 (CONTROLLED_PROVIDER_INTEGRATION): voice-origin Conversa
       else if (/don't move anything/i.test(text)) tc = { name: "move_path", arguments: { from: "notes.txt", to: "moved.txt" } };
 
       if (tc) {
-        res.end(`${JSON.stringify({ message: { role: "assistant", content: "", tool_calls: [{ function: tc }] }, done: true })}\n`);
+        res.end(JSON.stringify({ message: { role: "assistant", content: "", tool_calls: [{ function: tc }] }, done: true }) + "\n");
       } else {
         res.end(`${JSON.stringify({ message: { role: "assistant", content: "Understood." }, done: true })}\n`);
       }
