@@ -402,9 +402,11 @@ test("Phase 13 Step 6: multi-turn task continuity (Conversation A) verified on d
 
         dispatchedInTurn = false;
         await runAgent({ text: "Cancel the invoice task.", sessionId: "conv-a", channel: "web" });
-        const open = loadTasks().filter((t) => !t.done);
+        const open = loadTasks().filter((t) => !t.done && !t.cancelled);
+        const cancelled = loadTasks().filter((t) => Boolean(t.cancelled));
         assert.equal(open.length, 1);
         assert.equal(open[0].title, "Finish presentation");
+        assert.equal(cancelled.length, 1);
 
         // Verify pending list on disk and response
         dispatchedInTurn = false;

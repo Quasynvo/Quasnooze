@@ -218,11 +218,16 @@ test("Phase 12: multi-turn task lifecycle (add, update, clarify ambiguity, cance
        assert.equal(ambCancel.ok, false);
        assert.equal(loadTasks().length, 2);
 
-       // Cancel specific task by ID -> independently verified removed
+       // Cancel specific task by ID -> independently verified marked cancelled (retained in history)
        const cancel = await TOOL_MAP.get("cancel_task").run({ title: add.recordId });
        assert.equal(cancel.ok, true);
-       assert.equal(loadTasks().length, 1);
-       assert.equal(loadTasks()[0].title, "review project presentation slides");
+       const openAfterCancel = loadTasks().filter((t) => !t.done && !t.cancelled);
+       const cancelledAfter = loadTasks().filter((t) => Boolean(t.cancelled));
+       assert.equal(openAfterCancel.length, 1);
+       assert.equal(openAfterCancel[0].title, "review project presentation slides");
+       assert.equal(cancelledAfter.length, 1);
+       assert.equal(cancelledAfter[0].id, add.recordId);
+       assert.equal(cancelledAfter[0].done, false);
 
        // Verify reminder persists and reads back cleanly
        const rem = await TOOL_MAP.get("remind").run({ text: "call Priya", when: "tomorrow evening at six" });

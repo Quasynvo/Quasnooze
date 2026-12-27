@@ -608,7 +608,11 @@ test("Phase 12.5 Step 5 & 6: real POST /api/chat -> runAgent() -> simulated prov
 
     const r4 = await sendChat(baseUrl, { sessionId: s1, text: "Actually cancel it." });
     assert.match(r4.text, /Cancelled task/i);
-    assert.equal(readTasks().length, 0, "task must be gone from disk");
+    const afterCancel = readTasks();
+    assert.equal(afterCancel.filter((t) => !t.done && !t.cancelled).length, 0, "no open tasks should remain");
+    assert.equal(afterCancel.length, 1, "cancelled task must be retained in history");
+    assert.equal(afterCancel[0].cancelled, true);
+    assert.equal(afterCancel[0].done, false);
 
     const r5 = await sendChat(baseUrl, { sessionId: s1, text: "What did you cancel?" });
     assert.match(r5.text, /prepare my presentation/i);
@@ -616,10 +620,10 @@ test("Phase 12.5 Step 5 & 6: real POST /api/chat -> runAgent() -> simulated prov
     // 2. Two similarly named tasks -> cancel must refuse to guess
     await sendChat(baseUrl, { sessionId: s1, text: "Add duplicate deck task." });
     await sendChat(baseUrl, { sessionId: s1, text: "Add second deck task." });
-    assert.equal(readTasks().length, 2);
+    assert.equal(readTasks().filter((t) => !t.done && !t.cancelled).length, 2);
     const rAmb = await sendChat(baseUrl, { sessionId: s1, text: "Cancel deck." });
     assert.match(rAmb.text, /Multiple open tasks match/i);
-    assert.equal(readTasks().length, 2, "must not remove either ambiguous task");
+    assert.equal(readTasks().filter((t) => !t.done && !t.cancelled).length, 2, "must not cancel either ambiguous task");
 
     // 3. Cross-session isolation + simultaneous conversations
     const [alphaRes, betaRes] = await Promise.all([
