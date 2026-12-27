@@ -121,14 +121,33 @@ test('browser formatters render hostile fields as bounded plain text', () => {
   assert.ok(text.includes(hostile)); // Literal text, not trusted/HTML-escaped markup.
   assert.ok(text.length < 1500);
   const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
-  const nodes = new Map();
-  const el = { style: {}, querySelector(key) { if (!nodes.has(key)) nodes.set(key, { appendChild(node) { this.child = node; } }); return nodes.get(key); } };
-  const document = { createElement: type => type === 'div' ? el : { style: {} } };
+  const created = [];
+  const makeNode = (tag) => {
+    const node = {
+      tag,
+      style: {},
+      innerHTML: '',
+      textContent: '',
+      attrs: {},
+      children: [],
+      setAttribute(k, v) { this.attrs[k] = v; },
+      getAttribute(k) { return this.attrs[k]; },
+      append(...xs) { this.children.push(...xs); },
+      appendChild(x) { this.children.push(x); },
+      remove() {},
+    };
+    created.push(node);
+    return node;
+  };
+  const el = makeNode('div');
+  let firstDiv = true;
+  const document = { createElement: (type) => { if (type === 'div' && firstDiv) { firstDiv = false; return el; } return makeNode(type); } };
   const body = html.slice(html.indexOf('function addApproval('), html.indexOf('\nfunction scrollDown'));
   runInNewContext(body + ';addApproval("id", hostile, ()=>{}, {target:hostile});', { document, hostile, approvalPreviewText: context.approvalPreviewText, $: () => ({ appendChild() {} }), scrollDown() {} });
-  assert.equal(nodes.get('code').textContent, hostile);
-  assert.ok(nodes.get('.q').child.textContent.includes(hostile));
-  assert.ok(!el.innerHTML.includes(hostile));
+  assert.equal(el.getAttribute('role'), 'alertdialog');
+  assert.equal(created.find((n) => n.tag === 'code').textContent, hostile);
+  assert.ok(created.find((n) => n.tag === 'pre').textContent.includes(hostile));
+  assert.ok(!created.some((n) => n.innerHTML.includes(hostile)));
 });
 
 test('system_control volume/media previews name the action and stay honest about scope', () => {

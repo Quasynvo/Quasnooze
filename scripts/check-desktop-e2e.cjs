@@ -35,7 +35,7 @@ async function waitForHealth(baseUrl, timeoutMs = 15_000) {
   throw new Error(`Real Quasnooze server at ${baseUrl} did not become ready within ${timeoutMs} ms`);
 }
 
-function startBackend({ port, dataDir, workspaceDir }) {
+function startBackend({ port, dataDir, workspaceDir, ollamaUrl = 'http://127.0.0.1:1', ollamaModel = 'qwen3:4b' }) {
   const logs = [];
   const child = spawn(process.execPath, ['src/index.js'], {
     cwd: path.resolve(__dirname, '..'),
@@ -48,8 +48,8 @@ function startBackend({ port, dataDir, workspaceDir }) {
       QUASNOOZE_KEY: '',
       PINCH_KEY: '',
       LLM_PROVIDER: 'ollama',
-      OLLAMA_URL: 'http://127.0.0.1:1',
-      OLLAMA_MODEL: 'qwen3:4b',
+      OLLAMA_URL: ollamaUrl,
+      OLLAMA_MODEL: ollamaModel,
       TELEGRAM_TOKEN: '',
       DISCORD_TOKEN: '',
       SLACK_BOT_TOKEN: '',
@@ -698,6 +698,7 @@ function readJsonFile(filePath, fallback) {
     assert.equal(await rRow.textContent(), origRowText, 'Escape must preserve original reminder text and time');
 
     // Real reschedule via UI datetime-local + Save
+    const expectedRemIso = await chat.evaluate(() => new Date('2030-06-22T11:30').toISOString());
     await rRow.locator('button[aria-label^="Edit reminder"]').click();
     await rRow.locator('input[type="text"]').fill('Review Phase 17 report updated');
     await rRow.locator('input[type="datetime-local"]').fill('2030-06-22T11:30');
@@ -775,7 +776,9 @@ function readJsonFile(filePath, fallback) {
     assert.equal(postTasks.some((t) => t.id === jATask1.id && !t.done && !t.cancelled), true, 'Journey A restored task persisted across restart');
     assert.equal(postTasks.some((t) => t.id === jATask2.id), true, 'Journey A second dated task persisted across restart');
     const postRem = await (await fetch(`${base}/api/reminders`)).json();
-    assert.equal(postRem.pending.find((r) => r.id === jBRem.id)?.text, 'Review Phase 17 report updated', 'Journey B rescheduled reminder persisted across restart');
+    const postRemEntry = postRem.pending.find((r) => r.id === jBRem.id);
+    assert.equal(postRemEntry?.text, 'Review Phase 17 report updated', 'Journey B rescheduled reminder text persisted across restart');
+    assert.equal(postRemEntry?.at, expectedRemIso, 'Journey B exact rescheduled reminder timestamp (with timezone conversion) persisted across restart');
     const postWf = (await (await fetch(`${base}/api/workflows`)).json()).workflows.find((w) => w.id === jCWf.id);
     assert.equal(postWf?.trigger?.day, 1, 'Journey C rescheduled workflow persisted across restart');
     assert.equal(postWf?.trigger?.minuteOfDay, 1020);
@@ -785,11 +788,131 @@ function readJsonFile(filePath, fallback) {
     activePage = wfFinalPage;
     await wfFinalPage.goto(`${base}/workflows.html`, { waitUntil: 'domcontentloaded' });
     await wfFinalPage.getByText('Phase 17 Weekly Digest').first().waitFor({ state: 'visible' });
-    if (screenshotDir) await wfFinalPage.screenshot({ path: path.join(screenshotDir, 'e2e-phase17-journey-c-workflows.png'), fullPage: true });
+    if (screenshotDir) await wfFinalPage.screenshot({ path: path.join(screenshotDir, 'e2e-phase18-workflows-grouped.png'), fullPage: true });
     await wfFinalPage.close();
     activePage = chat;
 
-    passed.push('Phase 17 Journeys A/B/C: real Chromium + restarted backend tasks (distinct due dates, cancel, restore, complete, reopen), reminders (7-digit ISO, Escape cancel, UI reschedule, dedup), and workflow strict rescheduling guard');
+    // ─── Phase 18 Complete Journey C: Real Chromium Approval UI (Deny -> Approve -> Deny Delete -> Restart) ───
+    // Controlled Ollama-compatible simulation ONLY; ZERO mocking of Quasnooze internal APIs.
+    const http = require('node:http');
+    const simOllama = http.createServer((req, res) => {
+      let raw = '';
+      req.on('data', (c) => { raw += c; });
+      req.on('end', () => {
+        const body = JSON.parse(raw || '{}');
+        const msgs = Array.isArray(body.messages) ? body.messages : [];
+        const last = msgs[msgs.length - 1] || {};
+        res.writeHead(200, { 'content-type': 'application/x-ndjson' });
+        if (last.role === 'tool') {
+          res.end(JSON.stringify({ message: { role: 'assistant', content: `Done: ${String(last.content || '').slice(0, 180)}` }, done: true }) + '\n');
+          return;
+        }
+        const userText = String(last.content || '');
+        let tc = null;
+        if (/monday at 5 pm/i.test(userText)) {
+          tc = { function: { name: 'workflow_control', arguments: { action: 'reschedule', name: 'Phase 18 Approval Digest', schedule: 'Move this to Monday at 5 PM.' } } };
+        } else if (/tuesday at 9:30 am/i.test(userText)) {
+          tc = { function: { name: 'workflow_control', arguments: { action: 'reschedule', name: 'Phase 18 Approval Digest', schedule: 'Move this to Tuesday at 9:30 AM.' } } };
+        } else if (/delete/i.test(userText)) {
+          tc = { function: { name: 'workflow_control', arguments: { action: 'delete', name: 'Phase 18 Approval Digest' } } };
+        }
+        if (tc) {
+          res.end(JSON.stringify({ message: { role: 'assistant', content: '', tool_calls: [tc] }, done: true }) + '\n');
+        } else {
+          res.end(JSON.stringify({ message: { role: 'assistant', content: 'Ready.' }, done: true }) + '\n');
+        }
+      });
+    });
+    await new Promise((r) => simOllama.listen(0, '127.0.0.1', r));
+    const simUrl = `http://127.0.0.1:${simOllama.address().port}`;
+    try {
+      await stopBackend(backend);
+      backend = startBackend({ port, dataDir, workspaceDir, ollamaUrl: simUrl, ollamaModel: 'simulated-phase18' });
+      await waitForHealth(base);
+
+      const p18WfRes = await fetch(`${base}/api/workflows`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Phase 18 Approval Digest',
+          trigger: 'every Friday at 17:00',
+          enabled: true,
+          steps: [{ id: 's1', action: 'tasks.list', params: {} }],
+        }),
+      });
+      assert.equal(p18WfRes.status, 201);
+      const p18Wf = (await p18WfRes.json()).workflow;
+
+      const appPage = await context.newPage();
+      activePage = appPage;
+      appPage.on('pageerror', (e) => errors.push(`phase18-approval: ${e.message}`));
+      await appPage.addInitScript(() => {
+        try { localStorage.setItem('pinch.session', `e2e-p18-${Date.now()}`); } catch {}
+      });
+      await appPage.goto(`${base}/index.html`, { waitUntil: 'domcontentloaded' });
+      await appPage.locator('.qz-starter').first().waitFor({ state: 'visible' });
+      if (screenshotDir) await appPage.screenshot({ path: path.join(screenshotDir, 'e2e-phase18-empty-starters.png'), fullPage: false });
+
+      // 1. Request reschedule to Monday 5 PM -> verify visible approval dialog -> click DENY
+      await appPage.locator('#input').fill('Please reschedule Phase 18 Approval Digest to Monday at 5 PM.');
+      await appPage.locator('#send').click();
+      const dlg1 = appPage.locator('[role="alertdialog"]').first();
+      await dlg1.waitFor({ state: 'visible' });
+      const dlg1Text = await dlg1.textContent();
+      assert.match(dlg1Text, /Previous schedule: weekly on fri at 17:00/);
+      assert.match(dlg1Text, /Proposed schedule: weekly on mon at 17:00/);
+      assert.match(dlg1Text, /Timezone:/);
+      assert.match(dlg1Text, /Next occurrence:/);
+      if (screenshotDir) await appPage.screenshot({ path: path.join(screenshotDir, 'e2e-phase18-approval-reschedule.png'), fullPage: false });
+      await dlg1.getByRole('button', { name: 'Deny' }).click();
+      await dlg1.waitFor({ state: 'hidden' });
+      await appPage.waitForFunction(() => document.querySelector('#send')?.textContent !== '■');
+      const afterDenyWf = (await (await fetch(`${base}/api/workflows`)).json()).workflows.find((w) => w.id === p18Wf.id);
+      assert.equal(afterDenyWf.trigger.day, 5, 'Rejected reschedule must keep Friday');
+      assert.equal(afterDenyWf.trigger.minuteOfDay, 1020);
+      assert.equal(afterDenyWf.version, p18Wf.version);
+
+      // 2. Request second valid reschedule to Tuesday 9:30 AM -> click ALLOW
+      await appPage.locator('#input').fill('Please reschedule Phase 18 Approval Digest to Tuesday at 9:30 AM.');
+      await appPage.locator('#send').click();
+      const dlg2 = appPage.locator('[role="alertdialog"]').first();
+      await dlg2.waitFor({ state: 'visible' });
+      assert.match(await dlg2.textContent(), /Proposed schedule: weekly on tue at 09:30/);
+      await dlg2.getByRole('button', { name: 'Allow' }).click();
+      await dlg2.waitFor({ state: 'hidden' });
+      await appPage.waitForFunction(() => document.querySelector('#send')?.textContent !== '■');
+      const afterAllowWf = (await (await fetch(`${base}/api/workflows`)).json()).workflows.find((w) => w.id === p18Wf.id);
+      assert.equal(afterAllowWf.trigger.day, 2, 'Approved reschedule must persist Tuesday');
+      assert.equal(afterAllowWf.trigger.minuteOfDay, 570);
+      assert.ok(afterAllowWf.nextRunAt, 'Approved reschedule must persist nextRunAt');
+
+      // 3. Request deletion -> verify destructive dialog -> click DENY
+      await appPage.locator('#input').fill('Please delete Phase 18 Approval Digest.');
+      await appPage.locator('#send').click();
+      const dlg3 = appPage.locator('[role="alertdialog"]').first();
+      await dlg3.waitFor({ state: 'visible' });
+      assert.match(await dlg3.textContent(), /DESTRUCTIVE/i);
+      if (screenshotDir) await appPage.screenshot({ path: path.join(screenshotDir, 'e2e-phase18-approval-delete.png'), fullPage: false });
+      await dlg3.getByRole('button', { name: 'Deny' }).click();
+      await dlg3.waitFor({ state: 'hidden' });
+      await appPage.waitForFunction(() => document.querySelector('#send')?.textContent !== '■');
+
+      // 4. Restart backend and verify Tuesday 09:30 + nextRunAt + workflow survived
+      await stopBackend(backend);
+      backend = startBackend({ port, dataDir, workspaceDir });
+      await waitForHealth(base);
+      const afterRestartP18 = (await (await fetch(`${base}/api/workflows`)).json()).workflows.find((w) => w.id === p18Wf.id);
+      assert.ok(afterRestartP18, 'Rejected deletion must survive restart');
+      assert.equal(afterRestartP18.trigger.day, 2);
+      assert.equal(afterRestartP18.trigger.minuteOfDay, 570);
+      assert.ok(afterRestartP18.nextRunAt);
+      await appPage.close();
+      activePage = chat;
+    } finally {
+      await new Promise((r) => simOllama.close(r));
+    }
+
+    passed.push('Phase 17/18 Journeys A/B/C: real Chromium + restarted backend tasks, exact-timestamp reminders, strict reschedule HTTP guards, and full conversational approval UI (deny reschedule -> approve reschedule -> deny delete -> restart) using clearly labeled simulated Ollama provider');
 
     assert.deepEqual(errors, [], `pageerrors: ${errors.join('; ')}`);
     await context.tracing.stop();
