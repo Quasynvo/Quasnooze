@@ -88,6 +88,23 @@ export function parseClock(text) {
     return { h, m: min };
   }
 
+  // Spoken hour-minute clock: "five thirty pm", "nine fifteen", "six forty five in the evening"
+  const MIN_WORDS = {
+    ten: 10, fifteen: 15, twenty: 20, thirty: 30, forty: 40, fifty: 50,
+    "twenty five": 25, "thirty five": 35, "forty five": 45, "fifty five": 55,
+  };
+  const hmMatch = /\b(?:at\s+|by\s+)?(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(forty\s+five|thirty\s+five|twenty\s+five|fifty\s+five|fifteen|twenty|thirty|forty|fifty|ten)\s*(am|pm)?\b/.exec(t);
+  if (hmMatch) {
+    let h = CLOCK_WORDS[hmMatch[1]];
+    const minKey = hmMatch[2].replace(/\s+/g, " ");
+    const min = MIN_WORDS[minKey];
+    const mer = hmMatch[3];
+    if (mer === "pm" && h < 12) h += 12;
+    else if (mer === "am" && h === 12) h = 0;
+    else if (!mer) h = applyDayPartQualifier(h, t);
+    return { h, m: min };
+  }
+
   // Word-number clock: "at six", "evening at six", "morning at nine"
   const wordMatch = /\b(?:at\s+|by\s+)?(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s*(am|pm)?\b/.exec(t);
   if (wordMatch) {
@@ -341,7 +358,7 @@ export function parseWhen(phrase, now = new Date(), opts = {}) {
   // ── "at 6pm", "by 18:30", bare "6pm", "noon", "half past six", "quarter to seven" ──
   const atMatch = /\b(?:at|by)\s+(\S.*)$/.exec(raw);
   const clockSource = atMatch ? atMatch[1] : raw;
-  const looksLikeTime = /(\d{1,2}:\d{2})|(\d{1,2}\s*(?:am|pm))\b|\b(noon|midnight)\b|\b(half|quarter)\s+(past|to)\b/.test(clockSource);
+  const looksLikeTime = /(\d{1,2}:\d{2})|(\d{1,2}\s*(?:am|pm))\b|\b(noon|midnight)\b|\b(half|quarter)\s+(past|to)\b|\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(forty\s+five|thirty\s+five|twenty\s+five|fifty\s+five|fifteen|twenty|thirty|forty|fifty|ten)\b/.test(clockSource);
   if (looksLikeTime) {
     const clock = parseClock(clockSource);
     if (clock) {

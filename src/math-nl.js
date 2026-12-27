@@ -69,13 +69,72 @@ function assertUnitConsistency(a, b) {
   return a.currency || b.currency || null;
 }
 
+const WORD_SMALL = Object.freeze({
+  zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9,
+  ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16,
+  seventeen: 17, eighteen: 18, nineteen: 19,
+});
+const WORD_TENS = Object.freeze({
+  twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90,
+});
+const WORD_SCALES = Object.freeze({
+  hundred: 100, thousand: 1_000, lakh: 100_000, lakhs: 100_000, lac: 100_000, lacs: 100_000,
+  crore: 10_000_000, crores: 10_000_000,
+});
+
+/**
+ * Convert contiguous spoken English number phrases into digits while preserving
+ * surrounding operators/keywords (e.g. "eighteen percent of twelve thousand five
+ * hundred" -> "18% of 12500").
+ */
+function normalizeSpokenNumbers(text) {
+  const words = String(text || "").replace(/\bpercent(?:age)?\b/gi, (m) => (m.toLowerCase() === "percentage" ? "percentage" : "%")).split(/\s+/);
+  const out = [];
+  let i = 0;
+  while (i < words.length) {
+    let total = 0;
+    let current = 0;
+    let consumed = 0;
+    let j = i;
+    while (j < words.length) {
+      const clean = words[j].toLowerCase().replace(/[.,]+$/g, "");
+      if (Object.hasOwn(WORD_SMALL, clean)) {
+        current += WORD_SMALL[clean];
+        consumed++;
+        j++;
+      } else if (Object.hasOwn(WORD_TENS, clean)) {
+        current += WORD_TENS[clean];
+        consumed++;
+        j++;
+      } else if (Object.hasOwn(WORD_SCALES, clean) && consumed > 0) {
+        const scale = WORD_SCALES[clean];
+        if (scale === 100) current = (current || 1) * 100;
+        else { total += (current || 1) * scale; current = 0; }
+        consumed++;
+        j++;
+      } else {
+        break;
+      }
+    }
+    if (consumed > 0) {
+      out.push(String(total + current));
+      i = j;
+    } else {
+      out.push(words[i]);
+      i++;
+    }
+  }
+  return out.join(" ").replace(/\s+%/g, "%");
+}
+
 function stripOuterPunct(raw) {
-  return String(raw || "")
+  const base = String(raw || "")
     .trim()
     .replace(/^(?:please\s+|can\s+you\s+|could\s+you\s+|calculate\s+|compute\s+|find\s+)/i, "")
     .replace(/^(?:what\s+is\s+|what's\s+)/i, "")
     .replace(/[?.!]+$/g, "")
     .trim();
+  return normalizeSpokenNumbers(base);
 }
 
 /**
