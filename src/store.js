@@ -202,6 +202,17 @@ function ensureDataDir() {
   dataDirReady = true;
 }
 
+/**
+ * The lock file records only what this process generated: pid, wall clock, boot
+ * epoch and a random token.
+ *
+ * The human label ("tasks", "session-ab12.json") is deliberately *not* written.
+ * It comes from a path, and a path can come from a request — a session id, a
+ * document name — so persisting it would put request-derived text into a file,
+ * which is what CodeQL rightly flags as "network data written to file"
+ * (`js/http-to-file-access`). The label stays in memory, where it is only ever
+ * used in an error message this process prints about itself.
+ */
 function createLockFile(payload) {
   const tmp = `${LOCK_FILE}.${process.pid}.${payload.token}.tmp`;
   writeFileSync(tmp, JSON.stringify(payload), { mode: 0o600 });
@@ -238,9 +249,10 @@ function acquireLockSync(label) {
         startedAt: new Date().toISOString(),
         bootEpoch: bootEpoch(),
         token: randomBytes(8).toString("hex"),
-        label,
+        label, // in memory only — see createLockFile()
       };
-      createLockFile(payload);
+      const onDisk = { pid: payload.pid, startedAt: payload.startedAt, bootEpoch: payload.bootEpoch, token: payload.token };
+      createLockFile(onDisk);
       try { payload.ino = statSync(LOCK_FILE).ino; } catch { payload.ino = null; }
       lockOwned = payload;
       lockDepth = 1;
