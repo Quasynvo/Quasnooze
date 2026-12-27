@@ -19,6 +19,7 @@ import { closeSync, existsSync, fsyncSync, fstatSync, mkdirSync, openSync, readS
 import { dirname, join, resolve } from "node:path";
 import { isProtectedPath, isSensitiveEnvFile, isWithin } from "./path-containment.js";
 import { DAYS, parseCadence } from "./schedules.js";
+import { parseWhen, detectDstGap, formatClock } from "./timeparse.js";
 import {
   zonedWallParts,
   zonedWallToUtcMs,
@@ -252,8 +253,11 @@ function parseClockTime(text, defaultMinutes = 540) {
     if (h < 12) h += 12;
   } else if (mer === "am") {
     if (h === 12) h = 0;
+  } else if (m[2] !== undefined && (m[1].length === 2 && m[1].startsWith("0") || h === 0 || h > 12)) {
+    // Explicit 24-hour clock format like "09:00", "00:30", or "17:00" is unambiguous.
+    return { minuteOfDay: h * 60 + mins, ambiguous: false };
   } else if (h >= 1 && h <= 12) {
-    // Bare hour 1..12 without AM/PM and without 24h context (e.g. "at 7") is genuinely ambiguous.
+    // Bare hour 1..12 without AM/PM and without leading-zero 24h format (e.g. "at 7", "at 9") is genuinely ambiguous.
     return { minuteOfDay: h * 60 + mins, ambiguous: true };
   }
   return { minuteOfDay: h * 60 + mins, ambiguous: false };
@@ -333,6 +337,139 @@ export function parseNaturalSchedule(rawText) {
   }
 
   return { trigger: { kind: "manual", label: "Manual" }, ambiguousTime: false };
+}
+
+/**
+ * Strict schedule parser for workflow rescheduling & updates.
+ * Unlike parseTrigger(), this NEVER silently degrades an unrecognized or
+ * unsupported phrase to `kind: "manual"`. Manual conversion requires explicit intent.
+ */
+export function parseScheduleStrict(rawText, { fallbackTimezone = "", now = new Date() } = {}) {
+  const text = String(rawText || "").trim();
+  if (!text) {
+    return { ok: false, needsClarification: true, reason: "empty_schedule", message: "Specify when the workflow should run (for example, 'every Monday at 5 PM' or 'manual')." };
+  }
+  const lower = text.toLowerCase();
+
+  // Explicit timezone validation: reject phrases claiming an invalid zone or containing an unknown Area/Location IANA token.
+  if (/\binvalid\s+time\s*zone\b/i.test(lower)) {
+    return { ok: false, needsClarification: true, reason: "invalid_timezone", message: `That timezone is not valid. Keeping the existing schedule unchanged.` };
+  }
+  const explicitIana = text.match(/\b([A-Z][a-z]+(?:\/[A-Za-z_]+){1,2})\b/);
+  if (explicitIana) {
+    try {
+      Intl.DateTimeFormat(undefined, { timeZone: explicitIana[1] });
+    } catch {
+      return { ok: false, needsClarification: true, reason: "invalid_timezone", message: `"${explicitIana[1]}" is not a valid IANA timezone. Keeping the existing schedule unchanged.` };
+    }
+  }
+
+  // Explicit manual conversion ONLY.
+  if (/^(?:manual|(?:change|switch|set|convert|make)\s+(?:this|it|the\s+schedule)?\s*(?:to\s+)?manual)\s*\.?$/i.test(text)) {
+    return { ok: true, explicitManual: true, trigger: { kind: "manual", label: "Manual" } };
+  }
+  if (/^(?:startup|on\s+start|when\s+app\s+starts)\s*\.?$/i.test(text)) {
+    return { ok: true, trigger: { kind: "startup", label: "On startup" } };
+  }
+
+  // Reject unsupported ordinal/biweekly/quarterly recurrences rather than dropping them.
+  if (/\bevery\s+(?:first|second|third|fourth|last|\d+(?:st|nd|rd|th)|other)\b|\bbi-?weekly\b|\bquarterly\b/i.test(lower)) {
+    return {
+      ok: false,
+      needsClarification: true,
+      reason: "unsupported_recurrence",
+      message: `I don't support "${text}" yet (only daily, weekdays, weekends, weekly on named days, monthly on day 1–28, one-time dates, or manual). Existing schedule unchanged.`,
+    };
+  }
+
+  const resolvedFallbackTz = fallbackTimezone || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  const nat = parseNaturalSchedule(text);
+  if (nat.trigger.kind !== "manual") {
+    if (nat.ambiguousTime) {
+      return {
+        ok: false,
+        needsClarification: true,
+        reason: "ambiguous_time",
+        message: `Did you mean AM or PM for "${text}"? Please clarify (for example, "9 AM" or "9 PM"). Existing schedule unchanged.`,
+      };
+    }
+    const tz = nat.trigger.timezone || resolvedFallbackTz;
+    return { ok: true, trigger: { ...nat.trigger, timezone: tz, label: nat.trigger.timezone ? nat.trigger.label : `${nat.trigger.label}` } };
+  }
+
+  // Explicit single-weekday move phrases like "Move this to Monday at 5 PM."
+  const moveDay = lower.match(/\b(?:move|change|reschedule|set|run)(?:\s+(?:this|it|that|the\s+schedule))?\s+(?:to|on|for)\s+(sun|mon|tue|wed|thu|fri|sat)[a-z]*\b/i);
+  if (moveDay) {
+    const dayIdx = DAYS.indexOf(moveDay[1].slice(0, 3).toLowerCase());
+    if (dayIdx >= 0) {
+      const t = parseClockTime(text, 540);
+      if (t.ambiguous) {
+        return {
+          ok: false,
+          needsClarification: true,
+          reason: "ambiguous_time",
+          message: `Did you mean AM or PM for "${text}"? Please clarify (for example, "5 PM" or "5 AM"). Existing schedule unchanged.`,
+        };
+      }
+      const explicitTz = extractSupportedTimezone(text);
+      const tz = explicitTz || resolvedFallbackTz;
+      const tzSuffix = explicitTz ? ` ${explicitTz}` : "";
+      return {
+        ok: true,
+        trigger: { kind: "weekly", day: dayIdx, minuteOfDay: t.minuteOfDay, timezone: tz, label: `weekly on ${DAYS[dayIdx]} at ${fmtMinutes(t.minuteOfDay)}${tzSuffix}` },
+      };
+    }
+  }
+
+  // Standard cadence syntax like "weekly on fri at 18:00" or "daily at 09:00".
+  const cad = parseCadence(text);
+  if (cad) {
+    const tz = extractSupportedTimezone(text) || resolvedFallbackTz;
+    if (cad.kind === "daily") return { ok: true, trigger: { kind: "daily", minuteOfDay: cad.minuteOfDay, timezone: tz, label: cad.label } };
+    if (cad.kind === "weekly") return { ok: true, trigger: { kind: "weekly", day: cad.day, minuteOfDay: cad.minuteOfDay, timezone: tz, label: cad.label } };
+  }
+
+  // One-off future date/time phrases like "Run it tomorrow evening."
+  const oneOff = parseWhen(text, now, { timeZone: resolvedFallbackTz });
+  if (oneOff && oneOff.at instanceof Date && Number.isFinite(oneOff.at.getTime())) {
+    if (oneOff.ambiguous) {
+      return {
+        ok: false,
+        needsClarification: true,
+        reason: "dst_ambiguous",
+        message: `That time occurs twice in ${resolvedFallbackTz} due to daylight saving time. Please pick an explicit offset or another time. Existing schedule unchanged.`,
+      };
+    }
+    if (oneOff.at.getTime() <= now.getTime()) {
+      return {
+        ok: false,
+        needsClarification: true,
+        reason: "past_time",
+        message: `That time has already passed. Pick a future date and time. Existing schedule unchanged.`,
+      };
+    }
+    const tz = extractSupportedTimezone(text) || resolvedFallbackTz;
+    return {
+      ok: true,
+      trigger: { kind: "once", at: oneOff.at.toISOString(), timezone: tz, label: `once at ${formatClock(oneOff.at, tz)}` },
+    };
+  }
+  const gap = detectDstGap(text, now, { timeZone: resolvedFallbackTz });
+  if (gap) {
+    return {
+      ok: false,
+      needsClarification: true,
+      reason: "dst_gap",
+      message: `${gap.wallTime} on ${gap.date} does not exist in ${gap.timeZone} because clocks spring forward. Please pick another time. Existing schedule unchanged.`,
+    };
+  }
+
+  return {
+    ok: false,
+    needsClarification: true,
+    reason: "unrecognized_schedule",
+    message: `I couldn't recognize "${text}" as a schedule, so I kept the existing schedule unchanged. Try "every Monday at 5 PM", "weekdays at 9 AM", "tomorrow evening", or "change this to manual".`,
+  };
 }
 
 export function parseTrigger(raw) {
@@ -771,7 +908,13 @@ export function createWorkflowEngine({
       structural = true;
     }
     if (patch.trigger !== undefined) {
-      wf.trigger = parseTrigger(patch.trigger);
+      if (typeof patch.trigger === "string") {
+        const strict = parseScheduleStrict(patch.trigger, { fallbackTimezone: wf.trigger?.timezone || "", now: new Date(nowMs) });
+        if (!strict.ok) throw new Error(strict.message);
+        wf.trigger = strict.trigger;
+      } else {
+        wf.trigger = parseTrigger(patch.trigger);
+      }
       structural = true;
     }
     if (typeof patch.reviewed === "boolean") wf.reviewed = patch.reviewed;

@@ -9,6 +9,8 @@
  * user-facing summaries backed by independent verification receipts.
  */
 import { TOOL_MAP, DANGEROUS, registerTool } from "./tools.js";
+import { config } from "./config.js";
+import { parseScheduleStrict } from "./workflows.js";
 import { parseIndianAmount, formatInr } from "./indian-context.js";
 import { resolveCalendarDateRange, stripDateRangeBoilerplate } from "./timezone.js";
 
@@ -826,15 +828,49 @@ export function buildFlagshipTools({
             }
             if (action === "reschedule") {
               const schedText = String(schedule || "").trim();
-              if (!schedText) return { ok: false, needsClarification: true, output: `When should "${wf.name}" run?` };
+              if (!schedText) return { ok: false, needsClarification: true, output: `When should "${wf.name}" run? Existing schedule (${wf.trigger?.label || "manual"}) is unchanged.` };
               const previousLabel = wf.trigger?.label || "manual";
-              const updated = workflowStudio.updateWorkflow(wf.id, { trigger: schedText }, `Rescheduled from "${previousLabel}" to "${schedText}"`);
-              const verified = verifyOverview().find((w) => w.id === wf.id);
-              if (!verified || verified.version !== updated.version) return { ok: false, output: `Could not verify reschedule of "${wf.name}".` };
+              const previousEnabled = Boolean(wf.enabled);
+              const fallbackTz = wf.trigger?.timezone || config.timezone;
+              const parsed = parseScheduleStrict(schedText, { fallbackTimezone: fallbackTz });
+              if (!parsed.ok) {
+                return {
+                  ok: false,
+                  needsClarification: Boolean(parsed.needsClarification),
+                  reason: parsed.reason,
+                  output: parsed.message,
+                };
+              }
+              const updated = workflowStudio.updateWorkflow(
+                wf.id,
+                { trigger: parsed.trigger },
+                `Rescheduled from "${previousLabel}" to "${parsed.trigger.label}"`,
+              );
+              const ovAfter = workflowStudio.getOverview();
+              const verified = (Array.isArray(ovAfter?.workflows) ? ovAfter.workflows : []).find((w) => w.id === wf.id);
+              const expectedNextRun = Boolean(verified?.enabled && !ovAfter?.schedulesPaused && parsed.trigger.kind !== "manual" && parsed.trigger.kind !== "startup");
+              if (
+                !verified
+                || verified.trigger?.kind !== parsed.trigger.kind
+                || verified.trigger?.label !== parsed.trigger.label
+                || (parsed.trigger.timezone && verified.trigger?.timezone !== parsed.trigger.timezone)
+                || Boolean(verified.enabled) !== previousEnabled
+                || (expectedNextRun && !verified.nextRunAt)
+              ) {
+                return { ok: false, output: `Could not verify the updated schedule for "${wf.name}" on disk.` };
+              }
+              const nextNote = verified.nextRunAt ? ` Next run: ${verified.nextRunAt}.` : (verified.enabled ? "" : " (Workflow remains paused.)");
               return {
                 ok: true,
-                output: `Rescheduled "${updated.name}" (${updated.id}) from ${previousLabel} to ${verified.trigger?.label || schedText}.`,
-                data: { workflowId: updated.id, previousSchedule: previousLabel, trigger: verified.trigger, version: verified.version },
+                output: `Rescheduled "${verified.name}" (${verified.id}) from ${previousLabel} to ${verified.trigger.label}${verified.trigger.timezone ? ` [${verified.trigger.timezone}]` : ""}.${nextNote}`,
+                data: {
+                  workflowId: verified.id,
+                  previousSchedule: previousLabel,
+                  trigger: verified.trigger,
+                  enabled: verified.enabled,
+                  nextRunAt: verified.nextRunAt,
+                  version: verified.version,
+                },
               };
             }
             if (action === "delete") {

@@ -26,7 +26,7 @@ import {
   addReminder, loadReminders, updateReminder, pendingReminders, removeReminder,
   loadFileJournal, appendFileJournal, updateFileJournalEntry,
 } from "./store.js";
-import { parseWhen, humaniseDuration, formatClock, formatClockWithOffset, detectDstGap } from "./timeparse.js";
+import { parseWhen, parseStrictIsoOffset, humaniseDuration, formatClock, formatClockWithOffset, detectDstGap } from "./timeparse.js";
 import { zonedWallParts, zonedWallToUtcDetailed } from "./timezone.js";
 import { addSchedule, listSchedules, deleteSchedule } from "./schedules.js";
 import { FRESH_APPROVAL_TOOLS, SESSION_GRANTABLE_SYSTEM_CONTROL } from "./risk.js";
@@ -2607,38 +2607,116 @@ export const TOOLS = [
       type: "object",
       properties: {
         title: stringProp("Task title"),
+        due: stringProp("Due date/time"),
         allowDuplicate: { type: "boolean" },
+        occurrence: { type: "string", enum: ["first", "second"] },
       },
       required: ["title"],
     },
-    async run({ title, allowDuplicate = false }, ctx = {}) {
+    async run({ title, due = "", allowDuplicate = false, occurrence = "" }, ctx = {}) {
       const cleanTitle = String(title).trim().slice(0, 200);
       if (!cleanTitle) return { ok: false, output: "Task title cannot be empty." };
+      const tz = config.timezone;
+      let dueAt;
+      let dueLabel = "";
+      if (typeof due === "string" && due.trim()) {
+        const rawDue = due.trim();
+        const looksIso = /^\d{4}-\d{2}-\d{2}/.test(rawDue);
+        const isoCheck = looksIso ? parseStrictIsoOffset(rawDue, { exact: true }) : null;
+        if (looksIso) {
+          if (!isoCheck?.valid || isoCheck.utcMs <= Date.now()) {
+            return {
+              ok: false,
+              needsClarification: true,
+              output: `Task due date "${rawDue}" must be a valid future ISO date/time with timezone offset.`,
+            };
+          }
+          dueAt = new Date(isoCheck.utcMs).toISOString();
+          dueLabel = ` (due ${formatClock(new Date(isoCheck.utcMs), tz)})`;
+        } else {
+          const parsed = parseWhen(rawDue, new Date(), { timeZone: tz });
+          if (!parsed) {
+            const gap = detectDstGap(rawDue, new Date(), { timeZone: tz });
+            if (gap) {
+              return {
+                ok: false,
+                needsClarification: true,
+                output: `${gap.wallTime} on ${gap.date} does not exist in ${gap.timeZone} because clocks spring forward for daylight saving time. Please pick another time.`,
+              };
+            }
+            return {
+              ok: false,
+              needsClarification: true,
+              output: `I could not understand "${rawDue}" as a due date/time. No task was added. Please restate it (e.g. "tomorrow at 10 AM" or "Friday at 4 PM").`,
+            };
+          }
+          let chosenAt = parsed.at;
+          const occ = String(occurrence || "").trim().toLowerCase();
+          if (parsed.ambiguous && parsed.secondAt) {
+            if (occ === "first") chosenAt = parsed.at;
+            else if (occ === "second") chosenAt = parsed.secondAt;
+            else {
+              return {
+                ok: false,
+                needsClarification: true,
+                output: `That time occurs twice in ${tz} due to daylight saving time:\n- First: ${formatClockWithOffset(parsed.at, tz)}\n- Second: ${formatClockWithOffset(parsed.secondAt, tz)}\nWhich occurrence should I use?`,
+              };
+            }
+          }
+          if (chosenAt.getTime() <= Date.now()) {
+            return {
+              ok: false,
+              needsClarification: true,
+              output: `${formatClockWithOffset(chosenAt, tz)} has already passed. Pick a future date and time.`,
+            };
+          }
+          dueAt = chosenAt.toISOString();
+          dueLabel = ` (due ${(parsed.ambiguous || occ) ? formatClockWithOffset(chosenAt, tz) : formatClock(chosenAt, tz)})`;
+        }
+      }
       if (ctx?.numericCorrection?.tool === "add_task") {
         const original = loadTasks().find((task) => task.id === ctx.numericCorrection.recordId);
         if (!original) return { ok: false, output: "The original task no longer exists; no duplicate was created." };
-        const task = { ...original, title: cleanTitle };
+        const task = { ...original, title: cleanTitle, ...(dueAt ? { dueAt } : {}), updatedAt: new Date().toISOString() };
         saveTask(task);
-        return { ok: true, output: `Updated task: ${task.title}`, recordId: task.id };
+        return { ok: true, output: `Updated task: ${task.title}${dueLabel}`, recordId: task.id };
       }
-      const existingOpen = allowDuplicate ? null : loadTasks().find(
-        (t) => !t.done && !t.cancelled && !t.dueAt && String(t.title || "").trim().toLowerCase() === cleanTitle.toLowerCase(),
-      );
+      const dueBucket = dueAt ? Math.floor(Date.parse(dueAt) / 60_000) : null;
+      const existingOpen = allowDuplicate ? null : loadTasks().find((t) => {
+        if (t.done || t.cancelled) return false;
+        if (String(t.title || "").trim().toLowerCase() !== cleanTitle.toLowerCase()) return false;
+        const otherBucket = t.dueAt ? Math.floor(Date.parse(t.dueAt) / 60_000) : null;
+        return otherBucket === dueBucket;
+      });
       if (existingOpen) {
         return {
           ok: true,
           duplicate: true,
-          output: `You already have an open task "${existingOpen.title}" — no duplicate was added. Say if you want a separate copy.`,
+          output: `You already have an open task "${existingOpen.title}"${existingOpen.dueAt ? ` (due ${formatClock(new Date(existingOpen.dueAt), tz)})` : ""} — no duplicate was added. Say if you want a separate copy.`,
           recordId: existingOpen.id,
         };
       }
-      const task = { id: `t_${Date.now()}_${randomBytes(3).toString("hex")}`, title: cleanTitle, done: false, cancelled: false, at: new Date().toISOString() };
+      const nowIso = new Date().toISOString();
+      const task = {
+        id: `t_${Date.now()}_${randomBytes(3).toString("hex")}`,
+        title: cleanTitle,
+        done: false,
+        cancelled: false,
+        ...(dueAt ? { dueAt } : {}),
+        at: nowIso,
+      };
       saveTask(task);
       const persisted = loadTasks().find((t) => t.id === task.id);
-      if (!persisted || persisted.title !== cleanTitle || persisted.done !== false || persisted.cancelled === true) {
+      if (
+        !persisted
+        || persisted.title !== cleanTitle
+        || persisted.done !== false
+        || persisted.cancelled === true
+        || (dueAt !== undefined && persisted.dueAt !== dueAt)
+      ) {
         return { ok: false, output: "Task save could not be verified on disk." };
       }
-      return { ok: true, output: `Added task: ${persisted.title}`, recordId: persisted.id };
+      return { ok: true, output: `Added task: ${persisted.title}${dueLabel}`, recordId: persisted.id, data: persisted };
     },
   },
   {
