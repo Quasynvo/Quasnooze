@@ -160,7 +160,7 @@ export function classifyTurnIntent(rawText) {
 
   // 3. Explicit negation / non-mutation guards anywhere in the clause.
   const hasNegatedVerb =
-    /\b(?:don'?t|do\s+not|must\s+not|never|shouldn'?t|no)\s+(?:delete|remove|move|rename|trash|write|change|modify|edit|touch|execute|run|save|cancel|stop|pause|update|complete|reopen|apply|alter)\b/.test(t)
+    /\b(?:don'?t|do\s+not|must\s+not|never|shouldn'?t|no)\s+(?:(?:actually|really|just|silently|automatically|ever|yet|please)\s+)*(?:delete|remove|move|rename|trash|write|change|modify|edit|touch|execute|run|save|cancel|stop|pause|update|complete|reopen|apply|alter)\b/.test(t)
     || /\bdon'?t\s+want\s+(?:you\s+)?to\s+(?:delete|remove|move|rename|trash|write|change|modify|edit|touch|execute|run|save|cancel|alter)\b/.test(t)
     || /\bleave\s+(?:everything|all(?:\s+files|\s+documents)?|it|them|this|that)\s+(?:alone|untouched|as\s+is|unchanged)\b/.test(t)
     || /\bwithout\s+(?:running|executing|modifying|changing|deleting|moving|touching|applying|saving)\b/.test(t)
