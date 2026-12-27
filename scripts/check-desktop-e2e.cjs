@@ -285,6 +285,107 @@ function readJsonFile(filePath, fallback) {
     await voicePage.close();
     passed.push('Phase 3.5: Prior browser consent in /voice.html cannot override local-only mode');
 
+    // Phase 21.1: Real Chromium voice lifecycle races, stale callbacks, abort-on-stop & cross-tab localOnly flip
+    {
+      const prevCal = await (await fetch(`${base}/api/voice/calibration`)).json();
+      await fetch(`${base}/api/voice/calibration`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ...(prevCal.profile || prevCal), localOnly: false }),
+      });
+      const lcPage = await context.newPage();
+      activePage = lcPage;
+      let chatPostCount = 0;
+      lcPage.on('request', (req) => {
+        if (req.method() === 'POST' && new URL(req.url()).pathname === '/api/chat') chatPostCount++;
+      });
+      lcPage.on('pageerror', (e) => errors.push(`voice.html lifecycle: ${e.message}`));
+      await lcPage.addInitScript(() => {
+        window.__srInstances = [];
+        window.__aborts = 0;
+        window.SpeechRecognition = class FakeSR {
+          constructor() {
+            this.started = false;
+            window.__srInstances.push(this);
+          }
+          start() { this.started = true; }
+          stop() { /* must not be used on cancel */ }
+          abort() { window.__aborts++; }
+        };
+        sessionStorage.setItem('quasnooze.voice.speech-consent', 'yes');
+      });
+      try {
+        await lcPage.goto(`${base}/voice.html`);
+        await lcPage.waitForLoadState('networkidle');
+        // Double-click mic -> only one recognition session starts.
+        await lcPage.locator('#mic').click();
+        await lcPage.locator('#mic').click();
+        await lcPage.waitForTimeout(80);
+        // After click #1 starts and click #2 stops, abort must have fired and zero chat posts happened.
+        const firstCheck = await lcPage.evaluate(() => ({
+          instances: window.__srInstances.length,
+          aborts: window.__aborts,
+          pressed: document.querySelector('#mic').getAttribute('aria-pressed'),
+          voiceState: document.querySelector('#status').dataset.voiceState,
+        }));
+        assert.equal(firstCheck.instances, 1, 'rapid double-click must not create overlapping recognition sessions');
+        assert.ok(firstCheck.aborts >= 1, 'stopping must call abort()');
+        assert.equal(firstCheck.pressed, 'false');
+        assert.equal(firstCheck.voiceState, 'CANCELLED');
+
+        // Stale final onresult from cancelled session must NOT submit /api/chat.
+        await lcPage.evaluate(() => {
+          const stale = window.__srInstances[0];
+          stale.onresult?.({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: 'delete everything stale', confidence: 0.99 } }] });
+          stale.onerror?.({ error: 'network' });
+          stale.onend?.();
+        });
+        await lcPage.waitForTimeout(80);
+        assert.equal(chatPostCount, 0, 'stale onresult after stop must never submit /api/chat');
+
+        // Run 4 more start -> stop -> stale callback cycles.
+        for (let i = 0; i < 4; i++) {
+          await lcPage.locator('#mic').click();
+          await lcPage.waitForTimeout(30);
+          await lcPage.locator('#stop').click();
+          await lcPage.waitForTimeout(20);
+          await lcPage.evaluate((idx) => {
+            const inst = window.__srInstances[idx];
+            inst?.onresult?.({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: `stale cycle ${idx}`, confidence: 0.9 } }] });
+            inst?.onerror?.({ error: 'audio-capture' });
+          }, i + 1);
+        }
+        await lcPage.waitForTimeout(80);
+        assert.equal(chatPostCount, 0, 'repeated start/stop/stale cycles must submit zero unintended requests');
+
+        // Cross-tab localOnly: true flip while actively listening must abort recognition.
+        await lcPage.locator('#mic').click();
+        await lcPage.waitForTimeout(40);
+        assert.equal(await lcPage.locator('#mic').getAttribute('aria-pressed'), 'true');
+        await fetch(`${base}/api/voice/calibration`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ ...(prevCal.profile || prevCal), localOnly: true }),
+        });
+        await lcPage.evaluate(() => {
+          window.dispatchEvent(new StorageEvent('storage', { key: 'quasnooze.voice.calibration', newValue: JSON.stringify({ localOnly: true }) }));
+        });
+        await lcPage.waitForTimeout(200);
+        assert.equal(await lcPage.locator('#mic').getAttribute('aria-pressed'), 'false', 'cross-tab localOnly flip must stop active listening');
+        // Editable transcript review input remains accessible as fallback.
+        await lcPage.locator('#message').fill('Call Ranjith at nine fifteen.');
+        assert.equal(await lcPage.locator('#message').inputValue(), 'Call Ranjith at nine fifteen.');
+      } finally {
+        await lcPage.close();
+        await fetch(`${base}/api/voice/calibration`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ ...(prevCal.profile || prevCal), localOnly: true }),
+        });
+      }
+      passed.push('Phase 21.1: Real Chromium voice lifecycle (double-click, abort-on-stop, stale callbacks, 5 cycles, cross-tab localOnly, editable fallback)');
+    }
+
     // Phase 4 Step 1: Behavioral check on /index.html — mic & wake blocked under localOnly: true
     const idxPrivacyPage = await context.newPage();
     await idxPrivacyPage.addInitScript(() => {
