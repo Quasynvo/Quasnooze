@@ -412,6 +412,24 @@ function checkOllama(targetModel) {
 
 function main() {
   const argv = process.argv.slice(2);
+  if (argv.includes("--help") || argv.includes("-h")) {
+    console.log(`Usage: npm run validate:windows -- [options]
+
+Options:
+  --model <name>                  Model to validate (default: qwen3:4b)
+  --out <path>                    JSON report path (default: reports/windows-validation.json)
+  --markdown <path>               Markdown report path (default: reports/windows-validation.md)
+  --acceptance-timeout-ms <ms>    Acceptance suite timeout (default: 1200000 / 20 minutes)
+  --ai-timeout-ms <ms>            AI comparison timeout (default: 1800000 / 30 minutes)
+  --installer-report <path>       Installer validation report to check (default: none)
+  --json                          Emit JSON output (default: false)
+  -h, --help                      Show this help message
+
+Example:
+  npm run validate:windows -- --model qwen3:4b`);
+    return;
+  }
+
   const readArg = (flag, fallback = "") => {
     const i = argv.indexOf(flag);
     return i >= 0 && argv[i + 1] ? argv[i + 1] : fallback;
