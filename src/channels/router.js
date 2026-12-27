@@ -9,6 +9,13 @@ import { formatActionPreview } from "../action-preview.js";
 import { runAgent, answerApproval, answerApprovalFor, pendingApprovalsFor } from "../agent.js";
 import { brain, modelCommand } from "../brain.js";
 import { config } from "../config.js";
+import { createDeliveryDedupe } from "../event-stream.js";
+
+const deliveryDedupe = createDeliveryDedupe();
+
+export function clearChannelDeliveryDedupe() {
+  deliveryDedupe.clear();
+}
 
 const YES = /^(y|yes|yeah|yep|ok|okay|allow|approve|go|do it|sure)\.?!?$/i;
 const NO = /^(n|no|nope|deny|stop|cancel|abort|nah)\.?!?$/i;
@@ -47,26 +54,38 @@ function approvalPrompt(description) {
  * @param {string} opts.text          the incoming message
  * @param {(text: string) => Promise<void>} opts.send
  * @param {string} [opts.sessionId]   keeps per-chat history separate
+ * @param {string} [opts.messageId]   transport delivery id — deduplicates retries
  * @param {() => Promise<void>} [opts.onProgress]
  * @param {(event: {id: string, description: string}) => Promise<void>} [opts.onApproval]
  *        channels with real buttons (Telegram) render their own prompt;
  *        everyone else gets the plain "reply yes/no" text.
  */
-export async function routeMessage({ channel, text, send, sessionId, target = "", onProgress, onApproval }) {
+export async function routeMessage({ channel, text, send, sessionId, target = "", messageId = null, onProgress, onApproval }) {
   const trimmed = String(text || "").trim();
   if (!trimmed) return { handled: false };
 
+  const effectiveSession = sessionId || `${channel}-main`;
+  // Deduplicate at-least-once channel retries before touching approvals or tools.
+  const claim = deliveryDedupe.claim(channel, effectiveSession, messageId);
+  if (claim.duplicate) {
+    return { handled: false, duplicate: true, messageId: String(messageId) };
+  }
+
+  let startedAgent = false;
+  try {
   // 1) Is this a reply to a permission prompt? Scoped to this conversation:
   //    two chats behind one bot are two "telegram" channels to a channel check.
-  if (pendingApprovalsFor(sessionId || `${channel}-main`).length) {
+  if (pendingApprovalsFor(effectiveSession).length) {
     if (YES.test(trimmed)) {
-      answerApprovalFor({ sessionId: sessionId || `${channel}-main`, channel }, true);
+      answerApprovalFor({ sessionId: effectiveSession, channel }, true);
       await send("✦ Allowed. On it.");
+      deliveryDedupe.complete(claim.key);
       return { handled: true, kind: "approval" };
     }
     if (NO.test(trimmed)) {
-      answerApprovalFor({ sessionId: sessionId || `${channel}-main`, channel }, false);
+      answerApprovalFor({ sessionId: effectiveSession, channel }, false);
       await send("✦ Denied — I'll leave that alone. What would you rather I do?");
+      deliveryDedupe.complete(claim.key);
       return { handled: true, kind: "approval" };
     }
   }
@@ -74,6 +93,7 @@ export async function routeMessage({ channel, text, send, sessionId, target = ""
   const modelReply = await modelCommand(trimmed);
   if (modelReply !== null) {
     await send(modelReply);
+    deliveryDedupe.complete(claim.key);
     return { handled: true, kind: "model" };
   }
 
@@ -88,16 +108,18 @@ export async function routeMessage({ channel, text, send, sessionId, target = ""
         `Commands: /help · /reset (new session) · /status · /model · /persona\n` +
         `When I ask to run something, reply **yes** or **no**.`
     );
+    deliveryDedupe.complete(claim.key);
     return { handled: true, kind: "help" };
   }
 
   if (/^\/(reset|new)\b/i.test(trimmed)) {
     await send("✦ Fresh session. Previously, on Quasnooze: nothing. Let's start clean.");
+    deliveryDedupe.complete(claim.key);
     return { handled: true, kind: "reset", reset: sessionId };
   }
 
   if (/^\/status\b/i.test(trimmed)) {
-    const pending = pendingApprovalsFor(sessionId || `${channel}-main`);
+    const pending = pendingApprovalsFor(effectiveSession);
     await send(
       `✦ **Status**\n` +
         `Brain: ${brain.active.provider} / ${brain.active.model}\n` +
@@ -105,16 +127,18 @@ export async function routeMessage({ channel, text, send, sessionId, target = ""
         `Approvals waiting: ${pending.length}\n` +
         `Channel: ${channel}`
     );
+    deliveryDedupe.complete(claim.key);
     return { handled: true, kind: "status" };
   }
 
   // 3) The actual turn.
   if (onProgress) await onProgress();
+  startedAgent = true;
   const result = await runAgent({
-    sessionId: sessionId || `${channel}-main`,
+    sessionId: effectiveSession,
     text: trimmed,
     channel,
-    target: target || sessionId || `${channel}-main`,
+    target: target || effectiveSession,
     onEvent: async (event) => {
       // A text channel has one stream, so a plan travels as a short message
       // before the answer would — labelled, and with the sentence that says it
@@ -135,10 +159,18 @@ export async function routeMessage({ channel, text, send, sessionId, target = ""
     },
   });
 
+  deliveryDedupe.complete(claim.key);
   for (const chunk of splitForLimit(result.text, channel === "discord" ? 1900 : 4000)) {
     await send(chunk);
   }
   return { handled: true, kind: "answer", result };
+  } catch (err) {
+    // Only release before runAgent started; once the turn ran, keeping the key
+    // prevents a transport retry from double-executing tools.
+    if (!startedAgent) deliveryDedupe.release(claim.key);
+    else deliveryDedupe.complete(claim.key);
+    throw err;
+  }
 }
 
 export { answerApproval };

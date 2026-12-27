@@ -82,6 +82,7 @@ export function startSlack(log = console) {
             text,
             sessionId: `slack-${channel}`,
             target: channel,
+            messageId: message.ts != null ? String(message.ts) : null,
             // Answer in the same thread when the message was in one.
             send: (t) => send(channel, t, message.thread_ts || undefined),
           });

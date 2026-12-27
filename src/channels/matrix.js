@@ -195,6 +195,7 @@ export async function startMatrix(log = console, {
         text,
         sessionId,
         target: roomId,
+        messageId: event.event_id != null ? String(event.event_id) : null,
         send: (reply) => sendRoom(roomId, reply),
       }))
       .catch(async () => {

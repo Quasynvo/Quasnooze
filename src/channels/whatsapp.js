@@ -141,6 +141,7 @@ export async function startWhatsApp(log = console) {
             text,
             sessionId: `whatsapp-${from}`,
             target: from,
+            messageId: msg.key?.id != null ? String(msg.key.id) : null,
             send: (t) => sock.sendMessage(from, { text: t }),
           });
         } catch (err) {
