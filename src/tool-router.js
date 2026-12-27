@@ -166,7 +166,25 @@ export function selectToolsForTurn({
 
   const wantsTaskOrRemind = /\b(task|tasks|todo|to-do|remind|reminder|reminders|change\s+it|make\s+(?:that|it)|undo\s+that|cancel|update|re-?open|reschedule|postpone|move|finish|complete|done|tomorrow|friday|monday|tuesday|wednesday|thursday|saturday|sunday|evening|morning|afternoon|tonight|pm|am)\b/.test(t);
 
-  const wantsMemory = /\b(remember|recall|forget|my\s+preference|my\s+name|my\s+timezone|save\s+this\s+fact)\b/.test(t);
+  const wantsMemory = /\b(remember|recall|my\s+preference|my\s+name|my\s+timezone|save\s+this\s+fact)\b/.test(t)
+    || (/\bforget\b/.test(t) && !/\bforget\s+(?:that|this|the|my)?\s*(?:request|message|instruction|last\s+request)\b/.test(t));
+
+  // Pure standalone cancellations or explicit non-action statements must not attach mutating tools.
+  const isPureCancellation = /^(?:(?:actually|please|ok|okay)[,\s]+)*(?:never\s*mind|stop|abort|forget\s+(?:that|this|the|my)?\s*(?:request|message|instruction)|cancel\s+(?:that|this|the)\s*(?:request|message|instruction)|drop\s+it)[.!\s]*$/.test(t);
+  if (isPureCancellation && executedTools.length === 0) {
+    if (allRegisteredNames) {
+      for (const regName of allRegisteredNames) {
+        if (!KNOWN_GROUPED_TOOLS.has(regName) && !FLAGSHIP_TOOL_NAMES.has(regName)) {
+          names.add(regName);
+        }
+      }
+    }
+    return { names, groups: new Set(), compactDescriptions: true, intentHint: "CANCELLATION" };
+  }
+
+  const isHowToQuestion = /^(?:how\s+(?:do|would|can|should|could)\s+i|what\s+(?:happened|did\s+you\s+change)|can\s+you\s+explain\b)/.test(t);
+  const isDoNotMutate = /\b(?:don'?t|do\s+not)\s+(?:delete|remove|move|write|change|modify|touch|execute|run|save|cancel)\s+(?:anything|it|them|this|that|yet)\b/.test(t);
+  const isReadOnlyFiles = /^\s*(?:only\s+)?(?:show|list|view|display)\s+(?:me\s+)?(?:the\s+|my\s+)?files?\b/.test(t);
 
   const wantsCalcOrTime = /\b(time|clock|date|day\s+is\s+it|timezone|calculate|math|percent|gst|plus|minus|times|divided|total|sum|[\d]+\s*[+\-*/%]\s*[\d]+)\b/.test(t);
 
@@ -242,6 +260,24 @@ export function selectToolsForTurn({
       if (!KNOWN_GROUPED_TOOLS.has(regName) && !FLAGSHIP_TOOL_NAMES.has(regName)) {
         names.add(regName);
       }
+    }
+  }
+
+  // Strip mutating tools on pure how-to questions, explicit "don't mutate yet" guards,
+  // and read-only file listing requests so informational turns never trigger side effects
+  // or waste context budget on irrelevant write schemas.
+  if (isHowToQuestion || isDoNotMutate || isReadOnlyFiles) {
+    const MUTATING_TOOLS = new Set([
+      "add_task", "update_task", "cancel_task", "complete_task", "reopen_task",
+      "remind", "reschedule_reminder", "cancel_reminder",
+      "remember", "forget",
+      "write_file", "move_path", "rename_path", "trash_path", "undo_last",
+      "organize_execute", "organize_undo",
+      "workflow_create", "workflow_control", "workflow_run", "schedule",
+      "shell", "write_clipboard", "type_text", "click_on_screen", "close_window",
+    ]);
+    for (const m of MUTATING_TOOLS) {
+      if (!executedTools.includes(m)) names.delete(m);
     }
   }
 
