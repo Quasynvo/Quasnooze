@@ -33,6 +33,8 @@ brain exercises the full agent loop, streaming, approvals and reminders.
 
 ## Your first PR
 
+Browse the [open, unassigned good first issues](https://github.com/Quasynvo/Quasnooze/issues?q=is%3Aissue+is%3Aopen+no%3Aassignee+label%3A%22good+first+issue%22) for a place to start. Read the recent comments first to see whether another contributor has already picked up the issue.
+
 Your workflows will show **"awaiting approval"** on your first pull request. That is normal:
 GitHub holds CI and Security runs from first-time contributors until a maintainer approves them,
 and Quasnooze keeps that gate on because the suite spawns processes and boots a real server — `npm test`
