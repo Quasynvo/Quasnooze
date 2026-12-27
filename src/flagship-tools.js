@@ -841,7 +841,7 @@ export function buildFlagshipTools({
                   output: parsed.message,
                 };
               }
-              const updated = workflowStudio.updateWorkflow(
+              workflowStudio.updateWorkflow(
                 wf.id,
                 { trigger: parsed.trigger },
                 `Rescheduled from "${previousLabel}" to "${parsed.trigger.label}"`,
