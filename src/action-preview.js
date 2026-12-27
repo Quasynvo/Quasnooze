@@ -193,6 +193,33 @@ export function buildActionPreview(name, args = {}, { risk, preparation, secrets
       }
       break;
     }
+    case 'workflow_control': {
+      const p = preparation && typeof preparation === 'object' ? preparation : {};
+      const act = String(args.action || p.action || 'unknown');
+      const wfLabel = p.workflowName ? `"${p.workflowName}" (${p.workflowId})` : String(args.workflowId || args.name || 'selected workflow');
+      preview.action = act;
+      preview.target = wfLabel;
+      if (act === 'reschedule') {
+        const prev = p.previousSchedule || 'current schedule';
+        const next = p.proposedSchedule || String(args.schedule || 'unspecified');
+        const tz = p.timezone || 'owner timezone';
+        const occ = p.nextRunAt ? p.nextRunAt : (p.enabled === false ? 'paused (will not run until resumed)' : 'none (manual/startup)');
+        preview.riskRationale = 'Changes when this workflow runs automatically. Declining leaves the previous schedule untouched.';
+        preview.effectSummary = `Previous schedule: ${prev} · Proposed schedule: ${next} · Timezone: ${tz} · Next occurrence: ${occ} · Decline keeps "${prev}".`;
+      } else if (act === 'delete') {
+        preview.riskRationale = 'DESTRUCTIVE: Permanently removes this workflow and its definition. This cannot be undone automatically.';
+        preview.effectSummary = `Permanently delete workflow ${wfLabel}. If you decline, the workflow stays intact and ${p.enabled === false ? 'paused' : 'enabled'}.`;
+      } else if (act === 'pause') {
+        preview.riskRationale = 'Stops future scheduled runs until you resume it. Declining keeps it running.';
+        preview.effectSummary = `Pause workflow ${wfLabel}. Execution history is preserved and you can resume anytime.`;
+      } else if (act === 'resume') {
+        preview.riskRationale = 'Re-enables scheduled runs for this workflow. Declining keeps it paused.';
+        preview.effectSummary = `Resume workflow ${wfLabel} on its saved schedule (${p.previousSchedule || 'saved trigger'}).`;
+      } else {
+        preview.status = 'unknown';
+      }
+      break;
+    }
     default:
       preview.status = 'unknown'; preview.redactions.push('unsupported-arguments-withheld');
   }

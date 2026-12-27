@@ -306,6 +306,13 @@ export function describeCall(name, args) {
     const raw = typeof a.text === "string" ? a.text : "";
     return `write_clipboard (${Buffer.byteLength(raw, "utf8")} bytes): ${JSON.stringify(raw)}`;
   }
+  if (name === "workflow_control") {
+    const act = String(a.action || "modify");
+    const target = a.name ? `"${String(a.name).slice(0, 80)}"` : (a.workflowId ? String(a.workflowId).slice(0, 64) : "workflow");
+    if (act === "reschedule") return `reschedule workflow ${target} to "${String(a.schedule || "").slice(0, 120)}"`;
+    if (act === "delete") return `permanently delete workflow ${target}`;
+    return `${act} workflow ${target}`;
+  }
 
   const shown = Object.entries(a)
     .map(([key, value]) => {

@@ -10,7 +10,7 @@
  */
 import { TOOL_MAP, DANGEROUS, registerTool } from "./tools.js";
 import { config } from "./config.js";
-import { parseScheduleStrict } from "./workflows.js";
+import { computeNextRun, parseScheduleStrict } from "./workflows.js";
 import { parseIndianAmount, formatInr } from "./indian-context.js";
 import { resolveCalendarDateRange, stripDateRangeBoilerplate } from "./timezone.js";
 
@@ -774,6 +774,50 @@ export function buildFlagshipTools({
             schedule: strProp("New schedule"),
           },
           required: ["action"],
+        },
+        prepare({ action, workflowId = "", name = "", schedule = "" }) {
+          const ov = workflowStudio.getOverview();
+          const all = Array.isArray(ov?.workflows) ? ov.workflows : [];
+          let wf = null;
+          if (workflowId) {
+            wf = all.find((w) => w.id === String(workflowId)) || null;
+          } else if (String(name || "").trim()) {
+            const needle = String(name).trim().toLowerCase();
+            const matches = all.filter((w) => String(w.name || "").toLowerCase().includes(needle));
+            if (matches.length === 1) wf = matches[0];
+            else if (matches.length > 1) throw new Error(`Multiple workflows match "${name}". Please specify the workflow ID.`);
+          } else if (all.length === 1) {
+            wf = all[0];
+          }
+          if (!wf) return { action, missing: true };
+          const base = {
+            action,
+            workflowId: wf.id,
+            workflowName: wf.name,
+            enabled: Boolean(wf.enabled),
+            previousSchedule: wf.trigger?.label || "manual",
+            timezone: wf.trigger?.timezone || config.timezone,
+          };
+          if (action === "reschedule") {
+            const schedText = String(schedule || "").trim();
+            if (!schedText) {
+              throw new Error(`When should "${wf.name}" run? Existing schedule (${base.previousSchedule}) is unchanged.`);
+            }
+            const parsed = parseScheduleStrict(schedText, { fallbackTimezone: base.timezone });
+            if (!parsed.ok) {
+              throw new Error(parsed.message);
+            }
+            const nextRunAt = wf.enabled && !ov?.schedulesPaused && parsed.trigger.kind !== "manual" && parsed.trigger.kind !== "startup"
+              ? computeNextRun(parsed.trigger, { enabled: true })
+              : null;
+            return {
+              ...base,
+              proposedSchedule: parsed.trigger.label,
+              timezone: parsed.trigger.timezone || base.timezone,
+              nextRunAt,
+            };
+          }
+          return base;
         },
         async run({ action, workflowId = "", name = "", schedule = "" }) {
           const ov = workflowStudio.getOverview();
