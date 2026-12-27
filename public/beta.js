@@ -296,6 +296,18 @@
     }
   });
 
+  const stepsEl = $("fbSteps");
+  const stepsCountEl = $("fbStepsCount");
+
+  function updateStepsCount() {
+    const max = stepsEl.maxLength;
+    const len = stepsEl.value.length;
+    stepsCountEl.textContent = `${len} / ${max} characters`;
+  }
+
+  stepsEl.addEventListener("input", updateStepsCount);
+  updateStepsCount();
+
   $("feedbackForm").addEventListener("submit", async (e) => {
     e.preventDefault();
     try {
@@ -308,7 +320,8 @@
           includeDiagnostics: $("fbIncludeDiag").checked,
         }),
       });
-      $("fbSteps").value = "";
+      stepsEl.value = "";
+      updateStepsCount();
       $("fbExpected").value = "";
       showNotice("feedbackNotice", "Saved locally in data/beta-feedback.json. Nothing was uploaded.");
       await loadFeedback();

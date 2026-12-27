@@ -224,7 +224,8 @@
         <select id="fbCategory" required></select>
       </label>
       <label class="field">What happened / steps to reproduce
-        <textarea id="fbSteps" required minlength="3" maxlength="2000" placeholder="Describe what you tried and what went wrong (avoid pasting secrets or private documents)."></textarea>
+        <textarea id="fbSteps" required minlength="3" maxlength="2000" aria-describedby="fbStepsCount" placeholder="Describe what you tried and what went wrong (avoid pasting secrets or private documents)."></textarea>
+        <span id="fbStepsCount" class="muted">0 / 2000 characters</span>
       </label>
       <label class="field">What did you expect? (optional)
         <input type="text" id="fbExpected" maxlength="600" placeholder="e.g. Expected the file preview to list 3 files">
