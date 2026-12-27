@@ -1707,8 +1707,9 @@ async function send() {
               : "";
             const rawPreview = String(data.preview || "");
             const shortPreview = rawPreview.slice(0, 120).replace(/</g, "&lt;");
-            row.innerHTML = `<div class="step-line"><span>${icon}</span><span>${prefix}${shortPreview}${progress}</span></div>`;
-            const hasDetails = rawPreview.length > 120 || data.verification?.detail || data.verification?.evidence;
+            const provOrigin = data.provenance?.trust === "untrusted" ? ` · from ${String(data.provenance.origin).replace(/</g, "&lt;")}` : "";
+            row.innerHTML = `<div class="step-line"><span>${icon}</span><span>${prefix}${shortPreview}${progress}${provOrigin}</span></div>`;
+            const hasDetails = rawPreview.length > 120 || data.verification?.detail || data.verification?.evidence || data.provenance?.trust === "untrusted";
             if (hasDetails) {
               const det = document.createElement("details");
               det.className = "step-details";
@@ -1717,6 +1718,7 @@ async function send() {
               const pre = document.createElement("pre");
               const parts = [];
               if (data.name) parts.push(`Tool: ${data.name}`);
+              if (data.provenance?.trust === "untrusted") parts.push(`Origin: ${data.provenance.origin} (${data.provenance.sourceId || data.provenance.origin}, untrusted)`);
               if (vStatus) parts.push(`Verification: ${vStatus}${data.verification?.detail ? ` — ${data.verification.detail}` : ""}`);
               if (rawPreview) parts.push(`Output: ${rawPreview.slice(0, 500)}`);
               pre.textContent = parts.join("\n");

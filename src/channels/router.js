@@ -10,6 +10,7 @@ import { runAgent, answerApproval, answerApprovalFor, pendingApprovalsFor } from
 import { brain, modelCommand } from "../brain.js";
 import { config } from "../config.js";
 import { createDeliveryDedupe } from "../event-stream.js";
+import { classifyChannelTrust, createProvenance } from "../provenance.js";
 
 const deliveryDedupe = createDeliveryDedupe();
 
@@ -55,12 +56,14 @@ function approvalPrompt(description) {
  * @param {(text: string) => Promise<void>} opts.send
  * @param {string} [opts.sessionId]   keeps per-chat history separate
  * @param {string} [opts.messageId]   transport delivery id — deduplicates retries
+ * @param {string} [opts.senderId]    transport sender id — stamped in provenance envelope
+ * @param {boolean} [opts.isOwner]    explicit owner override (defaults to untrusted for non-web channels)
  * @param {() => Promise<void>} [opts.onProgress]
  * @param {(event: {id: string, description: string}) => Promise<void>} [opts.onApproval]
  *        channels with real buttons (Telegram) render their own prompt;
  *        everyone else gets the plain "reply yes/no" text.
  */
-export async function routeMessage({ channel, text, send, sessionId, target = "", messageId = null, onProgress, onApproval }) {
+export async function routeMessage({ channel, text, send, sessionId, target = "", messageId = null, senderId = "", isOwner = false, onProgress, onApproval }) {
   const trimmed = String(text || "").trim();
   if (!trimmed) return { handled: false };
 
@@ -132,6 +135,12 @@ export async function routeMessage({ channel, text, send, sessionId, target = ""
   }
 
   // 3) The actual turn.
+  const provenance = createProvenance({
+    origin: "channel",
+    trust: channel === "web" ? "owner" : classifyChannelTrust({ isOwner, senderId }),
+    sourceId: `${channel}:${senderId || effectiveSession}`,
+    text: trimmed,
+  });
   if (onProgress) await onProgress();
   startedAgent = true;
   const result = await runAgent({
@@ -139,6 +148,7 @@ export async function routeMessage({ channel, text, send, sessionId, target = ""
     text: trimmed,
     channel,
     target: target || effectiveSession,
+    provenance,
     onEvent: async (event) => {
       // A text channel has one stream, so a plan travels as a short message
       // before the answer would — labelled, and with the sentence that says it

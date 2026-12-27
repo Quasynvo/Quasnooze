@@ -18,6 +18,7 @@
  */
 import { spawn } from "node:child_process";
 import { config } from "./config.js";
+import { createProvenance, neutralizeUntrustedTags } from "./provenance.js";
 import { childEnv } from "./tools.js";
 
 const PROTOCOL_VERSION = "2025-06-18";
@@ -246,10 +247,19 @@ export function toQuasnoozeTool(client, definition) {
       // text. Wrap it as untrusted — and neutralise any closing tag inside
       // the output itself, or a hostile server breaks out of the wrapper
       // and its text is read as if Quasnooze had produced it.
-      const safe = String(result.output ?? "").replace(/<\/untrusted-source/gi, "<\\/untrusted-source");
+      const rawOutput = String(result.output ?? "");
+      const safe = neutralizeUntrustedTags(rawOutput);
+      const sourceId = `mcp__${client.name}__${remoteName}`;
+      const provenance = createProvenance({
+        origin: "mcp",
+        trust: "untrusted",
+        sourceId,
+        text: rawOutput,
+      });
       return {
         ok: result.ok,
-        output: `<untrusted-source tool="mcp__${client.name}__${remoteName}">\n${safe}\n</untrusted-source>`,
+        output: `<untrusted-source tool="${sourceId}">\n${safe}\n</untrusted-source>`,
+        provenance,
       };
     },
   };

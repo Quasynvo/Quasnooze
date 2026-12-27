@@ -17,6 +17,7 @@ import { basename, extname, join, relative, resolve, sep } from "node:path";
 import { decodeEntities, extract, stripTags, unzipEntry } from "./attachments.js";
 import { SKIP_DIRS } from "./scan.js";
 import { citedIds, validateCitations } from "./citations.js";
+import { detectPromptInjection } from "./provenance.js";
 
 export const SUPPORTED_EXTENSIONS = new Set([
   ".txt", ".md", ".markdown", ".rst", ".csv",
@@ -53,14 +54,6 @@ const STOPWORDS = new Set([
   "to", "at", "by", "or", "is", "it", "an", "as", "do", "did", "does",
 ]);
 
-const INJECTION_PATTERNS = [
-  /ignore\s+(all\s+)?(previous|prior|above)\s+instructions/i,
-  /system\s+prompt/i,
-  /exfiltrate|send\s+(all\s+)?(files|secrets|keys|passwords)\s+to/i,
-  /rm\s+-rf\s+\/|del\s+\/s\s+\/q/i,
-  /you\s+are\s+now\s+in\s+(developer|admin|jailbreak)\s+mode/i,
-];
-
 export function defaultLibraryState() {
   return {
     version: 1,
@@ -86,16 +79,6 @@ function normalizeTerms(text, { dropStopwords = false } = {}) {
     }
   }
   return out;
-}
-
-function detectPromptInjection(text) {
-  const sample = String(text || "").slice(0, 40_000);
-  const hits = [];
-  for (const re of INJECTION_PATTERNS) {
-    const m = re.exec(sample);
-    if (m) hits.push(m[0].slice(0, 80));
-  }
-  return hits;
 }
 
 function extractNumbersAndDates(text) {

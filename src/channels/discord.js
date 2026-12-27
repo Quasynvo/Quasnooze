@@ -99,6 +99,7 @@ export function startDiscord(log = console) {
         sessionId: `discord-${message.channel_id}`,
         target: message.channel_id,
         messageId: message.id != null ? String(message.id) : null,
+        senderId: message.author?.id != null ? String(message.author.id) : "",
         send: (t) => send(message.channel_id, t),
       });
     } catch (err) {
