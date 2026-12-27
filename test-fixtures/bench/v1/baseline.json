@@ -2,10 +2,10 @@
   "kind": "quasnooze-bench",
   "schema_version": 1,
   "suite": {
-    "tests": 1565,
-    "pass": 1565,
+    "tests": 1572,
+    "pass": 1572,
     "fail": 0,
-    "files": 144
+    "files": 145
   },
   "fast_path": {
     "corpus": 59,
