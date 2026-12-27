@@ -12,8 +12,10 @@
  * re-reads; writes are still synchronous and still atomic, because a debounced
  * write trades durability for a millisecond and this is someone's chat history.
  */
-import { mkdirSync, readFileSync, writeFileSync, renameSync, existsSync, readdirSync, unlinkSync, openSync, fchmodSync, fsyncSync, closeSync, lstatSync, realpathSync, fstatSync, readSync, copyFileSync, chmodSync, constants, statSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { linkSync, mkdirSync, readFileSync, writeFileSync, renameSync, existsSync, readdirSync, unlinkSync, openSync, fchmodSync, fsyncSync, closeSync, lstatSync, realpathSync, fstatSync, readSync, copyFileSync, chmodSync, constants, statSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { createHash, randomBytes } from "node:crypto";
+import { uptime } from "node:os";
 import { config } from "./config.js";
 import { MEMORY_VERSION, memoryScope, migrateMemory, validFact, createFact } from "./memory/provenance.js";
 
@@ -48,6 +50,11 @@ function atomicWrite(path, text, { validated = false } = {}) {
   }
 
   mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
+  // Every write serialises against other processes, including the writes that
+  // are a single file with no read-modify-write (a session, a persona). The
+  // lock is re-entrant, so a caller that already holds it for a wider
+  // transaction pays nothing here.
+  return withStoreLock(() => {
   const tmp = `${target}.${process.pid}.tmp`;
   try {
     const fd = openSync(tmp, "w", 0o600);
@@ -68,11 +75,352 @@ function atomicWrite(path, text, { validated = false } = {}) {
     try { unlinkSync(tmp); } catch { /* best-effort tmp cleanup */ }
     throw err;
   }
+  }, { label: basename(target) });
 }
 
 function isInside(root, target) {
   const rel = relative(root, target);
   return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+}
+
+/* ──────────────── one writer at a time, and version-checked writes ───────── */
+
+/*
+ * Quasnooze has three writers and one file format: `quasnooze remember …` in a
+ * terminal, the panel from `npm start`, and the Windows host from
+ * `npm run desktop`, all reading and writing the same JSON in the same data
+ * directory. `atomicWrite` makes each individual write durable; it never made
+ * the *sequence* safe. Two processes that both read before either writes will
+ * each write their own version, and the later rename wins — the first
+ * process's record is gone, with no error and no trace (issue #320).
+ *
+ * Two mechanisms, because they answer different questions:
+ *
+ *   withStoreLock   — mutual exclusion *between processes*, so a read-modify-
+ *                     write cannot interleave in the first place. Cheap, but it
+ *                     only works for writers polite enough to take it.
+ *   CAS on write    — a content hash checked at write time, so a write built on
+ *                     a stale read is refused and retried instead of applied.
+ *                     This is what actually closes the lost-update window: a
+ *                     panel tab holding an old cache, an editor saving the
+ *                     file, a future writer that forgets the lock.
+ *
+ * The lock is a file in the data directory, not a mutex in shared memory, so it
+ * survives the process that took it. A holder that died leaves a lock whose pid
+ * is gone (or whose boot epoch does not match this boot); the next writer
+ * reclaims it, says so through a notice, and carries on. A killed process must
+ * never wedge the store.
+ */
+
+const LOCK_FILE = join(DATA, ".writer.lock");
+const DEFAULT_LOCK_TIMEOUT_MS = 5000;
+
+function lockTimeoutMs() {
+  const raw = Number(process.env.QUASNOOZE_LOCK_TIMEOUT_MS);
+  return Number.isFinite(raw) && raw >= 0 ? raw : DEFAULT_LOCK_TIMEOUT_MS;
+}
+
+/** Wall-clock start of this boot, to 1-minute resolution: a reboot invalidates a lock. */
+function bootEpoch() {
+  return Math.round((Date.now() - Math.round(uptime() * 1000)) / 60000) * 60000;
+}
+
+function sleepSync(ms) {
+  if (ms > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/**
+ * Read the lock file, keeping "absent" and "present but unparseable" apart.
+ *
+ * They look the same and mean opposite things: absent is free, unparseable is
+ * usually a writer that has created the file and not finished writing its
+ * payload yet — a window of microseconds that showed up as one lost record in
+ * a 30-write stress test. The mtime is what tells the two apart, so the caller
+ * can wait out a creation and only reclaim a genuine corpse.
+ */
+function readLockFile() {
+  let raw;
+  let mtimeMs = null;
+  try {
+    raw = readFileSync(LOCK_FILE, "utf8");
+    try { mtimeMs = statSync(LOCK_FILE).mtimeMs; } catch { mtimeMs = null; }
+  } catch (err) {
+    if (err && err.code === "ENOENT") return { absent: true, value: null, mtimeMs: null };
+    return { absent: false, value: null, mtimeMs: null };
+  }
+  try {
+    const value = JSON.parse(raw);
+    if (value && typeof value === "object") return { absent: false, value, mtimeMs };
+  } catch { /* fall through: present but not readable as JSON */ }
+  return { absent: false, value: null, mtimeMs };
+}
+
+function lockHolderAlive(holder) {
+  if (!holder || typeof holder.pid !== "number" || !Number.isInteger(holder.pid) || holder.pid <= 0) return false;
+  if (typeof holder.bootEpoch === "number" && Math.abs(holder.bootEpoch - bootEpoch()) > 120000) return false;
+  try {
+    process.kill(holder.pid, 0);
+    return true;
+  } catch (err) {
+    return err && err.code === "EPERM"; // exists, owned by someone else
+  }
+}
+
+function reclaimLock(holder, reason) {
+  const aside = `${LOCK_FILE}.stale-${new Date().toISOString().replace(/[:.]/g, "-")}`;
+  try {
+    renameSync(LOCK_FILE, aside);
+  } catch (err) {
+    if (err && err.code === "ENOENT") return true; // someone else reclaimed it first
+    return false;
+  }
+  notice({
+    kind: "lock-reclaimed",
+    holder: holder ? { pid: holder.pid, startedAt: holder.startedAt ?? null } : null,
+    reason,
+    savedAs: aside,
+  });
+  return true;
+}
+
+let lockDepth = 0;
+let lockOwned = null;
+
+/**
+ * Create the lock file with its payload already in place.
+ *
+ * `openSync(..., "wx")` creates the file first and fills it afterwards, which
+ * left a window where a competing writer could read an empty lock and decide it
+ * was stale — one lost record in a 120-write race. Writing the payload to a
+ * private file and hard-linking it into place makes creation atomic: anyone who
+ * sees the lock sees a complete one.
+ */
+let dataDirReady = false;
+function ensureDataDir() {
+  if (dataDirReady) return;
+  mkdirSync(DATA, { recursive: true, mode: 0o700 });
+  dataDirReady = true;
+}
+
+function createLockFile(payload) {
+  const tmp = `${LOCK_FILE}.${process.pid}.${payload.token}.tmp`;
+  writeFileSync(tmp, JSON.stringify(payload), { mode: 0o600 });
+  try {
+    linkSync(tmp, LOCK_FILE); // throws EEXIST if another writer got there first
+    return;
+  } catch (err) {
+    // Some filesystems refuse hard links; fall back to the create-then-write
+    // form rather than leaving the data directory unprotected.
+    if (err && err.code !== "EPERM" && err.code !== "EXDEV" && err.code !== "ENOTSUP" && err.code !== "EOPNOTSUPP") throw err;
+    const fd = openSync(LOCK_FILE, "wx", 0o600);
+    try {
+      writeFileSync(fd, JSON.stringify(payload), "utf8");
+      try { fsyncSync(fd); } catch { /* small file, short life */ }
+    } finally {
+      closeSync(fd);
+    }
+  } finally {
+    try { unlinkSync(tmp); } catch { /* best effort */ }
+  }
+}
+
+function acquireLockSync(label) {
+  if (lockDepth > 0) {
+    lockDepth += 1;
+    return;
+  }
+  const deadline = Date.now() + lockTimeoutMs();
+  for (;;) {
+    try {
+      ensureDataDir();
+      const payload = {
+        pid: process.pid,
+        startedAt: new Date().toISOString(),
+        bootEpoch: bootEpoch(),
+        token: randomBytes(8).toString("hex"),
+        label,
+      };
+      createLockFile(payload);
+      try { payload.ino = statSync(LOCK_FILE).ino; } catch { payload.ino = null; }
+      lockOwned = payload;
+      lockDepth = 1;
+      return;
+    } catch (err) {
+      if (!err || err.code !== "EEXIST") throw err;
+      const read = readLockFile();
+      const holder = read.value;
+      if (read.absent) {
+        // It was released between our failed create and this read: try again
+        // immediately. Nothing to report — this is a lock doing its job.
+        continue;
+      }
+      if (!holder) {
+        // Created but not yet filled in. Give the creator time to finish before
+        // deciding it is a corpse — otherwise two writers both "reclaim" a lock
+        // that was held the entire time.
+        const age = read.mtimeMs === null ? Infinity : Date.now() - read.mtimeMs;
+        if (age < 2000) {
+          if (Date.now() >= deadline) throw storeBusyError(null);
+          sleepSync(Math.min(25, 2 + (Date.now() % 7)));
+          continue;
+        }
+        if (reclaimLock(null, "the lock file was unreadable for over 2 s")) continue;
+      } else if (!lockHolderAlive(holder)) {
+        const why = `pid ${holder ? holder.pid : "?"} is gone or predates this boot`;
+        if (reclaimLock(holder, why)) continue;
+      }
+      if (Date.now() >= deadline) throw storeBusyError(holder);
+      sleepSync(Math.min(25, 2 + (Date.now() % 7)));
+    }
+  }
+}
+
+function storeBusyError(holder) {
+  const who = holder ? `pid ${holder.pid} since ${holder.startedAt ?? "unknown"}` : "a writer that did not identify itself";
+  return Object.assign(
+    new Error(
+      `another Quasnooze writer (${who}) is using ${DATA}; waited ${lockTimeoutMs()} ms. ` +
+        `Nothing was written. If that process is stuck, delete ${LOCK_FILE}; to wait longer, raise QUASNOOZE_LOCK_TIMEOUT_MS.`,
+    ),
+    { code: "ESTOREBUSY", holder },
+  );
+}
+
+function releaseLock() {
+  if (lockDepth > 1) {
+    lockDepth -= 1;
+    return;
+  }
+  lockDepth = 0;
+  const owned = lockOwned;
+  lockOwned = null;
+  if (!owned) return;
+  // The inode is the lock's identity: if someone reclaimed our lock while we
+  // held it (a pid we could not see, a recycled lock), the file on disk is
+  // theirs and deleting it would hand two writers the same section.
+  try {
+    const current = statSync(LOCK_FILE);
+    if (owned.ino === null || current.ino === owned.ino) unlinkSync(LOCK_FILE);
+  } catch { /* already released or reclaimed: nothing of ours to delete */ }
+}
+
+/**
+ * Run `fn` while holding the data directory's writer lock.
+ *
+ * Re-entrant within a process: an operation that spans stores (a task save that
+ * updates a reminder) takes the lock once, not twice. Nested calls are the norm
+ * here, not an accident.
+ */
+export function withStoreLock(fn, { label = "write" } = {}) {
+  acquireLockSync(label);
+  try {
+    return fn();
+  } finally {
+    releaseLock();
+  }
+}
+
+/** What the writer lock looks like right now — for `quasnooze doctor` and the census. */
+export function storeLockState() {
+  const { value: holder } = readLockFile();
+  return {
+    lockFile: LOCK_FILE,
+    held: Boolean(holder),
+    ours: Boolean(holder && lockOwned && holder.token === lockOwned.token),
+    holder: holder ? { pid: holder.pid, startedAt: holder.startedAt ?? null, label: holder.label ?? null, stale: !lockHolderAlive(holder) } : null,
+    timeoutMs: lockTimeoutMs(),
+  };
+}
+
+/** Content hash of a store, used as its version for a compare-and-set write. */
+function versionOfText(text) {
+  return text === null ? null : createHash("sha1").update(text).digest("hex");
+}
+
+function currentVersion(path) {
+  try {
+    return versionOfText(readFileSync(path, "utf8"));
+  } catch (err) {
+    if (err && err.code === "ENOENT") return null;
+    throw err;
+  }
+}
+
+/**
+ * Read a file and the version it was read at, so a later write can prove
+ * nothing changed in between.
+ */
+export function readVersioned(path, fallback) {
+  let text;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch (err) {
+    if (err && err.code === "ENOENT") return { value: fallback, version: null };
+    throw err;
+  }
+  try {
+    return { value: JSON.parse(text), version: versionOfText(text) };
+  } catch (err) {
+    quarantine(path, err);
+    return { value: fallback, version: versionOfText(text), unreadable: true };
+  }
+}
+
+/**
+ * Write only if the file still holds the version the caller read.
+ *
+ * `expected` of `undefined` means "I did not read it, just write" — the
+ * explicit opt-out, not the default. A stale write throws `ESTALE` before
+ * anything reaches disk, so the caller can re-read and retry instead of
+ * silently dropping the other writer's record.
+ */
+export function writeVersioned(path, text, expected, options = {}) {
+  const target = resolve(String(path));
+  if (!isInside(resolve(DATA), target)) {
+    throw new Error(`refusing to write outside the data directory: ${target}`);
+  }
+  if (expected !== undefined) {
+    const current = currentVersion(target);
+    if (current !== expected) {
+      throw Object.assign(
+        new Error(`${basename(target)} changed since it was read (expected ${String(expected).slice(0, 8)}, found ${String(current).slice(0, 8)}); refusing to overwrite`),
+        { code: "ESTALE", path: target },
+      );
+    }
+  }
+  atomicWrite(target, text, { validated: true, ...options });
+}
+
+/**
+ * Read-modify-write with a bounded retry, holding the writer lock.
+ *
+ * `mutate` receives the current value and returns the next one (or `undefined`
+ * to write nothing — a validation refusal, not an error). If another writer
+ * lands between our read and our write, the CAS refuses and we try again with
+ * the fresh value, up to `attempts` times. When the budget runs out the caller
+ * gets an error naming the store; it never gets a silent overwrite.
+ */
+export function mutateJson(path, fallback, mutate, { serialize = (v) => JSON.stringify(v), attempts = 6, label = basename(String(path)) } = {}) {
+  return withStoreLock(() => {
+    for (let attempt = 1; ; attempt += 1) {
+      const { value, version } = readVersioned(path, fallback);
+      const next = mutate(value, attempt);
+      if (next === undefined) return value;
+      try {
+        writeVersioned(path, serialize(next), version);
+        return next;
+      } catch (err) {
+        if (!err || err.code !== "ESTALE") throw err;
+        if (attempt >= attempts) {
+          throw Object.assign(
+            new Error(`${label} kept changing under this process (${attempts} attempts); nothing was written. Retry, or check whether another Quasnooze process is stuck.`),
+            { code: "ESTALEEXHAUSTED", path: String(path) },
+          );
+        }
+        sleepSync(2 * attempt);
+      }
+    }
+  }, { label });
 }
 
 /* ─────────────────── retention, archive, and honest failure ────────────── */
@@ -98,6 +446,7 @@ export const RETENTION = Object.freeze({
     file: "reminders.json",
     cap: 500,
     keepOldest: false, // reminders are appended in time order; the oldest are the ones to retire
+    pretty: true, // the shape this file has always had on disk
     reason: "past-due reminders would otherwise accumulate forever",
   }),
 });
@@ -156,24 +505,51 @@ function appendArchive(store, records) {
 }
 
 /**
- * Write `records` under a store's retention policy.
+ * Apply a store's retention policy to `records` and write the survivors.
  *
- * Under the cap this is just the write it always was. Over the cap, the
- * evicted slice is archived first and only then dropped.
+ * Under the cap this is the write it always was. Over it, the evicted slice is
+ * appended to the archive *before* the store shrinks — and if that append
+ * fails, the whole save fails and the store keeps everything, because an
+ * unrecorded eviction is a deletion (issue #319).
+ *
+ * The write goes through `mutateJson`, so it is also compare-and-set: a record
+ * set built on a stale read is refused and the read-modify-write is retried
+ * rather than applied over another process's work (issue #320).
  */
-function writeWithRetention(store, records, write) {
+function mutateRetained(store, mutate) {
   const policy = RETENTION[store];
-  if (!policy || records.length <= policy.cap) {
-    write(records);
-    return records;
-  }
-  const over = records.length - policy.cap;
-  const evicted = policy.keepOldest ? records.slice(policy.cap) : records.slice(0, over);
-  const kept = policy.keepOldest ? records.slice(0, policy.cap) : records.slice(over);
-  appendArchive(store, evicted); // throws → the store keeps everything
-  write(kept);
-  notice({ kind: "evicted", store, count: evicted.length, cap: policy.cap, archive: archivePath(store) });
-  return kept;
+  const file = join(DATA, policy.file);
+  const archivedThisCall = new Set();
+  return mutateJson(
+    file,
+    [],
+    (records) => {
+      const list = Array.isArray(records) ? records.filter(Boolean) : [];
+      const next = mutate(list.slice());
+      if (next === undefined || !Array.isArray(next)) return undefined;
+      if (next.length <= policy.cap) return next;
+
+      const over = next.length - policy.cap;
+      const evicted = policy.keepOldest ? next.slice(policy.cap) : next.slice(0, over);
+      const kept = policy.keepOldest ? next.slice(0, policy.cap) : next.slice(over);
+
+      // A retry re-reads and may see the same overflow again; a record is
+      // archived once per call, not once per attempt.
+      const fresh = evicted.filter((record) => {
+        const key = record && typeof record === "object" ? record.id : JSON.stringify(record);
+        return !archivedThisCall.has(key);
+      });
+      if (fresh.length) {
+        appendArchive(store, fresh);
+        for (const record of fresh) {
+          archivedThisCall.add(record && typeof record === "object" ? record.id : JSON.stringify(record));
+        }
+      }
+      notice({ kind: "evicted", store, count: evicted.length, cap: policy.cap, archive: archivePath(store) });
+      return kept;
+    },
+    { label: store, serialize: policy.pretty ? (value) => JSON.stringify(value, null, 2) : (value) => JSON.stringify(value) },
+  );
 }
 
 /**
@@ -272,22 +648,56 @@ function memoryState() {
   if (raw === null && !existsSync(MEMORY_FILE)) return { version: MEMORY_VERSION, facts: [], profile: {}, updatedAt: null };
   return migrateMemory(raw);
 }
-function writeMemory(state) {
-  // Back up the exact original once, before the first legacy migration. Never
-  // overwrite an existing backup: it may be the owner's only rollback copy.
-  if (existsSync(MEMORY_FILE)) {
-    const original = readCached(MEMORY_FILE, null);
-    if (original && original.version !== MEMORY_VERSION) {
-      const backup = MEMORY_FILE + '.v1.bak';
-      try { copyFileSync(MEMORY_FILE, backup, constants.COPYFILE_EXCL); chmodSync(backup, 0o600); }
-      catch (err) { if (err.code !== 'EEXIST') throw err; }
+const emptyMemory = () => ({ version: MEMORY_VERSION, facts: [], profile: {}, updatedAt: null });
+
+/**
+ * Read-modify-write for memory, under the writer lock and a content check.
+ *
+ * Memory was the worst case of the lost update: `remember()` built its next
+ * state from the in-process cache, so a fact added by the CLI while the panel
+ * was running could be overwritten by the panel's stale copy — the cache is an
+ * optimisation, and it was being trusted as the truth. The mutation now re-reads
+ * the file, and the write is refused if the file changed under it (issue #320).
+ */
+function mutateMemory(mutate, { attempts = 6 } = {}) {
+  return withStoreLock(() => {
+    for (let attempt = 1; ; attempt += 1) {
+      const { value, version } = readVersioned(MEMORY_FILE, null);
+      const absent = value === null && !existsSync(MEMORY_FILE);
+      const state = absent ? emptyMemory() : migrateMemory(value); // throws on malformed/unsupported, as before
+      const next = mutate(state);
+      if (next === undefined) return state;
+
+      // Back up the exact original once, before the first legacy migration.
+      // Never overwrite an existing backup: it may be the owner's only
+      // rollback copy.
+      if (!absent && value && value.version !== MEMORY_VERSION) {
+        const backup = MEMORY_FILE + ".v1.bak";
+        try { copyFileSync(MEMORY_FILE, backup, constants.COPYFILE_EXCL); chmodSync(backup, 0o600); }
+        catch (err) { if (err.code !== "EEXIST") throw err; }
+      }
+      next.version = MEMORY_VERSION;
+      next.updatedAt = new Date().toISOString();
+      const text = JSON.stringify(next, null, 2);
+      try {
+        writeVersioned(MEMORY_FILE, text, version);
+      } catch (err) {
+        if (!err || err.code !== "ESTALE") throw err;
+        if (attempt >= attempts) {
+          throw Object.assign(
+            new Error(`memory.json kept changing under this process (${attempts} attempts); nothing was written. Retry, or check whether another Quasnooze process is stuck.`),
+            { code: "ESTALEEXHAUSTED", path: MEMORY_FILE },
+          );
+        }
+        sleepSync(2 * attempt);
+        continue;
+      }
+      cache.set(MEMORY_FILE, structuredClone(next));
+      return next;
     }
-  }
-  state.version = MEMORY_VERSION;
-  state.updatedAt = new Date().toISOString();
-  writeCached(MEMORY_FILE, state, JSON.stringify(state, null, 2));
-  return state;
+  }, { label: "memory" });
 }
+
 /** Scope comes from trusted local configuration or an owner-only caller. */
 export function loadMemory({ scope = config.memoryScope } = {}) {
   const selected = memoryScope(scope);
@@ -301,54 +711,68 @@ export function exportMemory() { return memoryState(); }
 
 // Existing profile updates must not replace hidden scopes or correction history.
 export function saveMemory(memory) {
-  const state = memoryState();
-  state.profile = memory.profile || {};
-  writeMemory(state);
+  const profile = memory && typeof memory === "object" ? memory.profile || {} : {};
+  mutateMemory((state) => {
+    state.profile = profile;
+    return state;
+  });
   return loadMemory();
 }
 
 export function remember(text, tag = "general", { scope = config.memoryScope, source } = {}) {
   const selected = memoryScope(scope);
-  const state = memoryState();
   const clean = String(text || "").trim().slice(0, 500);
   if (!clean) return loadMemory({ scope: selected });
-  if (!state.facts.some(f => validFact(f) && f.scope === selected && !f.supersededBy && f.text.toLowerCase() === clean.toLowerCase())) {
+  mutateMemory((state) => {
+    const duplicate = state.facts.some(
+      (f) => validFact(f) && f.scope === selected && !f.supersededBy && f.text.toLowerCase() === clean.toLowerCase(),
+    );
+    if (duplicate) return undefined; // already known: nothing to write, nothing to lose
     state.facts.push(createFact(clean, tag, selected, source));
-    writeMemory(state);
-  }
+    return state;
+  });
   return loadMemory({ scope: selected });
 }
 
 /** Replace one active fact, keeping its provenance and linking its history. */
 export function correctMemory(id, text, { scope = config.memoryScope, source, tag } = {}) {
-  const selected = memoryScope(scope), state = memoryState();
-  const original = state.facts.find(f => validFact(f) && f.scope === selected && f.id === id && !f.supersededBy);
-  if (!original) throw new Error('Active fact not found in this scope.');
-  const replacement = createFact(text, tag === undefined ? original.tag : tag, selected, source);
-  original.supersededBy = replacement.id;
-  state.facts.push(replacement);
-  writeMemory(state);
+  const selected = memoryScope(scope);
+  let replacement = null;
+  mutateMemory((state) => {
+    const original = state.facts.find((f) => validFact(f) && f.scope === selected && f.id === id && !f.supersededBy);
+    if (!original) return undefined;
+    replacement = createFact(text, tag === undefined ? original.tag : tag, selected, source);
+    original.supersededBy = replacement.id;
+    state.facts.push(replacement);
+    return state;
+  });
+  if (!replacement) throw new Error('Active fact not found in this scope.');
   return replacement;
 }
 
 export function forget(text, { scope = config.memoryScope } = {}) {
-  const selected = memoryScope(scope), state = memoryState();
+  const selected = memoryScope(scope);
   const needle = String(text || '').trim().toLowerCase();
   if (!needle) return { memory: loadMemory({ scope: selected }), removed: 0 };
   // Delete the complete correction chain, including stale versions, if any
   // member matches. Never touch another scope or opaque malformed records.
-  const records = state.facts.filter(f => validFact(f) && f.scope === selected);
-  const ids = new Set(records.filter(f => f.text.toLowerCase().includes(needle)).map(f => f.id));
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (const f of records) if (f.supersededBy && (ids.has(f.id) || ids.has(f.supersededBy))) {
-      if (!ids.has(f.id)) { ids.add(f.id); changed = true; }
-      if (!ids.has(f.supersededBy)) { ids.add(f.supersededBy); changed = true; }
+  let removed = 0;
+  mutateMemory((state) => {
+    const records = state.facts.filter((f) => validFact(f) && f.scope === selected);
+    const ids = new Set(records.filter((f) => f.text.toLowerCase().includes(needle)).map((f) => f.id));
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const f of records) if (f.supersededBy && (ids.has(f.id) || ids.has(f.supersededBy))) {
+        if (!ids.has(f.id)) { ids.add(f.id); changed = true; }
+        if (!ids.has(f.supersededBy)) { ids.add(f.supersededBy); changed = true; }
+      }
     }
-  }
-  const removed = records.filter(f => ids.has(f.id)).length;
-  if (removed) { state.facts = state.facts.filter(f => !(validFact(f) && f.scope === selected && ids.has(f.id))); writeMemory(state); }
+    removed = records.filter((f) => ids.has(f.id)).length;
+    if (!removed) return undefined;
+    state.facts = state.facts.filter((f) => !(validFact(f) && f.scope === selected && ids.has(f.id)));
+    return state;
+  });
   return { memory: loadMemory({ scope: selected }), removed };
 }
 
@@ -937,33 +1361,34 @@ export function loadReminders() {
   return readJson(REMINDERS_FILE, []);
 }
 
-function writeReminders(list) {
-  return writeWithRetention("reminders", list, (kept) =>
-    atomicWrite(REMINDERS_FILE, JSON.stringify(kept, null, 2), { validated: true }),
-  );
-}
-
 export function addReminder(reminder) {
-  const list = loadReminders();
-  list.push(reminder);
-  writeReminders(list);
+  mutateRetained("reminders", (list) => {
+    list.push(reminder);
+    return list;
+  });
   return reminder;
 }
 
 export function updateReminder(id, patch) {
-  const list = loadReminders();
-  const index = list.findIndex((r) => r.id === id);
-  if (index === -1) return null;
-  list[index] = { ...list[index], ...patch };
-  writeReminders(list);
-  return list[index];
+  let updated = null;
+  mutateRetained("reminders", (list) => {
+    const index = list.findIndex((r) => r.id === id);
+    if (index === -1) return undefined;
+    list[index] = { ...list[index], ...patch };
+    updated = list[index];
+    return list;
+  });
+  return updated;
 }
 
 export function removeReminder(id) {
-  const list = loadReminders();
-  const next = list.filter((r) => r.id !== id);
-  writeReminders(next);
-  return list.length - next.length;
+  let removed = 0;
+  mutateRetained("reminders", (list) => {
+    const next = list.filter((r) => r.id !== id);
+    removed = list.length - next.length;
+    return next;
+  });
+  return removed;
 }
 
 export function pendingReminders() {
@@ -1021,30 +1446,37 @@ export function loadTasks() {
 }
 
 export function saveTask(task) {
-  const tasks = loadTasks();
-  const i = tasks.findIndex((t) => t.id === task.id);
-  if (i === -1) tasks.unshift(task);
-  else tasks[i] = task;
-  writeWithRetention("tasks", tasks, (kept) => atomicWrite(TASKS_FILE, JSON.stringify(kept), { validated: true }));
+  mutateRetained("tasks", (tasks) => {
+    const i = tasks.findIndex((t) => t.id === task.id);
+    if (i === -1) tasks.unshift(task);
+    else tasks[i] = task;
+    return tasks;
+  });
   return task;
 }
 
 export function updateTask(id, mutator) {
-  const tasks = loadTasks();
-  const i = tasks.findIndex((t) => t.id === String(id));
-  if (i === -1) return null;
-  const next = mutator({ ...tasks[i] });
-  if (!next) return null;
-  tasks[i] = next;
-  writeWithRetention("tasks", tasks, (kept) => atomicWrite(TASKS_FILE, JSON.stringify(kept), { validated: true }));
-  return next;
+  let updated = null;
+  mutateRetained("tasks", (tasks) => {
+    const i = tasks.findIndex((t) => t.id === String(id));
+    if (i === -1) return undefined;
+    const next = mutator({ ...tasks[i] });
+    if (!next) return undefined;
+    tasks[i] = next;
+    updated = next;
+    return tasks;
+  });
+  return updated;
 }
 
 export function deleteTask(id) {
-  const tasks = loadTasks();
-  const next = tasks.filter((t) => t.id !== id);
-  atomicWrite(TASKS_FILE, JSON.stringify(next), { validated: true });
-  return tasks.length - next.length;
+  let removed = 0;
+  mutateRetained("tasks", (tasks) => {
+    const next = tasks.filter((t) => t.id !== id);
+    removed = tasks.length - next.length;
+    return next;
+  });
+  return removed;
 }
 
 /* ──────────────────────── voice calibration profile ────────────────────── */
@@ -1162,20 +1594,35 @@ export function loadFileJournal() {
 export function appendFileJournal(entries) {
   const clean = (Array.isArray(entries) ? entries : [entries]).filter(validJournalEntry);
   if (!clean.length) return loadFileJournal();
-  const next = [...loadFileJournal(), ...clean].slice(-JOURNAL_MAX_ENTRIES);
-  atomicWrite(FILE_JOURNAL, JSON.stringify(next), { validated: true });
-  return next;
+  return mutateJson(
+    FILE_JOURNAL,
+    [],
+    (current) => {
+      const list = Array.isArray(current) ? current.filter(validJournalEntry) : [];
+      return [...list, ...clean].slice(-JOURNAL_MAX_ENTRIES);
+    },
+    { label: "file-journal" },
+  );
 }
 
 /** Patch one entry by id; refuses a patch that would make it invalid. */
 export function updateFileJournalEntry(id, patch) {
-  const list = loadFileJournal();
-  const index = list.findIndex((entry) => entry.id === id);
-  if (index === -1) return null;
-  const merged = { ...list[index], ...(patch && typeof patch === "object" ? patch : {}) };
-  if (!validJournalEntry(merged)) return null;
-  list[index] = merged;
-  atomicWrite(FILE_JOURNAL, JSON.stringify(list), { validated: true });
+  let merged = null;
+  mutateJson(
+    FILE_JOURNAL,
+    [],
+    (current) => {
+      const list = Array.isArray(current) ? current.filter(validJournalEntry) : [];
+      const index = list.findIndex((entry) => entry.id === id);
+      if (index === -1) return undefined;
+      const next = { ...list[index], ...(patch && typeof patch === "object" ? patch : {}) };
+      if (!validJournalEntry(next)) return undefined;
+      list[index] = next;
+      merged = next;
+      return list;
+    },
+    { label: "file-journal" },
+  );
   return merged;
 }
 
@@ -1185,20 +1632,29 @@ export function updateFileJournalEntry(id, patch) {
  */
 export function updateFileJournalEntries(updates) {
   if (!Array.isArray(updates) || updates.length === 0) return { ok: true, updated: [] };
-  const list = loadFileJournal();
-  const indexById = new Map(list.map((entry, idx) => [entry.id, idx]));
-  const staged = [];
-  for (const item of updates) {
-    if (!item || typeof item.id !== "string") return { ok: false, updated: [] };
-    const idx = indexById.get(item.id);
-    if (idx === undefined) return { ok: false, updated: [] };
-    const merged = { ...list[idx], ...(item.patch && typeof item.patch === "object" ? item.patch : {}) };
-    if (!validJournalEntry(merged)) return { ok: false, updated: [] };
-    staged.push({ idx, merged });
-  }
-  for (const { idx, merged } of staged) list[idx] = merged;
-  atomicWrite(FILE_JOURNAL, JSON.stringify(list), { validated: true });
-  return { ok: true, updated: staged.map((s) => s.merged) };
+  let outcome = { ok: false, updated: [] };
+  mutateJson(
+    FILE_JOURNAL,
+    [],
+    (current) => {
+      const list = Array.isArray(current) ? current.filter(validJournalEntry) : [];
+      const indexById = new Map(list.map((entry, idx) => [entry.id, idx]));
+      const staged = [];
+      for (const item of updates) {
+        if (!item || typeof item.id !== "string") return undefined;
+        const idx = indexById.get(item.id);
+        if (idx === undefined) return undefined;
+        const merged = { ...list[idx], ...(item.patch && typeof item.patch === "object" ? item.patch : {}) };
+        if (!validJournalEntry(merged)) return undefined;
+        staged.push({ idx, merged });
+      }
+      for (const { idx, merged } of staged) list[idx] = merged;
+      outcome = { ok: true, updated: staged.map((stage) => stage.merged) };
+      return list;
+    },
+    { label: "file-journal" },
+  );
+  return outcome;
 }
 
 /* ─────────────────── saved style personas (not security policy) ───────── */

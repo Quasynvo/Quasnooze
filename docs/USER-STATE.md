@@ -115,3 +115,38 @@ the original), leaves the original exactly where it is, and reports the problem
 through `quasnooze storage` and the panel. Stores with their own strict
 contract — memory and personas — keep refusing to save over an unreadable file;
 copying rather than renaming is what keeps that promise intact.
+
+## Three writers, one store
+
+The terminal (`quasnooze remember …`), the panel (`npm start`) and the Windows
+host (`npm run desktop`) all read and write the same JSON in the same data
+directory. Atomic writes made each file safe to *read* after a crash; they never
+made the read-modify-write sequence safe, and nothing used to take a lock. Two
+processes that both read before either wrote would each write their own version,
+and the later rename won — the first process's record was gone, with no error
+and no trace (issue #320).
+
+Two mechanisms now stand in the way, and they answer different questions:
+
+| Mechanism | What it stops | Where it lives |
+| --- | --- | --- |
+| **A writer lock** | two processes read-modify-writing the same store at once | `data/.writer.lock`, created with a hard link so it is never seen half-written |
+| **Compare-and-set on write** | applying a write built on a stale read — a panel tab with an old cache, an editor saving the file, any writer that forgets the lock | a content hash checked before the rename; a mismatch is refused and the read-modify-write is retried, up to six times |
+
+**A killed process cannot wedge the store.** The lock records `{pid, startedAt,
+bootEpoch, token}`. If the holder's pid is gone — or the lock predates this boot
+— the next writer reclaims it, moves it aside as `.writer.lock.stale-<timestamp>`
+and says so in `quasnooze storage`. A lock that is still fresh but unreadable is
+waited on for two seconds before being treated as a corpse, because that is
+usually a writer that has created the file and not finished filling it in.
+
+**Contention is reported, never resolved by overwriting.** If a live writer
+keeps the lock past the timeout (5 s by default, `QUASNOOZE_LOCK_TIMEOUT_MS`),
+the second writer fails with an error naming the holding pid and the way out,
+and writes nothing. `quasnooze doctor` shows the lock as a state — "pid 4312 is
+writing (tasks) — a second writer waits, it does not overwrite" — and warns when
+the lock is left over from a process that no longer exists.
+
+What this costs: **about 0.4 ms per write** (measured p50 0.97 → 1.35 ms, p95
+1.75 → 2.04 ms on an SSD for a 100-record task store). That is the price of the
+lock and the hash, and it is paid on writes only — reads are untouched.

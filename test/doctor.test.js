@@ -4,7 +4,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, existsSync } from "node:fs";
+import { mkdtempSync, readFileSync, existsSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -229,7 +229,7 @@ test("the human report names every check and ends with a verdict", async () => {
   assert.match(text, /verdict: healthy/);
   // The instruction-skill check is a SKIP on a machine that never configured a
   // registry (issue #151) — the tally grows by exactly that one.
-  assert.match(text, /5 ok · ▲ 1 warn · ✖ 0 fail · 4 skipped/);
+  assert.match(text, /6 ok · ▲ 1 warn · ✖ 0 fail · 4 skipped/);
   assert.ok(report.checks.some((row) => row.id === "skills" && row.status === STATUS.SKIP));
 });
 
@@ -290,6 +290,35 @@ test("a world-readable data directory is a warning with the chmod in it", async 
     assert.equal(row.status, STATUS.WARN);
     assert.match(row.hint, /chmod 700/);
   }
+});
+
+test("the writer lock is reported as a state, not as a fault", async () => {
+  const cfg = cfgWith();
+  const report = await runDoctor({ cfg, probes: probesWith(), plan: plan(cfg), nodeVersion: "v22.11.0" });
+  const clean = byId(report, "writers");
+  assert.equal(clean.status, STATUS.OK);
+  assert.match(clean.detail, /no other process is writing/);
+
+  // A live holder: the terminal and the panel are both open. Normal.
+  writeFileSync(join(cfg.dataDir, ".writer.lock"), JSON.stringify({
+    pid: process.pid,
+    startedAt: new Date().toISOString(),
+    label: "tasks",
+  }));
+  const held = byId(await runDoctor({ cfg, probes: probesWith(), plan: plan(cfg), nodeVersion: "v22.11.0" }), "writers");
+  assert.equal(held.status, STATUS.OK);
+  assert.match(held.detail, new RegExp(`pid ${process.pid}`));
+  assert.match(held.detail, /waits, it does not overwrite/);
+
+  // A lock left by a process that is gone: worth a warning that names it.
+  writeFileSync(join(cfg.dataDir, ".writer.lock"), JSON.stringify({ pid: 999_999, startedAt: "2026-12-01T00:00:00.000Z" }));
+  const stale = byId(await runDoctor({ cfg, probes: probesWith(), plan: plan(cfg), nodeVersion: "v22.11.0" }), "writers");
+  assert.equal(stale.status, STATUS.WARN);
+  assert.equal(stale.code, "STALE_LOCK");
+  assert.match(stale.detail, /999999/);
+  assert.match(stale.hint, /reclaims it automatically/);
+
+  rmSync(join(cfg.dataDir, ".writer.lock"), { force: true });
 });
 
 test("an old Node is a failure, not a warning", async () => {

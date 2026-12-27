@@ -12,7 +12,7 @@
  * a store — every file is opened read-only through the same reader the product
  * uses, so a corrupt store reports as corrupt instead of as empty (issue #319).
  */
-import { storageStats, takeStoreNotices, RETENTION } from "../src/store.js";
+import { storageStats, storeLockState, takeStoreNotices, RETENTION } from "../src/store.js";
 
 const args = process.argv.slice(2).filter((a) => !a.startsWith("--"));
 const sub = args[0] ?? "stats";
@@ -30,6 +30,7 @@ const when = (ms) => (ms === null || ms === undefined ? "—" : new Date(ms).toI
 if (json) {
   console.log(JSON.stringify({
     dataDir: rows[0]?.file ? rows[0].file.replace(/\/[^/]+$/, "") : null,
+    lock: storeLockState(),
     retention: Object.fromEntries(Object.entries(RETENTION).map(([k, v]) => [k, { cap: v.cap, reason: v.reason }])),
     stores: rows,
     notices,
@@ -78,10 +79,16 @@ if (corrupt.length) {
   console.log("\n  ⚠ unreadable: " + corrupt.map((r) => r.store).join(", ") + " — the original bytes were kept as *.corrupt-<timestamp>\n");
 }
 
+const lock = storeLockState();
+if (lock.held) {
+  console.log(`\n  Writer lock: held by pid ${lock.holder.pid}${lock.holder.stale ? " (that process is gone; the next write reclaims it)" : ""} — a second writer waits, it does not overwrite.\n`);
+}
+
 if (notices.length) {
   console.log("\n  Since this process started:");
   for (const n of notices) {
     if (n.kind === "evicted") console.log(`   • ${n.store}: ${n.count} record(s) archived at the ${n.cap} cap → ${n.archive}`);
+    if (n.kind === "lock-reclaimed") console.log(`   • reclaimed a lock left by pid ${n.holder ? n.holder.pid : "?"}: ${n.reason}`);
     if (n.kind === "corrupt") console.log(`   • ${n.path}: unreadable (${n.error})${n.savedAs ? `; preserved as ${n.savedAs}` : "; could not be preserved"}`);
   }
   console.log("");

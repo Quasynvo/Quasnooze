@@ -92,6 +92,49 @@ export function defaultProbes() {
   };
 }
 
+/**
+ * Is another writer holding the data directory right now?
+ *
+ * The terminal, the panel and the Windows host share one store, so "someone is
+ * writing" is a normal state that is worth naming rather than a fault. What is
+ * worth a warning is a lock file left by a process that no longer exists: the
+ * next write reclaims it, but a person looking at an unexpected lock should be
+ * told which pid it belonged to instead of guessing (issue #320).
+ */
+function storeLockCheck(cfg) {
+  const lockFile = join(cfg.dataDir, ".writer.lock");
+  let raw;
+  try {
+    raw = readFileSync(lockFile, "utf8");
+  } catch (err) {
+    if (err && err.code === "ENOENT") return check("writers", "Writer lock", STATUS.OK, "no other process is writing");
+    return check("writers", "Writer lock", STATUS.WARN, `${lockFile} is unreadable: ${err.message}`, "Nothing is lost; the next write recreates it. Delete the file if writes keep failing.");
+  }
+  let holder = null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object") holder = parsed;
+  } catch { /* reported below as an unreadable lock */ }
+  if (!holder) {
+    return check("writers", "Writer lock", STATUS.WARN, `${lockFile} exists but cannot be read`, "A writer that died mid-create leaves this. Delete it; the next write continues.");
+  }
+  const alive = (() => {
+    if (typeof holder.pid !== "number") return false;
+    try { process.kill(holder.pid, 0); return true; } catch (err) { return err && err.code === "EPERM"; }
+  })();
+  const since = holder.startedAt ? ` since ${holder.startedAt}` : "";
+  return alive
+    ? check("writers", "Writer lock", STATUS.OK, `pid ${holder.pid}${since} is writing${holder.label ? ` (${holder.label})` : ""} — a second writer waits, it does not overwrite`, "Normal when two surfaces are open at once. Nothing to do.")
+    : check(
+        "writers",
+        "Writer lock",
+        STATUS.WARN,
+        `${lockFile} is left over from pid ${holder.pid}${since}, which is gone`,
+        "The next write reclaims it automatically and says so; delete the file if you would rather not wait.",
+        { code: "STALE_LOCK" },
+      );
+}
+
 function check(id, title, status, detail, hint = null, extra = {}) {
   return { id, title, status, detail, hint, ...extra };
 }
@@ -211,6 +254,8 @@ export async function runDoctor({
   } catch (err) {
     checks.push(check("data", "Data directory", STATUS.FAIL, `${cfg.dataDir} is not writable: ${err.message}`, "Fix the path or its permissions in .env (PINCH_DATA); nothing can be saved until this works."));
   }
+
+  checks.push(storeLockCheck(cfg));
 
   /* ── the brain: configured, then actually reachable ──────────────────── */
   const provider = cfg.llm.provider;
