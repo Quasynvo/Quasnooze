@@ -2602,13 +2602,16 @@ export const TOOLS = [
   },
   {
     name: "add_task",
-    description: "Add an item to the user's task list.",
+    description: "Add a task.",
     parameters: {
       type: "object",
-      properties: { title: stringProp("What needs doing") },
+      properties: {
+        title: stringProp("Task title"),
+        allowDuplicate: { type: "boolean" },
+      },
       required: ["title"],
     },
-    async run({ title }, ctx = {}) {
+    async run({ title, allowDuplicate = false }, ctx = {}) {
       const cleanTitle = String(title).trim().slice(0, 200);
       if (!cleanTitle) return { ok: false, output: "Task title cannot be empty." };
       if (ctx?.numericCorrection?.tool === "add_task") {
@@ -2618,21 +2621,21 @@ export const TOOLS = [
         saveTask(task);
         return { ok: true, output: `Updated task: ${task.title}`, recordId: task.id };
       }
-      const existingOpen = loadTasks().find(
-        (t) => !t.done && !t.cancelled && String(t.title || "").trim().toLowerCase() === cleanTitle.toLowerCase(),
+      const existingOpen = allowDuplicate ? null : loadTasks().find(
+        (t) => !t.done && !t.cancelled && !t.dueAt && String(t.title || "").trim().toLowerCase() === cleanTitle.toLowerCase(),
       );
       if (existingOpen) {
         return {
           ok: true,
           duplicate: true,
-          output: `You already have an open task "${existingOpen.title}" — no duplicate was added.`,
+          output: `You already have an open task "${existingOpen.title}" — no duplicate was added. Say if you want a separate copy.`,
           recordId: existingOpen.id,
         };
       }
-      const task = { id: `t_${Date.now()}_${randomBytes(3).toString("hex")}`, title: cleanTitle, done: false, at: new Date().toISOString() };
+      const task = { id: `t_${Date.now()}_${randomBytes(3).toString("hex")}`, title: cleanTitle, done: false, cancelled: false, at: new Date().toISOString() };
       saveTask(task);
       const persisted = loadTasks().find((t) => t.id === task.id);
-      if (!persisted || persisted.title !== cleanTitle || persisted.done !== false) {
+      if (!persisted || persisted.title !== cleanTitle || persisted.done !== false || persisted.cancelled === true) {
         return { ok: false, output: "Task save could not be verified on disk." };
       }
       return { ok: true, output: `Added task: ${persisted.title}`, recordId: persisted.id };
@@ -2640,13 +2643,28 @@ export const TOOLS = [
   },
   {
     name: "list_tasks",
-    description: "List the user's tasks, open ones first.",
-    parameters: { type: "object", properties: {} },
-    async run() {
-      const tasks = loadTasks().sort((a, b) => Number(a.done) - Number(b.done));
+    description: "List tasks.",
+    parameters: {
+      type: "object",
+      properties: {
+        view: { type: "string", enum: ["open", "completed", "cancelled", "all"] },
+      },
+    },
+    async run({ view = "active" } = {}) {
+      const all = loadTasks();
+      const v = String(view || "active").toLowerCase();
+      let tasks;
+      if (v === "open") tasks = all.filter((t) => !t.done && !t.cancelled);
+      else if (v === "completed") tasks = all.filter((t) => Boolean(t.done) && !t.cancelled);
+      else if (v === "cancelled") tasks = all.filter((t) => Boolean(t.cancelled) && !t.done);
+      else if (v === "all") tasks = all.slice().sort((a, b) => Number(Boolean(a.done || a.cancelled)) - Number(Boolean(b.done || b.cancelled)));
+      else tasks = all.filter((t) => !t.cancelled).sort((a, b) => Number(a.done) - Number(b.done));
       return {
         ok: true,
-        output: tasks.map((t) => `${t.done ? "✅" : "◻️"} ${t.title}${t.dueAt ? ` (due ${formatClock(new Date(t.dueAt), config.timezone)})` : ""}`).join("\n") || "No tasks.",
+        output:
+          tasks
+            .map((t) => `${t.cancelled ? "🚫" : t.done ? "✅" : "◻️"} ${t.title}${t.dueAt ? ` (due ${formatClock(new Date(t.dueAt), config.timezone)})` : ""}${t.cancelled ? " [cancelled]" : ""}`)
+            .join("\n") || "No tasks.",
       };
     },
   },
@@ -2656,17 +2674,17 @@ export const TOOLS = [
     parameters: {
       type: "object",
       properties: {
-        match: stringProp("Title substring or ID"),
+        match: stringProp("Title or ID"),
         title: stringProp("New title"),
-        due: stringProp("Due phrase (e.g. 'Friday', '4 PM')"),
-        occurrence: { type: "string", enum: ["first", "second"], description: "For repeated DST times" },
+        due: stringProp("Due phrase"),
+        occurrence: { type: "string", enum: ["first", "second"], description: "DST pick" },
       },
       required: ["match"],
     },
     async run({ match, title, due, occurrence = "" }) {
       const needle = String(match || "").trim().toLowerCase();
       if (!needle) return { ok: false, output: "Tell me which task to update." };
-      const open = loadTasks().filter((t) => !t.done);
+      const open = loadTasks().filter((t) => !t.done && !t.cancelled);
       const byId = open.find((t) => t.id.toLowerCase() === needle);
       const matches = byId ? [byId] : open.filter((t) => t.title.toLowerCase().includes(needle));
       if (!matches.length) return { ok: false, output: `No open task matching "${match}".` };
@@ -2791,61 +2809,90 @@ export const TOOLS = [
   },
   {
     name: "cancel_task",
-    description: "Cancel and remove an open task (asks if ambiguous).",
+    description: "Cancel an open task (keeps history).",
     parameters: {
       type: "object",
-      properties: { title: stringProp("Title substring or ID") },
+      properties: { title: stringProp("Title or ID") },
       required: ["title"],
     },
     async run({ title }) {
       const needle = String(title || "").trim().toLowerCase();
       if (!needle) return { ok: false, output: "Tell me which task to cancel." };
-      const open = loadTasks().filter((t) => !t.done);
+      const all = loadTasks();
+      const open = all.filter((t) => !t.done && !t.cancelled);
       const byId = open.find((t) => t.id.toLowerCase() === needle);
       const matches = byId ? [byId] : open.filter((t) => t.title.toLowerCase().includes(needle));
-      if (!matches.length) return { ok: false, output: `No open task matching "${title}".` };
+      if (!matches.length) {
+        const alreadyCancelled = all.find(
+          (t) => t.cancelled && (t.id.toLowerCase() === needle || t.title.toLowerCase().includes(needle)),
+        );
+        if (alreadyCancelled) {
+          return {
+            ok: true,
+            duplicate: true,
+            output: `Task "${alreadyCancelled.title}" is already cancelled.`,
+            recordId: alreadyCancelled.id,
+            data: { cancelledId: alreadyCancelled.id, cancelledTitle: alreadyCancelled.title, alreadyCancelled: true },
+          };
+        }
+        return { ok: false, output: `No open task matching "${title}".` };
+      }
       if (matches.length > 1) {
         return {
           ok: false,
+          needsClarification: true,
           output: `Multiple open tasks match "${title}". Which one should I cancel?\n${matches.map((m) => `- ${m.title}`).join("\n")}`,
         };
       }
       const target = matches[0];
-      deleteTask(target.id);
-      const stillThere = loadTasks().some((t) => t.id === target.id);
-      if (stillThere) return { ok: false, output: `Could not verify cancellation of "${target.title}".` };
+      const nowIso = new Date().toISOString();
+      const cancelledRecord = {
+        ...target,
+        done: false,
+        cancelled: true,
+        cancelledAt: nowIso,
+        updatedAt: nowIso,
+      };
+      delete cancelledRecord.completedAt;
+      saveTask(cancelledRecord);
+      const verified = loadTasks().find((t) => t.id === target.id);
+      if (!verified || verified.cancelled !== true || verified.done !== false) {
+        return { ok: false, output: `Could not verify cancellation of "${target.title}".` };
+      }
       return {
         ok: true,
-        output: `Cancelled task: ${target.title}`,
-        recordId: target.id,
-        data: { cancelledId: target.id, cancelledTitle: target.title },
+        output: `Cancelled task: ${verified.title} (kept in cancelled history so you can reopen it).`,
+        recordId: verified.id,
+        data: { cancelledId: verified.id, cancelledTitle: verified.title, cancelledAt: verified.cancelledAt },
       };
     },
   },
   {
     name: "complete_task",
-    description: "Mark a task done by matching part of its title. Asks for clarification when multiple open tasks match.",
+    description: "Mark an open task done (asks if ambiguous).",
     parameters: {
       type: "object",
-      properties: { title: stringProp("Substring of the task title") },
+      properties: { title: stringProp("Title substring") },
       required: ["title"],
     },
     async run({ title }) {
       const needle = String(title).toLowerCase();
       const tasks = loadTasks();
-      const matches = tasks.filter((t) => !t.done && t.title.toLowerCase().includes(needle));
+      const matches = tasks.filter((t) => !t.done && !t.cancelled && t.title.toLowerCase().includes(needle));
       if (!matches.length) return { ok: false, output: `No open task matching "${title}".` };
       if (matches.length > 1) {
         return {
           ok: false,
+          needsClarification: true,
           output: `Multiple open tasks match "${title}". Which one did you finish?\n${matches.map((m) => `- ${m.title}`).join("\n")}`,
         };
       }
-      const match = matches[0];
-      match.done = true;
+      const nowIso = new Date().toISOString();
+      const match = { ...matches[0], done: true, cancelled: false, completedAt: nowIso, updatedAt: nowIso };
+      delete match.cancelledAt;
       saveTask(match);
       const verified = loadTasks().find((t) => t.id === match.id);
-      if (!verified?.done) return { ok: false, output: `Could not verify completion of "${match.title}".` };
+      if (!verified?.done || verified.cancelled === true) return { ok: false, output: `Could not verify completion of "${match.title}".` };
       return { ok: true, output: `Done: ${verified.title}`, recordId: verified.id };
     },
   },
@@ -2883,6 +2930,8 @@ export const TOOLS = [
         return { ok: true, output: `Task "${match.title}" is already open.`, recordId: match.id };
       }
       const next = { ...match, done: false, cancelled: false, updatedAt: new Date().toISOString() };
+      delete next.cancelledAt;
+      delete next.completedAt;
       saveTask(next);
       const verified = loadTasks().find((t) => t.id === match.id);
       if (!verified || verified.done || verified.cancelled) {
@@ -4130,15 +4179,24 @@ export function toolSchemas({ includeTool = null, compact = false, maxTokens = n
     };
     const properties = {};
     for (const [key, prop] of Object.entries(fn.parameters?.properties || {})) {
-      properties[key] = prop && typeof prop === "object" ? { ...prop, ...(prop.description ? { description: clip(prop.description) } : {}) } : prop;
+      if (prop && typeof prop === "object") {
+        const nextProp = { ...prop };
+        if (cap === 0) delete nextProp.description;
+        else if (nextProp.description) nextProp.description = clip(nextProp.description);
+        properties[key] = nextProp;
+      } else {
+        properties[key] = prop;
+      }
     }
+    const nextFn = {
+      ...fn,
+      parameters: fn.parameters ? { ...fn.parameters, properties } : fn.parameters,
+    };
+    if (cap === 0) delete nextFn.description;
+    else nextFn.description = clip(fn.description);
     return {
       ...schema,
-      function: {
-        ...fn,
-        description: clip(fn.description),
-        parameters: fn.parameters ? { ...fn.parameters, properties } : fn.parameters,
-      },
+      function: nextFn,
     };
   });
   if (compact && approxTokens(JSON.stringify(schemas)) > maxToolTokens) {

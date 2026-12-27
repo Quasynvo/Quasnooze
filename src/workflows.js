@@ -950,7 +950,7 @@ export function createWorkflowEngine({
     const args = interpolate(step.args, ctx);
     switch (step.action) {
       case "tasks.list": {
-        const tasks = (services.loadTasks ? services.loadTasks() : []).filter((t) => !t.done);
+        const tasks = (services.loadTasks ? services.loadTasks() : []).filter((t) => !t.done && !t.cancelled);
         const filter = String(args.filter || "").toLowerCase();
         const matched = filter ? tasks.filter((t) => String(t.title || "").toLowerCase().includes(filter)) : tasks;
         return {
@@ -964,12 +964,12 @@ export function createWorkflowEngine({
       case "tasks.add": {
         const title = String(args.title || "").trim().slice(0, 300);
         if (!title) return { ok: false, verified: false, error: "Task title is empty." };
-        const existing = (services.loadTasks ? services.loadTasks() : []).find((t) => !t.done && String(t.title || "").toLowerCase() === title.toLowerCase());
+        const existing = (services.loadTasks ? services.loadTasks() : []).find((t) => !t.done && !t.cancelled && String(t.title || "").toLowerCase() === title.toLowerCase());
         if (existing) {
           return { ok: true, verified: true, skippedDuplicate: true, evidence: `Deduplicated: open task "${title}" already exists.`, summary: `Already exists: ${title}`, data: existing };
         }
         if (!services.saveTask) return { ok: false, verified: false, error: "Task store unavailable." };
-        const created = services.saveTask({ id: `task-${Date.now().toString(36)}-${randomBytes(3).toString("hex")}`, title, done: false, createdAt: new Date().toISOString() });
+        const created = services.saveTask({ id: `task-${Date.now().toString(36)}-${randomBytes(3).toString("hex")}`, title, done: false, cancelled: false, createdAt: new Date().toISOString() });
         const check = (services.loadTasks ? services.loadTasks() : []).some((t) => t.id === created.id);
         return { ok: check, verified: check, evidence: check ? `Verified task ${created.id} persisted.` : "Task read-back failed.", summary: `Added task: ${title}`, data: created };
       }

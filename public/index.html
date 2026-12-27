@@ -1887,16 +1887,24 @@ async function loadTasksAndReminders() {
         el.dataset.taskId = String(t.id || "");
         const toggle = document.createElement("button");
         toggle.type = "button";
-        toggle.textContent = t.done ? "✓" : "○";
-        toggle.title = t.done ? "Mark incomplete" : "Mark complete";
-        toggle.setAttribute("aria-label", t.done ? `Mark task incomplete: ${t.title}` : `Mark task complete: ${t.title}`);
+        toggle.textContent = t.cancelled ? "↺" : t.done ? "✓" : "○";
+        toggle.title = t.cancelled ? "Reopen cancelled task" : t.done ? "Mark incomplete" : "Mark complete";
+        toggle.setAttribute(
+          "aria-label",
+          t.cancelled
+            ? `Reopen cancelled task: ${t.title}`
+            : t.done
+              ? `Mark task incomplete: ${t.title}`
+              : `Mark task complete: ${t.title}`,
+        );
         toggle.style.marginRight = "6px";
         toggle.onclick = async () => {
           showDrawerError("");
+          const body = t.cancelled ? { id: t.id, done: false, cancelled: false } : { id: t.id, done: !t.done };
           const r = await fetch("/api/tasks", {
             method: "POST",
             headers: headers(),
-            body: JSON.stringify({ id: t.id, done: !t.done }),
+            body: JSON.stringify(body),
           });
           if (!r.ok) showDrawerError((await r.json().catch(() => ({}))).error || "Failed to update task.");
           loadTasksAndReminders();

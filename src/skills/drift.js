@@ -124,9 +124,9 @@ function checkTaskTarget(args) {
   if (!title) return fine;
   const needle = title.toLowerCase();
   const tasks = loadTasks();
-  const open = tasks.filter((t) => !t.done && String(t.title).toLowerCase().includes(needle));
+  const open = tasks.filter((t) => !t.done && !t.cancelled && String(t.title).toLowerCase().includes(needle));
   if (open.length) return fine;
-  const done = tasks.filter((t) => t.done && String(t.title).toLowerCase().includes(needle));
+  const done = tasks.filter((t) => t.done && !t.cancelled && String(t.title).toLowerCase().includes(needle));
   if (done.length) {
     return drift(DRIFT_ALREADY_APPLIED, REPAIR_SATISFIED, {
       argument: "title",
@@ -134,11 +134,20 @@ function checkTaskTarget(args) {
       actual: `the only match is already done: “${done[0].title}”`,
     });
   }
+  const cancelled = tasks.filter((t) => t.cancelled && String(t.title).toLowerCase().includes(needle));
+  if (cancelled.length) {
+    return drift(DRIFT_TARGET_MISSING, REPAIR_SUPPLY, {
+      argument: "title",
+      expected: `an open task matching “${title}”`,
+      actual: `the only match is cancelled: “${cancelled[0].title}”`,
+      candidates: tasks.filter((t) => !t.done && !t.cancelled).slice(0, MAX_CANDIDATES).map((t) => t.title),
+    });
+  }
   return drift(DRIFT_TARGET_MISSING, REPAIR_SUPPLY, {
     argument: "title",
     expected: `an open task matching “${title}”`,
     actual: "no open task matches",
-    candidates: tasks.filter((t) => !t.done).slice(0, MAX_CANDIDATES).map((t) => t.title),
+    candidates: tasks.filter((t) => !t.done && !t.cancelled).slice(0, MAX_CANDIDATES).map((t) => t.title),
   });
 }
 

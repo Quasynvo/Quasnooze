@@ -127,19 +127,47 @@ function parseStrictOffsetMinutes(offsetRaw) {
 
 /**
  * Strict validation for explicit-offset ISO-8601 timestamps (e.g.
- * "2032-02-29T10:00Z", "2030-04-30T09:00:00+05:30"). Never uses native
- * `new Date(str)` rollover parsing.
+ * "2032-02-29T10:00Z", "2030-04-30T09:00:00+05:30", or PowerShell's
+ * 7-digit round-trip format "2030-01-10T10:00:00.1234567Z").
+ * Never uses native `new Date(str)` rollover parsing.
+ * Supports 1–9 fractional-second digits and truncates deterministically to JS ms precision.
+ * Pass `{ exact: true }` for API fields so trailing/leading text is rejected.
  */
-export function parseStrictIsoOffset(text) {
-  const m = /\b(\d{4})-(\d{2})-(\d{2})[t ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?(z|[+-]\d{2}:?\d{2})\b/i.exec(String(text || ""));
+export function parseStrictIsoOffset(text, { exact = false } = {}) {
+  const input = String(text || "");
+  if (exact) {
+    const trimmed = input.trim();
+    if (!trimmed) return null;
+    const m = /^(\d{4})-(\d{2})-(\d{2})[t ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?(z|[+-]\d{2}:?\d{2})$/i.exec(trimmed);
+    if (!m) {
+      // Distinguish malformed timestamps (bad fractional digits, extra text, missing offset) cleanly
+      return { valid: false, reason: "invalid_format" };
+    }
+    const year = Number(m[1]);
+    const month = Number(m[2]);
+    const day = Number(m[3]);
+    const hour = Number(m[4]);
+    const minute = Number(m[5]);
+    const second = m[6] !== undefined ? Number(m[6]) : 0;
+    const ms = m[7] !== undefined ? Number(m[7].slice(0, 3).padEnd(3, "0")) : 0;
+    if (!isValidGregorianYmd(year, month, day)) return { valid: false, reason: "invalid_date" };
+    if (hour > 23 || minute > 59 || second > 59 || ms > 999) return { valid: false, reason: "invalid_time" };
+    const offsetMinutes = parseStrictOffsetMinutes(m[8]);
+    if (offsetMinutes === null) return { valid: false, reason: "invalid_offset" };
+    const utcMs = Date.UTC(year, month - 1, day, hour, minute, second, ms) - offsetMinutes * 60_000;
+    if (!Number.isFinite(utcMs)) return { valid: false, reason: "invalid_timestamp" };
+    return { valid: true, utcMs, year, month, day, hour, minute, second, ms, offsetMinutes };
+  }
+  const m = /\b(\d{4})-(\d{2})-(\d{2})[t ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?(z|[+-]\d{2}:?\d{2})\b/i.exec(input);
   if (!m) return null;
+  if (m[7] !== undefined && m[7].length > 9) return { valid: false, reason: "invalid_fractional_seconds" };
   const year = Number(m[1]);
   const month = Number(m[2]);
   const day = Number(m[3]);
   const hour = Number(m[4]);
   const minute = Number(m[5]);
   const second = m[6] !== undefined ? Number(m[6]) : 0;
-  const ms = m[7] !== undefined ? Number(m[7].padEnd(3, "0")) : 0;
+  const ms = m[7] !== undefined ? Number(m[7].slice(0, 3).padEnd(3, "0")) : 0;
   if (!isValidGregorianYmd(year, month, day)) return { valid: false, reason: "invalid_date" };
   if (hour > 23 || minute > 59 || second > 59 || ms > 999) return { valid: false, reason: "invalid_time" };
   const offsetMinutes = parseStrictOffsetMinutes(m[8]);

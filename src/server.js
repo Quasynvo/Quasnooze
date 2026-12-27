@@ -783,7 +783,7 @@ async function handleApi(req, res, url) {
           patch.text = t;
         }
         if (body.at !== undefined) {
-          const parsedAt = parseStrictIsoOffset(String(body.at));
+          const parsedAt = parseStrictIsoOffset(String(body.at), { exact: true });
           const ts = parsedAt?.valid ? parsedAt.utcMs : NaN;
           if (!Number.isFinite(ts) || ts <= Date.now()) return json(res, 400, { error: "Reminder time must be a valid future ISO date/time with timezone offset." });
           patch.at = new Date(ts).toISOString();
@@ -794,11 +794,12 @@ async function handleApi(req, res, url) {
       }
       const text = typeof body.text === "string" ? body.text.trim() : "";
       if (!text || text.length > 500) return json(res, 400, { error: "Reminder text must be 1–500 characters." });
-      const parsedAt = parseStrictIsoOffset(String(body.at || ""));
+      const parsedAt = parseStrictIsoOffset(String(body.at || ""), { exact: true });
       const ts = parsedAt?.valid ? parsedAt.utcMs : NaN;
       if (!Number.isFinite(ts) || ts <= Date.now()) return json(res, 400, { error: "Reminder time must be a valid future ISO date/time with timezone offset." });
+      const allowDuplicate = body.allowDuplicate === true;
       const minuteBucket = Math.floor(ts / 60_000);
-      const dup = pendingReminders().find(
+      const dup = allowDuplicate ? null : pendingReminders().find(
         (r) => String(r.text || "").trim().toLowerCase() === text.toLowerCase() && Math.floor(Date.parse(r.at) / 60_000) === minuteBucket,
       );
       if (dup) return json(res, 200, { ...dup, duplicate: true });
@@ -1365,8 +1366,8 @@ async function handleApi(req, res, url) {
         return p.year === today.year && p.month === today.month && p.day === today.day;
       };
       if (view === "open") return json(res, 200, tasks.filter((t) => !t.done && !t.cancelled));
-      if (view === "completed") return json(res, 200, tasks.filter((t) => Boolean(t.done)));
-      if (view === "cancelled") return json(res, 200, tasks.filter((t) => Boolean(t.cancelled)));
+      if (view === "completed") return json(res, 200, tasks.filter((t) => Boolean(t.done) && !t.cancelled));
+      if (view === "cancelled") return json(res, 200, tasks.filter((t) => Boolean(t.cancelled) && !t.done));
       if (view === "overdue") return json(res, 200, tasks.filter((t) => !t.done && !t.cancelled && t.dueAt && Date.parse(t.dueAt) < nowMs));
       if (view === "today") return json(res, 200, tasks.filter((t) => !t.done && !t.cancelled && t.dueAt && sameDay(t.dueAt)));
       if (view === "upcoming") return json(res, 200, tasks.filter((t) => !t.done && !t.cancelled && t.dueAt && Date.parse(t.dueAt) >= nowMs && !sameDay(t.dueAt)));
@@ -1378,15 +1379,37 @@ async function handleApi(req, res, url) {
         return json(res, 400, { error: "Send a JSON task object." });
       }
       if (body.id) {
+        if (body.done === true && body.cancelled === true) {
+          return json(res, 400, { error: "A task cannot be both completed and cancelled at the same time." });
+        }
         let validationError = null;
+        const nowIso = new Date().toISOString();
         const updated = updateTask(body.id, (existing) => {
           const next = { ...existing };
-          if (typeof body.done === "boolean") next.done = body.done;
-          if (typeof body.cancelled === "boolean") next.cancelled = body.cancelled;
+          if (body.cancelled === true) {
+            next.cancelled = true;
+            next.done = false;
+            next.cancelledAt = existing.cancelledAt || nowIso;
+            delete next.completedAt;
+          } else if (body.done === true) {
+            next.done = true;
+            next.cancelled = false;
+            next.completedAt = existing.completedAt || nowIso;
+            delete next.cancelledAt;
+          } else {
+            if (body.done === false) {
+              next.done = false;
+              delete next.completedAt;
+            }
+            if (body.cancelled === false) {
+              next.cancelled = false;
+              delete next.cancelledAt;
+            }
+          }
           if (body.clearDueAt === true || body.dueAt === null) {
             delete next.dueAt;
           } else if (body.dueAt !== undefined) {
-            const parsedDue = parseStrictIsoOffset(String(body.dueAt));
+            const parsedDue = parseStrictIsoOffset(String(body.dueAt), { exact: true });
             if (!parsedDue?.valid || parsedDue.utcMs <= Date.now()) {
               validationError = "Task dueAt must be a valid future ISO date/time with timezone offset.";
               return null;
@@ -1401,7 +1424,7 @@ async function handleApi(req, res, url) {
             }
             next.title = title;
           }
-          next.updatedAt = new Date().toISOString();
+          next.updatedAt = nowIso;
           return next;
         });
         if (validationError) return json(res, 400, { error: validationError });
@@ -1412,15 +1435,20 @@ async function handleApi(req, res, url) {
       if (!title || title.length > 300) return json(res, 400, { error: "Task title must be 1–300 characters." });
       let dueAt;
       if (body.dueAt !== undefined && body.dueAt !== null && String(body.dueAt).trim() !== "") {
-        const parsedDue = parseStrictIsoOffset(String(body.dueAt));
+        const parsedDue = parseStrictIsoOffset(String(body.dueAt), { exact: true });
         if (!parsedDue?.valid || parsedDue.utcMs <= Date.now()) {
           return json(res, 400, { error: "Task dueAt must be a valid future ISO date/time with timezone offset." });
         }
         dueAt = new Date(parsedDue.utcMs).toISOString();
       }
-      const existingOpen = loadTasks().find(
-        (t) => !t.done && !t.cancelled && String(t.title || "").trim().toLowerCase() === title.toLowerCase(),
-      );
+      const allowDuplicate = body.allowDuplicate === true;
+      const dueBucket = dueAt ? Math.floor(Date.parse(dueAt) / 60_000) : null;
+      const existingOpen = allowDuplicate ? null : loadTasks().find((t) => {
+        if (t.done || t.cancelled) return false;
+        if (String(t.title || "").trim().toLowerCase() !== title.toLowerCase()) return false;
+        const otherBucket = t.dueAt ? Math.floor(Date.parse(t.dueAt) / 60_000) : null;
+        return otherBucket === dueBucket;
+      });
       if (existingOpen) return json(res, 200, { ...existingOpen, duplicate: true });
       const task = saveTask({
         id: `task-${Date.now().toString(36)}-${randomBytes(3).toString("hex")}`,

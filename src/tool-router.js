@@ -33,6 +33,7 @@ export const CORE_TOOL_NAMES = new Set([
 
 /** Secondary task/reminder lifecycle tools attached only when a turn touches tasks/reminders or uses them. */
 const TASK_LIFECYCLE_EXTRAS = new Set(["reopen_task", "reschedule_reminder"]);
+const WORKFLOW_INSPECT_EXTRAS = new Set(["workflow_inspect"]);
 const WORKFLOW_CONTROL_EXTRAS = new Set(["workflow_control"]);
 
 export const TOOL_GROUPS = Object.freeze({
@@ -56,7 +57,12 @@ export const TOOL_GROUPS = Object.freeze({
   tracker: Object.freeze(["tracker_list_tickets", "tracker_read_ticket", "tracker_draft_ticket"]),
 });
 
-const KNOWN_GROUPED_TOOLS = new Set([...Object.values(TOOL_GROUPS).flat(), ...TASK_LIFECYCLE_EXTRAS, ...WORKFLOW_CONTROL_EXTRAS]);
+const KNOWN_GROUPED_TOOLS = new Set([
+  ...Object.values(TOOL_GROUPS).flat(),
+  ...TASK_LIFECYCLE_EXTRAS,
+  ...WORKFLOW_INSPECT_EXTRAS,
+  ...WORKFLOW_CONTROL_EXTRAS,
+]);
 
 const REFERENT_FAMILY_TO_GROUPS = Object.freeze({
   document: ["docs"],
@@ -221,7 +227,11 @@ export function selectToolsForTurn({
   if ((hasDocRef || hasOrgRef) && /\b(every|weekly|monthly|routine|automate|schedule)\b/.test(t)) {
     addGroup(names, "workflow");
   }
-  const wantsWfControl = /\b(pause|resume|reschedule|move\s+it\s+to|delete\s+(?:that|the)\s+(?:workflow|routine)|last\s+(?:run|execution|successful)|why\s+did\s+it\s+fail|failed\s+run)\b/.test(t);
+  const wantsWfInspect = /\b(last\s+(?:run|execution|successful)|why\s+did\s+it\s+fail|failed\s+run)\b/.test(t);
+  if (wantsWfInspect || executedTools.includes("workflow_inspect")) {
+    for (const extra of WORKFLOW_INSPECT_EXTRAS) names.add(extra);
+  }
+  const wantsWfControl = /\b(pause|resume|reschedule|move\s+it\s+to|delete\s+(?:that|the)\s+(?:workflow|routine))\b/.test(t);
   if (wantsWfControl || executedTools.includes("workflow_control")) {
     for (const extra of WORKFLOW_CONTROL_EXTRAS) names.add(extra);
   }

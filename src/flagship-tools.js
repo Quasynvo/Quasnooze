@@ -27,6 +27,7 @@ export const FLAGSHIP_TOOL_NAMES = new Set([
   ...FLAGSHIP_TOOL_GROUPS.docs,
   ...FLAGSHIP_TOOL_GROUPS.organize,
   ...FLAGSHIP_TOOL_GROUPS.workflow,
+  "workflow_inspect",
   "workflow_control",
 ]);
 
@@ -690,14 +691,81 @@ export function buildFlagshipTools({
         },
       },
       {
+        name: "workflow_inspect",
+        dangerous: false,
+        description: "Inspect a workflow's last verified run or latest failure/block reason (read-only).",
+        parameters: {
+          type: "object",
+          properties: {
+            action: { type: "string", enum: ["last_run", "why_failed"] },
+            workflowId: strProp("Workflow ID"),
+            name: strProp("Name substring"),
+          },
+          required: ["action"],
+        },
+        async run({ action, workflowId = "", name = "" }) {
+          const ov = workflowStudio.getOverview();
+          const all = Array.isArray(ov?.workflows) ? ov.workflows : [];
+          let matches = [];
+          if (workflowId) {
+            const exact = all.find((w) => w.id === String(workflowId));
+            if (exact) matches = [exact];
+          } else if (String(name || "").trim()) {
+            const needle = String(name).trim().toLowerCase();
+            matches = all.filter((w) => String(w.name || "").toLowerCase().includes(needle));
+          } else if (all.length === 1) {
+            matches = [all[0]];
+          } else {
+            return {
+              ok: false,
+              needsClarification: true,
+              output: all.length
+                ? `Which workflow would you like to inspect?\n${all.map((w) => `- ${w.name} (${w.id})`).join("\n")}`
+                : "There are no saved workflows yet.",
+            };
+          }
+          if (!matches.length) return { ok: false, output: `No workflow matching "${workflowId || name}".` };
+          if (matches.length > 1) {
+            return {
+              ok: false,
+              needsClarification: true,
+              output: `Multiple workflows match "${name}". Which one did you mean?\n${matches.map((w) => `- ${w.name} (${w.id})`).join("\n")}`,
+            };
+          }
+          const wf = matches[0];
+          const execs = (Array.isArray(ov?.executions) ? ov.executions : []).filter((e) => e.workflowId === wf.id);
+          if (action === "last_run") {
+            const lastOk = execs.find((e) => e.status === "VERIFIED");
+            if (!lastOk) return { ok: true, output: `"${wf.name}" has no verified successful runs yet.`, data: { workflowId: wf.id, lastSuccessfulRun: null } };
+            return {
+              ok: true,
+              output: `Last verified run of "${wf.name}": ${lastOk.executionId} at ${lastOk.finishedAt || lastOk.startedAt || "unknown time"} (${lastOk.status}).`,
+              data: { workflowId: wf.id, lastSuccessfulRun: { executionId: lastOk.executionId, status: lastOk.status, finishedAt: lastOk.finishedAt || null, outputs: lastOk.outputs || [] } },
+            };
+          }
+          if (action === "why_failed") {
+            const lastFail = execs.find((e) => ["FAILED", "BLOCKED", "RECOVERY_REQUIRED", "CANCELLED"].includes(e.status));
+            if (!lastFail) return { ok: true, output: `"${wf.name}" has no failed or blocked runs recorded.`, data: { workflowId: wf.id, lastFailure: null } };
+            const reason = lastFail.error || lastFail.reason || lastFail.summary || `Ended with status ${lastFail.status}.`;
+            return {
+              ok: true,
+              output: `Latest non-success run of "${wf.name}" (${lastFail.executionId}, ${lastFail.status}): ${reason}`,
+              data: { workflowId: wf.id, lastFailure: { executionId: lastFail.executionId, status: lastFail.status, reason } },
+            };
+          }
+          return { ok: false, output: `Unsupported workflow inspection action "${action}".` };
+        },
+      },
+      {
         name: "workflow_control",
-        description: "Pause, resume, reschedule, delete, or inspect last run/failure of a workflow.",
+        dangerous: true,
+        description: "Pause, resume, reschedule, or delete a workflow (requires explicit owner approval).",
         parameters: {
           type: "object",
           properties: {
             action: {
               type: "string",
-              enum: ["pause", "resume", "reschedule", "last_run", "why_failed", "delete"],
+              enum: ["pause", "resume", "reschedule", "delete"],
             },
             workflowId: strProp("Workflow ID"),
             name: strProp("Name substring"),
@@ -722,7 +790,7 @@ export function buildFlagshipTools({
               ok: false,
               needsClarification: true,
               output: all.length
-                ? `Which workflow would you like to ${action.replace("_", " ")}?\n${all.map((w) => `- ${w.name} (${w.id})`).join("\n")}`
+                ? `Which workflow would you like to ${action}?\n${all.map((w) => `- ${w.name} (${w.id})`).join("\n")}`
                 : "There are no saved workflows yet.",
             };
           }
@@ -735,52 +803,49 @@ export function buildFlagshipTools({
             };
           }
           const wf = matches[0];
-          const execs = (Array.isArray(ov?.executions) ? ov.executions : []).filter((e) => e.workflowId === wf.id);
+          const verifyOverview = () => (Array.isArray(workflowStudio.getOverview()?.workflows) ? workflowStudio.getOverview().workflows : []);
           try {
             if (action === "pause") {
               const updated = workflowStudio.updateWorkflow(wf.id, { enabled: false }, "Paused via assistant");
-              return { ok: true, output: `Paused workflow "${updated.name}".`, data: { workflowId: updated.id, enabled: updated.enabled } };
+              const verified = verifyOverview().find((w) => w.id === wf.id);
+              if (!verified || verified.enabled !== false) return { ok: false, output: `Could not verify pause of "${wf.name}".` };
+              return { ok: true, output: `Paused workflow "${updated.name}" (${updated.id}).`, data: { workflowId: updated.id, enabled: verified.enabled } };
             }
             if (action === "resume") {
+              if (wf.reviewed === false || (wf.imported && !wf.reviewed)) {
+                return {
+                  ok: false,
+                  needsClarification: true,
+                  output: `"${wf.name}" was imported and needs explicit review in Workflow Studio before it can be resumed.`,
+                };
+              }
               const updated = workflowStudio.updateWorkflow(wf.id, { enabled: true }, "Resumed via assistant");
-              return { ok: true, output: `Resumed workflow "${updated.name}".`, data: { workflowId: updated.id, enabled: updated.enabled } };
+              const verified = verifyOverview().find((w) => w.id === wf.id);
+              if (!verified || verified.enabled !== true) return { ok: false, output: `Could not verify resume of "${wf.name}".` };
+              return { ok: true, output: `Resumed workflow "${updated.name}" (${updated.id}).`, data: { workflowId: updated.id, enabled: verified.enabled } };
             }
             if (action === "reschedule") {
               const schedText = String(schedule || "").trim();
               if (!schedText) return { ok: false, needsClarification: true, output: `When should "${wf.name}" run?` };
-              const updated = workflowStudio.updateWorkflow(wf.id, { trigger: schedText }, `Rescheduled to "${schedText}"`);
+              const previousLabel = wf.trigger?.label || "manual";
+              const updated = workflowStudio.updateWorkflow(wf.id, { trigger: schedText }, `Rescheduled from "${previousLabel}" to "${schedText}"`);
+              const verified = verifyOverview().find((w) => w.id === wf.id);
+              if (!verified || verified.version !== updated.version) return { ok: false, output: `Could not verify reschedule of "${wf.name}".` };
               return {
                 ok: true,
-                output: `Rescheduled "${updated.name}" to ${updated.trigger?.label || schedText}.`,
-                data: { workflowId: updated.id, trigger: updated.trigger, version: updated.version },
+                output: `Rescheduled "${updated.name}" (${updated.id}) from ${previousLabel} to ${verified.trigger?.label || schedText}.`,
+                data: { workflowId: updated.id, previousSchedule: previousLabel, trigger: verified.trigger, version: verified.version },
               };
             }
             if (action === "delete") {
               workflowStudio.deleteWorkflow(wf.id);
-              return { ok: true, output: `Deleted workflow "${wf.name}".`, data: { workflowId: wf.id, deleted: true } };
+              const stillThere = verifyOverview().some((w) => w.id === wf.id);
+              if (stillThere) return { ok: false, output: `Could not verify deletion of "${wf.name}".` };
+              return { ok: true, output: `Deleted workflow "${wf.name}" (${wf.id}).`, data: { workflowId: wf.id, deleted: true } };
             }
-            if (action === "last_run") {
-              const lastOk = execs.find((e) => e.status === "VERIFIED");
-              if (!lastOk) return { ok: true, output: `"${wf.name}" has no verified successful runs yet.`, data: { workflowId: wf.id, lastSuccessfulRun: null } };
-              return {
-                ok: true,
-                output: `Last verified run of "${wf.name}": ${lastOk.executionId} at ${lastOk.finishedAt || lastOk.startedAt || "unknown time"} (${lastOk.status}).`,
-                data: { workflowId: wf.id, lastSuccessfulRun: { executionId: lastOk.executionId, status: lastOk.status, finishedAt: lastOk.finishedAt || null, outputs: lastOk.outputs || [] } },
-              };
-            }
-            if (action === "why_failed") {
-              const lastFail = execs.find((e) => ["FAILED", "BLOCKED", "RECOVERY_REQUIRED", "CANCELLED"].includes(e.status));
-              if (!lastFail) return { ok: true, output: `"${wf.name}" has no failed or blocked runs recorded.`, data: { workflowId: wf.id, lastFailure: null } };
-              const reason = lastFail.error || lastFail.reason || lastFail.summary || `Ended with status ${lastFail.status}.`;
-              return {
-                ok: true,
-                output: `Latest non-success run of "${wf.name}" (${lastFail.executionId}, ${lastFail.status}): ${reason}`,
-                data: { workflowId: wf.id, lastFailure: { executionId: lastFail.executionId, status: lastFail.status, reason } },
-              };
-            }
-            return { ok: false, output: `Unsupported workflow action "${action}".` };
+            return { ok: false, output: `Unsupported workflow control action "${action}". Use workflow_inspect for last_run/why_failed.` };
           } catch (err) {
-            return { ok: false, output: `Could not ${action.replace("_", " ")} "${wf.name}": ${err.message}` };
+            return { ok: false, output: `Could not ${action} "${wf.name}": ${err.message}` };
           }
         },
       },

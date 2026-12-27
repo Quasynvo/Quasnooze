@@ -192,20 +192,22 @@ const VERIFIERS = {
           actualTitle: clip(hit.title, 80),
         });
       }
-      if (!isCorrection && hit.done === true) {
-        return bad(`task “${clip(recordId, 60)}” is already marked done rather than newly open`, {
+      if (!isCorrection && (hit.done === true || hit.cancelled === true)) {
+        return bad(`task “${clip(recordId, 60)}” is already marked ${hit.cancelled ? "cancelled" : "done"} rather than newly open`, {
           id: hit.id,
-          done: true,
+          done: Boolean(hit.done),
+          cancelled: Boolean(hit.cancelled),
         });
       }
       return ok(`the task list contains “${clip(hit.title, 80)}” (id ${hit.id})`, {
         id: hit.id,
         done: Boolean(hit.done),
+        cancelled: Boolean(hit.cancelled),
         at: hit.at ?? null,
         matchedBy: "id",
       });
     }
-    const openHit = tasks.find((task) => !task.done && String(task.title).toLowerCase() === needle);
+    const openHit = tasks.find((task) => !task.done && !task.cancelled && String(task.title).toLowerCase() === needle);
     if (openHit) {
       return ok(`the task list now contains open task “${clip(openHit.title, 80)}”`, {
         id: openHit.id,
