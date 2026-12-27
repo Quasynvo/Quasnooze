@@ -20,6 +20,8 @@ import { createBetaFlagshipDemo } from "./beta-flagship.js";
 import { registerFlagshipTools } from "./flagship-tools.js";
 import { spawnSync } from "node:child_process";
 import { ROOT } from "./config.js";
+import { parseStrictIsoOffset } from "./timeparse.js";
+import { zonedWallParts } from "./timezone.js";
 /**
  * server.js — Quasnooze's local HTTP surface: web panel, REST API, SSE stream.
  *
@@ -781,8 +783,9 @@ async function handleApi(req, res, url) {
           patch.text = t;
         }
         if (body.at !== undefined) {
-          const ts = Date.parse(String(body.at));
-          if (!Number.isFinite(ts) || ts <= Date.now()) return json(res, 400, { error: "Reminder time must be a valid future date/time." });
+          const parsedAt = parseStrictIsoOffset(String(body.at));
+          const ts = parsedAt?.valid ? parsedAt.utcMs : NaN;
+          if (!Number.isFinite(ts) || ts <= Date.now()) return json(res, 400, { error: "Reminder time must be a valid future ISO date/time with timezone offset." });
           patch.at = new Date(ts).toISOString();
         }
         if (typeof body.cancelled === "boolean") patch.cancelled = body.cancelled;
@@ -791,8 +794,14 @@ async function handleApi(req, res, url) {
       }
       const text = typeof body.text === "string" ? body.text.trim() : "";
       if (!text || text.length > 500) return json(res, 400, { error: "Reminder text must be 1–500 characters." });
-      const ts = Date.parse(String(body.at || ""));
-      if (!Number.isFinite(ts) || ts <= Date.now()) return json(res, 400, { error: "Reminder time must be a valid future date/time." });
+      const parsedAt = parseStrictIsoOffset(String(body.at || ""));
+      const ts = parsedAt?.valid ? parsedAt.utcMs : NaN;
+      if (!Number.isFinite(ts) || ts <= Date.now()) return json(res, 400, { error: "Reminder time must be a valid future ISO date/time with timezone offset." });
+      const minuteBucket = Math.floor(ts / 60_000);
+      const dup = pendingReminders().find(
+        (r) => String(r.text || "").trim().toLowerCase() === text.toLowerCase() && Math.floor(Date.parse(r.at) / 60_000) === minuteBucket,
+      );
+      if (dup) return json(res, 200, { ...dup, duplicate: true });
       const reminder = addReminder({
         id: `rem-${Date.now().toString(36)}-${randomBytes(3).toString("hex")}`,
         text,
@@ -1342,7 +1351,27 @@ async function handleApi(req, res, url) {
   }
 
   if (path === "/api/tasks") {
-    if (req.method === "GET") return json(res, 200, loadTasks());
+    if (req.method === "GET") {
+      const view = (url.searchParams.get("view") || "").toLowerCase();
+      const tasks = loadTasks();
+      if (!view || view === "all") return json(res, 200, tasks);
+      const nowMs = Date.now();
+      const tz = config.timezone;
+      const today = zonedWallParts(new Date(nowMs), tz);
+      const sameDay = (iso) => {
+        const ms = Date.parse(String(iso || ""));
+        if (!Number.isFinite(ms)) return false;
+        const p = zonedWallParts(new Date(ms), tz);
+        return p.year === today.year && p.month === today.month && p.day === today.day;
+      };
+      if (view === "open") return json(res, 200, tasks.filter((t) => !t.done && !t.cancelled));
+      if (view === "completed") return json(res, 200, tasks.filter((t) => Boolean(t.done)));
+      if (view === "cancelled") return json(res, 200, tasks.filter((t) => Boolean(t.cancelled)));
+      if (view === "overdue") return json(res, 200, tasks.filter((t) => !t.done && !t.cancelled && t.dueAt && Date.parse(t.dueAt) < nowMs));
+      if (view === "today") return json(res, 200, tasks.filter((t) => !t.done && !t.cancelled && t.dueAt && sameDay(t.dueAt)));
+      if (view === "upcoming") return json(res, 200, tasks.filter((t) => !t.done && !t.cancelled && t.dueAt && Date.parse(t.dueAt) >= nowMs && !sameDay(t.dueAt)));
+      return json(res, 400, { error: "Unknown task view. Use all, open, today, upcoming, overdue, completed, or cancelled." });
+    }
     if (req.method === "POST") {
       const body = await readBody(req);
       if (!body || typeof body !== "object" || Array.isArray(body)) {
@@ -1353,6 +1382,17 @@ async function handleApi(req, res, url) {
         const updated = updateTask(body.id, (existing) => {
           const next = { ...existing };
           if (typeof body.done === "boolean") next.done = body.done;
+          if (typeof body.cancelled === "boolean") next.cancelled = body.cancelled;
+          if (body.clearDueAt === true || body.dueAt === null) {
+            delete next.dueAt;
+          } else if (body.dueAt !== undefined) {
+            const parsedDue = parseStrictIsoOffset(String(body.dueAt));
+            if (!parsedDue?.valid || parsedDue.utcMs <= Date.now()) {
+              validationError = "Task dueAt must be a valid future ISO date/time with timezone offset.";
+              return null;
+            }
+            next.dueAt = new Date(parsedDue.utcMs).toISOString();
+          }
           if (typeof body.title === "string") {
             const title = body.title.trim();
             if (!title || title.length > 300) {
@@ -1370,10 +1410,24 @@ async function handleApi(req, res, url) {
       }
       const title = typeof body.title === "string" ? body.title.trim() : "";
       if (!title || title.length > 300) return json(res, 400, { error: "Task title must be 1–300 characters." });
+      let dueAt;
+      if (body.dueAt !== undefined && body.dueAt !== null && String(body.dueAt).trim() !== "") {
+        const parsedDue = parseStrictIsoOffset(String(body.dueAt));
+        if (!parsedDue?.valid || parsedDue.utcMs <= Date.now()) {
+          return json(res, 400, { error: "Task dueAt must be a valid future ISO date/time with timezone offset." });
+        }
+        dueAt = new Date(parsedDue.utcMs).toISOString();
+      }
+      const existingOpen = loadTasks().find(
+        (t) => !t.done && !t.cancelled && String(t.title || "").trim().toLowerCase() === title.toLowerCase(),
+      );
+      if (existingOpen) return json(res, 200, { ...existingOpen, duplicate: true });
       const task = saveTask({
         id: `task-${Date.now().toString(36)}-${randomBytes(3).toString("hex")}`,
         title,
         done: false,
+        cancelled: false,
+        ...(dueAt ? { dueAt } : {}),
         createdAt: new Date().toISOString(),
       });
       return json(res, 201, task);

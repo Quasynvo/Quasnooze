@@ -2609,13 +2609,25 @@ export const TOOLS = [
       required: ["title"],
     },
     async run({ title }, ctx = {}) {
-      const cleanTitle = String(title).slice(0, 200);
+      const cleanTitle = String(title).trim().slice(0, 200);
+      if (!cleanTitle) return { ok: false, output: "Task title cannot be empty." };
       if (ctx?.numericCorrection?.tool === "add_task") {
         const original = loadTasks().find((task) => task.id === ctx.numericCorrection.recordId);
         if (!original) return { ok: false, output: "The original task no longer exists; no duplicate was created." };
         const task = { ...original, title: cleanTitle };
         saveTask(task);
         return { ok: true, output: `Updated task: ${task.title}`, recordId: task.id };
+      }
+      const existingOpen = loadTasks().find(
+        (t) => !t.done && !t.cancelled && String(t.title || "").trim().toLowerCase() === cleanTitle.toLowerCase(),
+      );
+      if (existingOpen) {
+        return {
+          ok: true,
+          duplicate: true,
+          output: `You already have an open task "${existingOpen.title}" — no duplicate was added.`,
+          recordId: existingOpen.id,
+        };
       }
       const task = { id: `t_${Date.now()}_${randomBytes(3).toString("hex")}`, title: cleanTitle, done: false, at: new Date().toISOString() };
       saveTask(task);
@@ -2838,6 +2850,48 @@ export const TOOLS = [
     },
   },
   {
+    name: "reopen_task",
+    description: "Reopen a completed or cancelled task.",
+    parameters: {
+      type: "object",
+      properties: {
+        id: stringProp("Task ID"),
+        title: stringProp("Title substring"),
+      },
+    },
+    async run({ id = "", title = "" }) {
+      const tasks = loadTasks();
+      let matches = [];
+      if (id) {
+        const exact = tasks.find((t) => t.id === String(id));
+        if (exact) matches = [exact];
+      } else {
+        const needle = String(title || "").trim().toLowerCase();
+        if (!needle) return { ok: false, needsClarification: true, output: "Which task would you like to reopen?" };
+        matches = tasks.filter((t) => (t.done || t.cancelled) && String(t.title || "").toLowerCase().includes(needle));
+      }
+      if (!matches.length) return { ok: false, output: `No completed or cancelled task matching "${id || title}".` };
+      if (matches.length > 1) {
+        return {
+          ok: false,
+          needsClarification: true,
+          output: `Multiple tasks match "${title}". Which one should I reopen?\n${matches.map((m) => `- ${m.title}`).join("\n")}`,
+        };
+      }
+      const match = matches[0];
+      if (!match.done && !match.cancelled) {
+        return { ok: true, output: `Task "${match.title}" is already open.`, recordId: match.id };
+      }
+      const next = { ...match, done: false, cancelled: false, updatedAt: new Date().toISOString() };
+      saveTask(next);
+      const verified = loadTasks().find((t) => t.id === match.id);
+      if (!verified || verified.done || verified.cancelled) {
+        return { ok: false, output: `Could not verify reopening "${match.title}".` };
+      }
+      return { ok: true, output: `Reopened task: ${verified.title}`, recordId: verified.id };
+    },
+  },
+  {
     name: "remind",
     description:
       "Set a reminder or timer that is delivered later to the same chat the request came from. " +
@@ -2912,11 +2966,28 @@ export const TOOLS = [
           recordId: reminder.id,
         };
       }
+      const chosenIso = chosenAt.toISOString();
+      const targetAddr = ctx.target || "web:main";
+      const minuteBucket = Math.floor(chosenAt.getTime() / 60_000);
+      const existingDup = pendingReminders().find(
+        (r) =>
+          String(r.text || "").trim().toLowerCase() === cleanText.trim().toLowerCase() &&
+          (r.address || "web:main") === targetAddr &&
+          Math.floor(Date.parse(r.at) / 60_000) === minuteBucket,
+      );
+      if (existingDup) {
+        return {
+          ok: true,
+          duplicate: true,
+          output: `Reminder already set for ${whenLabel}: "${existingDup.text}". No duplicate was created.`,
+          recordId: existingDup.id,
+        };
+      }
       const reminder = {
         id: `r_${Date.now()}_${randomBytes(3).toString("hex")}`,
         text: cleanText,
-        at: chosenAt.toISOString(),
-        address: ctx.target || "web:main",
+        at: chosenIso,
+        address: targetAddr,
         channel: ctx.channel || "web",
         sessionId: ctx.sessionId || null,
         fired: false,
@@ -2952,19 +3023,183 @@ export const TOOLS = [
     },
   },
   {
-    name: "cancel_reminder",
-    description: "Cancel pending reminders whose text matches a keyword.",
+    name: "reschedule_reminder",
+    description: "Move a pending reminder to a new date/time. Clarifies on ambiguity or past times.",
     parameters: {
       type: "object",
-      properties: { query: stringProp("Keyword from the reminder text") },
-      required: ["query"],
+      properties: {
+        id: stringProp("Reminder ID"),
+        query: stringProp("Keyword"),
+        when: stringProp("New time phrase"),
+        occurrence: { type: "string", enum: ["first", "second"] },
+      },
+      required: ["when"],
     },
-    async run({ query }) {
-      const needle = String(query).toLowerCase();
-      const matches = pendingReminders().filter((r) => r.text.toLowerCase().includes(needle));
-      if (!matches.length) return { ok: false, output: `No pending reminder matches "${query}".` };
-      for (const r of matches) removeReminder(r.id);
-      return { ok: true, output: `Cancelled ${matches.length} reminder(s): ${matches.map((r) => r.text).join(", ")}` };
+    async run({ id = "", query = "", when, occurrence = "" }) {
+      const tz = config.timezone;
+      const pending = pendingReminders();
+      let matches = [];
+      if (id) {
+        const exact = pending.find((r) => r.id === String(id));
+        if (exact) matches = [exact];
+      } else if (String(query || "").trim()) {
+        const needle = String(query).trim().toLowerCase();
+        matches = pending.filter((r) => String(r.text || "").toLowerCase().includes(needle));
+      } else if (pending.length === 1) {
+        matches = [pending[0]];
+      } else {
+        return {
+          ok: false,
+          needsClarification: true,
+          output: pending.length
+            ? `Which reminder would you like to reschedule?\n${pending.map((r) => `- ${formatClock(new Date(r.at), tz)} · ${r.text}`).join("\n")}`
+            : "There are no pending reminders to reschedule.",
+        };
+      }
+      if (!matches.length) return { ok: false, output: `No pending reminder matching "${id || query}".` };
+      if (matches.length > 1) {
+        return {
+          ok: false,
+          needsClarification: true,
+          output: `Multiple pending reminders match "${query}". Which one should I reschedule?\n${matches.map((r) => `- ${formatClock(new Date(r.at), tz)} · ${r.text}`).join("\n")}`,
+        };
+      }
+      const target = matches[0];
+      const parsed = parseWhen(when, new Date(), { timeZone: tz });
+      if (!parsed) {
+        const gap = detectDstGap(when, new Date(), { timeZone: tz });
+        if (gap) {
+          return {
+            ok: false,
+            needsClarification: true,
+            output: `${gap.wallTime} on ${gap.date} does not exist in ${gap.timeZone} because clocks spring forward for daylight saving time. Please pick another time (for example, ${gap.suggestedEarlier} or ${gap.suggestedLater}).`,
+          };
+        }
+        return {
+          ok: false,
+          needsClarification: true,
+          output: `I could not understand "${when}" as a date/time. No changes were made. Please restate it (e.g. "tomorrow at 11am" or "in 30 minutes").`,
+        };
+      }
+      const occ = String(occurrence || "").trim().toLowerCase();
+      const buildAmbiguous = (firstAt, secondAt) => {
+        const firstDisplay = formatClockWithOffset(firstAt, tz);
+        const secondDisplay = formatClockWithOffset(secondAt, tz);
+        return {
+          ok: false,
+          needsClarification: true,
+          clarification: {
+            kind: "dst_ambiguous",
+            tool: "reschedule_reminder",
+            args: { id: target.id, when },
+            timeZone: tz,
+            options: [
+              { label: "first", iso: firstAt.toISOString(), display: firstDisplay },
+              { label: "second", iso: secondAt.toISOString(), display: secondDisplay },
+            ],
+          },
+          output: `That time occurs twice in ${tz} because clocks fall back for daylight saving time. Do you mean the first (${firstDisplay}) or the second (${secondDisplay})?`,
+        };
+      };
+
+      // Clock-only follow-up ("make that 11am") keeps the reminder's existing local day.
+      const clockOnly = /^(?:at\s+)?(\d{1,2}(?::\d{2})?\s*(?:am|pm)?|noon|midnight)$/i.test(String(when || "").trim());
+      let nextAt = parsed.at;
+      if (clockOnly && target.at) {
+        const existingMs = Date.parse(target.at);
+        if (Number.isFinite(existingMs)) {
+          const dayParts = zonedWallParts(new Date(existingMs), tz);
+          const timeParts = zonedWallParts(parsed.at, tz);
+          const det = zonedWallToUtcDetailed(
+            dayParts.year,
+            dayParts.month,
+            dayParts.day,
+            timeParts.hour,
+            timeParts.minute,
+            0,
+            tz,
+          );
+          if (det.dstGap) {
+            return {
+              ok: false,
+              needsClarification: true,
+              output: `That time does not exist in ${tz} because clocks spring forward for daylight saving time.`,
+            };
+          }
+          if (det.dstAmbiguous) {
+            if (occ === "first") nextAt = new Date(det.utcMs);
+            else if (occ === "second") nextAt = new Date(det.secondUtcMs);
+            else return buildAmbiguous(new Date(det.utcMs), new Date(det.secondUtcMs));
+          } else if (det.utcMs > Date.now()) {
+            nextAt = new Date(det.utcMs);
+          } else {
+            return {
+              ok: false,
+              needsClarification: true,
+              output: `${formatClockWithOffset(new Date(det.utcMs), tz)} has already passed on that reminder's day. Would you like to move it to tomorrow or pick a different date and time?`,
+            };
+          }
+        }
+      } else if (parsed.ambiguous && parsed.secondAt) {
+        if (occ === "first") nextAt = parsed.at;
+        else if (occ === "second") nextAt = parsed.secondAt;
+        else return buildAmbiguous(parsed.at, parsed.secondAt);
+      }
+
+      const updated = updateReminder(target.id, { at: nextAt.toISOString(), updatedAt: new Date().toISOString() });
+      if (!updated) return { ok: false, output: "The reminder is no longer pending; no changes were made." };
+      const verified = loadReminders().find((r) => r.id === target.id);
+      if (!verified || verified.at !== nextAt.toISOString()) {
+        return { ok: false, output: "Could not verify the rescheduled reminder on disk." };
+      }
+      const label = (parsed.ambiguous || occ) ? formatClockWithOffset(nextAt, tz) : formatClock(nextAt, tz);
+      return {
+        ok: true,
+        output: `Rescheduled reminder "${verified.text}" to ${label} (in ${humaniseDuration(nextAt.getTime() - Date.now())}).`,
+        recordId: verified.id,
+      };
+    },
+  },
+  {
+    name: "cancel_reminder",
+    description: "Cancel a pending reminder by ID or keyword. Asks for clarification when multiple reminders match.",
+    parameters: {
+      type: "object",
+      properties: {
+        id: stringProp("Exact reminder ID when known"),
+        query: stringProp("Keyword from the reminder text"),
+      },
+    },
+    async run({ id = "", query = "" }) {
+      const pending = pendingReminders();
+      let matches = [];
+      if (id) {
+        const exact = pending.find((r) => r.id === String(id));
+        if (exact) matches = [exact];
+      } else {
+        const needle = String(query || "").trim().toLowerCase();
+        if (!needle) {
+          return {
+            ok: false,
+            needsClarification: true,
+            output: "Which reminder would you like to cancel?",
+          };
+        }
+        matches = pending.filter((r) => String(r.text || "").toLowerCase().includes(needle));
+      }
+      if (!matches.length) return { ok: false, output: `No pending reminder matches "${id || query}".` };
+      if (matches.length > 1) {
+        return {
+          ok: false,
+          needsClarification: true,
+          output: `Multiple pending reminders match "${query}". Which one should I cancel?\n${matches.map((m) => `- ${formatClock(new Date(m.at), config.timezone)} · ${m.text}`).join("\n")}`,
+        };
+      }
+      const target = matches[0];
+      removeReminder(target.id);
+      const stillPending = pendingReminders().some((r) => r.id === target.id);
+      if (stillPending) return { ok: false, output: `Could not verify cancellation of "${target.text}".` };
+      return { ok: true, output: `Cancelled reminder: ${target.text}`, recordId: target.id };
     },
   },
   {

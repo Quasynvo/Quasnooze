@@ -27,6 +27,7 @@ export const FLAGSHIP_TOOL_NAMES = new Set([
   ...FLAGSHIP_TOOL_GROUPS.docs,
   ...FLAGSHIP_TOOL_GROUPS.organize,
   ...FLAGSHIP_TOOL_GROUPS.workflow,
+  "workflow_control",
 ]);
 
 /**
@@ -685,6 +686,101 @@ export function buildFlagshipTools({
             };
           } catch (err) {
             return { ok: false, output: `Workflow could not run: ${err.message}` };
+          }
+        },
+      },
+      {
+        name: "workflow_control",
+        description: "Pause, resume, reschedule, delete, or inspect last run/failure of a workflow.",
+        parameters: {
+          type: "object",
+          properties: {
+            action: {
+              type: "string",
+              enum: ["pause", "resume", "reschedule", "last_run", "why_failed", "delete"],
+            },
+            workflowId: strProp("Workflow ID"),
+            name: strProp("Name substring"),
+            schedule: strProp("New schedule"),
+          },
+          required: ["action"],
+        },
+        async run({ action, workflowId = "", name = "", schedule = "" }) {
+          const ov = workflowStudio.getOverview();
+          const all = Array.isArray(ov?.workflows) ? ov.workflows : [];
+          let matches = [];
+          if (workflowId) {
+            const exact = all.find((w) => w.id === String(workflowId));
+            if (exact) matches = [exact];
+          } else if (String(name || "").trim()) {
+            const needle = String(name).trim().toLowerCase();
+            matches = all.filter((w) => String(w.name || "").toLowerCase().includes(needle));
+          } else if (all.length === 1) {
+            matches = [all[0]];
+          } else {
+            return {
+              ok: false,
+              needsClarification: true,
+              output: all.length
+                ? `Which workflow would you like to ${action.replace("_", " ")}?\n${all.map((w) => `- ${w.name} (${w.id})`).join("\n")}`
+                : "There are no saved workflows yet.",
+            };
+          }
+          if (!matches.length) return { ok: false, output: `No workflow matching "${workflowId || name}".` };
+          if (matches.length > 1) {
+            return {
+              ok: false,
+              needsClarification: true,
+              output: `Multiple workflows match "${name}". Which one did you mean?\n${matches.map((w) => `- ${w.name} (${w.id})`).join("\n")}`,
+            };
+          }
+          const wf = matches[0];
+          const execs = (Array.isArray(ov?.executions) ? ov.executions : []).filter((e) => e.workflowId === wf.id);
+          try {
+            if (action === "pause") {
+              const updated = workflowStudio.updateWorkflow(wf.id, { enabled: false }, "Paused via assistant");
+              return { ok: true, output: `Paused workflow "${updated.name}".`, data: { workflowId: updated.id, enabled: updated.enabled } };
+            }
+            if (action === "resume") {
+              const updated = workflowStudio.updateWorkflow(wf.id, { enabled: true }, "Resumed via assistant");
+              return { ok: true, output: `Resumed workflow "${updated.name}".`, data: { workflowId: updated.id, enabled: updated.enabled } };
+            }
+            if (action === "reschedule") {
+              const schedText = String(schedule || "").trim();
+              if (!schedText) return { ok: false, needsClarification: true, output: `When should "${wf.name}" run?` };
+              const updated = workflowStudio.updateWorkflow(wf.id, { trigger: schedText }, `Rescheduled to "${schedText}"`);
+              return {
+                ok: true,
+                output: `Rescheduled "${updated.name}" to ${updated.trigger?.label || schedText}.`,
+                data: { workflowId: updated.id, trigger: updated.trigger, version: updated.version },
+              };
+            }
+            if (action === "delete") {
+              workflowStudio.deleteWorkflow(wf.id);
+              return { ok: true, output: `Deleted workflow "${wf.name}".`, data: { workflowId: wf.id, deleted: true } };
+            }
+            if (action === "last_run") {
+              const lastOk = execs.find((e) => e.status === "VERIFIED");
+              if (!lastOk) return { ok: true, output: `"${wf.name}" has no verified successful runs yet.`, data: { workflowId: wf.id, lastSuccessfulRun: null } };
+              return {
+                ok: true,
+                output: `Last verified run of "${wf.name}": ${lastOk.executionId} at ${lastOk.finishedAt || lastOk.startedAt || "unknown time"} (${lastOk.status}).`,
+                data: { workflowId: wf.id, lastSuccessfulRun: { executionId: lastOk.executionId, status: lastOk.status, finishedAt: lastOk.finishedAt || null, outputs: lastOk.outputs || [] } },
+              };
+            }
+            if (action === "why_failed") {
+              const lastFail = execs.find((e) => ["FAILED", "BLOCKED", "RECOVERY_REQUIRED", "CANCELLED"].includes(e.status));
+              if (!lastFail) return { ok: true, output: `"${wf.name}" has no failed or blocked runs recorded.`, data: { workflowId: wf.id, lastFailure: null } };
+              const reason = lastFail.error || lastFail.reason || lastFail.summary || `Ended with status ${lastFail.status}.`;
+              return {
+                ok: true,
+                output: `Latest non-success run of "${wf.name}" (${lastFail.executionId}, ${lastFail.status}): ${reason}`,
+                data: { workflowId: wf.id, lastFailure: { executionId: lastFail.executionId, status: lastFail.status, reason } },
+              };
+            }
+            return { ok: false, output: `Unsupported workflow action "${action}".` };
+          } catch (err) {
+            return { ok: false, output: `Could not ${action.replace("_", " ")} "${wf.name}": ${err.message}` };
           }
         },
       },
