@@ -160,7 +160,15 @@ test("Phase 20 Step 2/3 (CONTROLLED_PROVIDER_INTEGRATION): real POST /api/chat b
       }
       const userText = String(last.content || "");
       if (/don't cancel the reminder/i.test(userText)) {
-        res.end(`${JSON.stringify({ message: { role: "assistant", content: "", tool_calls: [{ function: { name: "cancel_reminder", arguments: { text: "Pay rent" } } }] }, done: true })}\n`);
+        const payload = {
+          message: {
+            role: "assistant",
+            content: "",
+            tool_calls: [{ function: { name: "cancel_reminder", arguments: { text: "Pay rent" } } }],
+          },
+          done: true,
+        };
+        res.end(JSON.stringify(payload) + "\n");
         return;
       }
       if (/18% of ₹12,500/i.test(userText)) {
