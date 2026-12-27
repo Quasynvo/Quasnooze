@@ -83,25 +83,64 @@ function normalizeTerms(text, { dropStopwords = false } = {}) {
 
 function extractNumbersAndDates(text) {
   const sample = String(text || "").slice(0, 8_000);
-  const amounts = [...new Set((sample.match(/(?:[$₹€£]\s?\d[\d,]*(?:\.\d{1,2})?|\b\d[\d,]*(?:\.\d{1,2})?\s?(?:USD|INR|EUR|GBP|rs)\b)/gi) || []).map((s) => s.trim()))].slice(0, 10);
+  const amounts = [...new Set((sample.match(/(?:-?[$₹€£]\s?\d[\d,]*(?:\.\d{1,2})?(?:\s*(?:lakhs?|lacs?|crores?))?|\b\d[\d,]*(?:\.\d{1,2})?\s*(?:lakhs?|lacs?|crores?)|\b\d[\d,]*(?:\.\d{1,2})?\s?(?:USD|INR|EUR|GBP|rs)\b)/gi) || []).map((s) => s.trim()))].slice(0, 12);
   const dates = [...new Set((sample.match(/\b(?:20\d{2}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}[/-]20\d{2})\b/g) || []))].slice(0, 10);
   return { amounts, dates };
 }
 
 /**
+ * Parse a monetary token into { currency, amount } without silently mixing
+ * different currencies. Supports Indian grouping (₹1,25,000), lakh/crore,
+ * Rs./INR, USD/$, EUR/€, GBP/£, decimals and leading negative signs.
+ */
+export function parseMoneyToken(raw) {
+  const s = String(raw ?? "").trim();
+  if (!s) return null;
+  const neg = /^-/.test(s);
+  let currency = null;
+  if (/₹|\binr\b|\brs\.?\b/i.test(s)) currency = "INR";
+  else if (/\$|\busd\b/i.test(s)) currency = "USD";
+  else if (/€|\beur\b/i.test(s)) currency = "EUR";
+  else if (/£|\bgbp\b/i.test(s)) currency = "GBP";
+  else if (/\b(?:lakhs?|lacs?|crores?)\b/i.test(s)) currency = "INR";
+  if (!currency) return null;
+  const numMatch = /(\d[\d,]*(?:\.\d{1,2})?)/.exec(s);
+  if (!numMatch) return null;
+  let value = Number(numMatch[1].replace(/,/g, ""));
+  if (!Number.isFinite(value)) return null;
+  if (/\b(?:lakhs?|lacs?)\b/i.test(s)) value *= 100_000;
+  else if (/\bcrores?\b/i.test(s)) value *= 10_000_000;
+  const rounded = Math.round((neg ? -value : value) * 100) / 100;
+  return { currency, amount: rounded, raw: s };
+}
+
+/**
  * Derive a version family stem from a filename so e.g.
- * "project-plan-v1.md", "project-plan-v2.md", "project-plan-final.md"
+ * "project-plan-v1.md", "project-plan-v2.md", "project-plan-final.md",
+ * "project-plan-final-revised.md" and "project-plan-2026-12-15.md"
  * group together as version siblings.
+ *
+ * Explicit numeric versions (v1, v2.1, rev3) are distinguished from labels
+ * like "final" or "draft" so "final" is never blindly assumed newest.
  */
 export function versionFamilyOf(fileName) {
   const ext = extname(fileName).toLowerCase();
   const base = basename(fileName, ext).toLowerCase();
+  const explicitMatch = /(?:^|[-_\s])(?:v|ver|rev)(\d+(?:\.\d+)?)(?=$|[-_\s])/i.exec(base);
+  const explicitVersion = explicitMatch ? Number(explicitMatch[1]) : null;
+  const hasFinalLabel = /(?:^|[-_\s])final\d*(?=$|[-_\s])/i.test(base);
   const stem = base
-    .replace(/(?:[-_\s]+(?:v\d+(?:\.\d+)?|ver\d+|rev\d+|draft\d*|final\d*|copy(?:\s*\d+)?|old|new|latest|20\d{2}-?\d{2}-?\d{2}))+$/i, "")
+    .replace(/(?:[-_\s]+(?:v\d+(?:\.\d+)?|ver\d+|rev\d+|draft\d*|final\d*|revised\d*|amended\d*|updated\d*|copy(?:\s*\d+)?|old|new|latest|20\d{2}-?\d{2}-?\d{2}))+$/i, "")
     .replace(/[-_\s]+$/g, "")
     .trim();
   const isVersioned = stem !== base && stem.length >= 2;
-  return { family: isVersioned ? `${stem}${ext}` : `${base}${ext}`, isVersioned, stem: stem || base };
+  return {
+    family: isVersioned ? `${stem}${ext}` : `${base}${ext}`,
+    isVersioned,
+    stem: stem || base,
+    explicitVersion: Number.isFinite(explicitVersion) ? explicitVersion : null,
+    hasFinalLabel,
+  };
 }
 
 /**
@@ -781,6 +820,16 @@ export function createDocumentLibrary({ loadState, saveState }) {
     const identical = left.sha256 === right.sha256;
     const leftNums = extractNumbersAndDates(left.content);
     const rightNums = extractNumbersAndDates(right.content);
+    const leftParsed = leftNums.amounts.map(parseMoneyToken).filter(Boolean);
+    const rightParsed = rightNums.amounts.map(parseMoneyToken).filter(Boolean);
+    const allCurrencies = new Set([...leftParsed, ...rightParsed].map((p) => p.currency));
+    const currencyMismatch = allCurrencies.size > 1;
+    let numericDeltas = [];
+    if (!currencyMismatch && leftParsed.length === 1 && rightParsed.length === 1) {
+      const currency = leftParsed[0].currency;
+      const delta = Math.round((rightParsed[0].amount - leftParsed[0].amount) * 100) / 100;
+      numericDeltas = [{ currency, left: leftParsed[0].amount, right: rightParsed[0].amount, delta }];
+    }
     return {
       identical,
       left: { path: left.path, fileName: left.fileName, modifiedAt: left.modifiedAt, lines: left.totalLines },
@@ -792,6 +841,8 @@ export function createDocumentLibrary({ loadState, saveState }) {
         rightAmounts: rightNums.amounts,
         leftDates: leftNums.dates,
         rightDates: rightNums.dates,
+        currencyMismatch,
+        numericDeltas,
       },
     };
   }
@@ -805,6 +856,7 @@ export function createDocumentLibrary({ loadState, saveState }) {
     if (!res.hits.length) {
       return {
         grounded: false,
+        evidenceState: "INSUFFICIENT_EVIDENCE",
         answer: "Insufficient local evidence: none of your approved documents matched this question strongly enough. Try broader keywords, add the folder, or re-index.",
         citations: [],
         validation: { cited: [], unknown: [], unused: [] },
@@ -845,8 +897,17 @@ export function createDocumentLibrary({ loadState, saveState }) {
     const answer = `Found ${sources.length} supporting passage${sources.length === 1 ? "" : "s"} in your approved local documents:\n\n${topLines.join("\n")}`;
     const validation = validateCitations({ text: answer, sources });
 
+    const hasConflict = sources.some((s) => s.hasConflictingVersions);
+    const isGrounded = validation.unknown.length === 0 && validation.cited.length > 0;
+    const evidenceState = hasConflict
+      ? "CONFLICTING"
+      : isGrounded
+        ? "SUPPORTED"
+        : "INSUFFICIENT_EVIDENCE";
+
     return {
-      grounded: validation.unknown.length === 0 && validation.cited.length > 0,
+      grounded: isGrounded,
+      evidenceState,
       answer,
       citations: sources,
       validation: {
