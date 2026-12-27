@@ -24,7 +24,7 @@ const ACT_RE =
 
 /** Quantitative calculations ("18% of ₹12,500", "difference between 1.2 lakh and 95,000") need the calculator tool. */
 const CALC_RE =
-  /(?:₹|\brs\.?\s*\d|\binr\s*\d|\d\s*%|\bpercent(?:age)?\b|\blakhs?\b|\blacs?\b|\bcrores?\b|\b\d+\s*[+\-*/^]\s*\d+\b|\b(?:thousand|hundred)\b)/i;
+  /(?:₹|\brs\.?\s*\d|\binr\s*\d|\d\s*%|\bpercent(?:age)?\b|\blakhs?\b|\blacs?\b|\bcrores?\b|\b\d+\s*[+\-*/^]\s*\d+\b|\b(?:add|sum|plus|minus|subtract|difference|divide|multiply|split|calculate|total|times)\b[\s\S]*\b(?:hundred|thousand)\b|\b(?:hundred|thousand)\b[\s\S]*\b(?:plus|minus|divided|times)\b)/i;
 
 /** Closed question/explanation shapes. Not "what files" — that has ACT_RE. */
 const TALK_RE =

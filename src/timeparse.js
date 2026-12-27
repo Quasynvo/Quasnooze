@@ -336,6 +336,12 @@ export function parseWhen(phrase, now = new Date(), opts = {}) {
     return res;
   }
 
+  // Refuse explicit past-day markers rather than silently rewriting "yesterday at 5 PM"
+  // or "last Monday at 9 AM" into a future reminder/deadline.
+  if (/\b(?:yesterday|last\s+(?:week|month|year|night|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|\d+\s+(?:minutes?|hours?|days?|weeks?|months?)\s+ago)\b/.test(raw)) {
+    return null;
+  }
+
   // ── weekdays: "next Friday at 10 AM", "this Monday", "on Wednesday at 4pm", "Friday" ──
   const wdMatch = /\b(?:(next|this|on)\s+)?(sunday|sun|monday|mon|tuesday|tues?|wednesday|wed|thursday|thurs?|friday|fri|saturday|sat)\b/.exec(raw);
   if (wdMatch) {
