@@ -84,7 +84,8 @@
   .hbtn.on{color:var(--coral);border-color:var(--coral)}
   .hbtn:active{transform:scale(.96)}
 
-  .log{flex:1;overflow:auto;padding:18px 16px 8px;scroll-behavior:smooth}
+  .log{flex:1;overflow:auto;padding:18px 16px 16px;scroll-behavior:smooth}
+  @media (prefers-reduced-motion: reduce){.log{scroll-behavior:auto}}
   .wrap{max-width:760px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
   .msg{display:flex;gap:10px;align-items:flex-start}
   .msg .who{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;flex:0 0 auto;font-size:1rem;background:#241316;border:1px solid var(--line)}
@@ -531,14 +532,22 @@ function addApproval(id, description, onAnswer, preview) {
   row.append(allowBtn, denyBtn);
   el.append(q, hint, row);
   $("thread").appendChild(el);
-  scrollDown();
-  if (typeof el.scrollIntoView === "function") {
-    el.scrollIntoView({ block: "nearest", behavior: "auto" });
+  const logEl = $("log");
+  if (logEl && typeof logEl.scrollTo === "function") {
+    logEl.scrollTo({ top: logEl.scrollHeight, behavior: "instant" });
+  } else if (logEl) {
+    logEl.scrollTop = logEl.scrollHeight;
   }
   if (isDestructive && typeof denyBtn.focus === "function") {
-    denyBtn.focus({ preventScroll: false });
+    denyBtn.focus({ preventScroll: true });
   } else if (typeof el.focus === "function") {
-    el.focus({ preventScroll: false });
+    el.focus({ preventScroll: true });
+  }
+  if (typeof el.scrollIntoView === "function") {
+    el.scrollIntoView({ block: "end", behavior: "instant" });
+  }
+  if (logEl && typeof logEl.scrollTo === "function") {
+    logEl.scrollTo({ top: logEl.scrollHeight, behavior: "instant" });
   }
 }
 

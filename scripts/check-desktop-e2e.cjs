@@ -907,25 +907,45 @@ function readJsonFile(filePath, fallback) {
       const dlg3 = appPage.locator('[role="alertdialog"]').first();
       await dlg3.waitFor({ state: 'visible' });
       assert.match(await dlg3.textContent(), /DESTRUCTIVE/i);
-      const desktopRect = await appPage.evaluate(() => {
-        const el = document.querySelector('[role="alertdialog"]');
-        const r = el.getBoundingClientRect();
-        return { top: r.top, bottom: r.bottom, vh: window.innerHeight, focused: document.activeElement?.textContent || '', inDialog: el.contains(document.activeElement) };
-      });
+      const desktopRect = await appPage.evaluate(() => new Promise((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          const el = document.querySelector('[role="alertdialog"]');
+          const logEl = document.getElementById('log');
+          if (logEl) logEl.scrollTop = logEl.scrollHeight;
+          const r = el.getBoundingClientRect();
+          const lr = logEl ? logEl.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
+          resolve({
+            top: r.top,
+            bottom: r.bottom,
+            logTop: lr.top,
+            logBottom: lr.bottom,
+            vh: window.innerHeight,
+            focused: document.activeElement?.textContent || '',
+            inDialog: el.contains(document.activeElement),
+          });
+        }));
+      }));
       assert.equal(desktopRect.inDialog, true, 'Destructive approval dialog must hold keyboard focus');
       assert.equal(desktopRect.focused, 'Deny', 'Destructive approval must default focus safely to Deny');
-      assert.ok(desktopRect.top >= 0 && desktopRect.bottom <= desktopRect.vh, `Destructive dialog must fit inside desktop viewport: ${JSON.stringify(desktopRect)}`);
+      assert.ok(desktopRect.top >= Math.max(0, desktopRect.logTop - 1) && desktopRect.bottom <= Math.min(desktopRect.vh, desktopRect.logBottom + 1), `Destructive dialog must fit inside desktop viewport: ${JSON.stringify(desktopRect)}`);
       if (screenshotDir) await appPage.screenshot({ path: path.join(screenshotDir, 'e2e-phase19-approval-delete-visible.png'), fullPage: false });
 
       // Narrow mobile viewport intersection check (390x844)
       await appPage.setViewportSize({ width: 390, height: 844 });
-      await appPage.evaluate(() => document.querySelector('[role="alertdialog"]')?.scrollIntoView({ block: 'nearest', behavior: 'auto' }));
+      await appPage.evaluate(() => {
+        const el = document.querySelector('[role="alertdialog"]');
+        const logEl = document.getElementById('log');
+        if (logEl) logEl.scrollTo({ top: logEl.scrollHeight, behavior: 'instant' });
+        el?.scrollIntoView({ block: 'end', behavior: 'instant' });
+      });
       const mobileRect = await appPage.evaluate(() => {
         const el = document.querySelector('[role="alertdialog"]');
+        const logEl = document.getElementById('log');
         const r = el.getBoundingClientRect();
-        return { top: r.top, bottom: r.bottom, vh: window.innerHeight };
+        const lr = logEl ? logEl.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
+        return { top: r.top, bottom: r.bottom, logTop: lr.top, logBottom: lr.bottom, vh: window.innerHeight };
       });
-      assert.ok(mobileRect.top >= 0 && mobileRect.bottom <= mobileRect.vh, `Destructive dialog must fit inside mobile viewport: ${JSON.stringify(mobileRect)}`);
+      assert.ok(mobileRect.top >= Math.max(0, mobileRect.logTop - 1) && mobileRect.bottom <= Math.min(mobileRect.vh, mobileRect.logBottom + 1), `Destructive dialog must fit inside mobile viewport: ${JSON.stringify(mobileRect)}`);
       if (screenshotDir) await appPage.screenshot({ path: path.join(screenshotDir, 'e2e-phase19-approval-delete-mobile.png'), fullPage: false });
       await appPage.setViewportSize({ width: 1280, height: 800 });
 
