@@ -48,6 +48,7 @@ import {
   loadDocumentLibrary, saveDocumentLibrary,
   loadOrganizeState, saveOrganizeState,
   loadWorkflowsState, saveWorkflowsState,
+  getStoreDiagnostics,
 } from "./store.js";
 
 const docLibrary = createDocumentLibrary({
@@ -878,13 +879,20 @@ async function handleApi(req, res, url) {
       try {
         res.write(": ping\n\n");
       } catch {
-        clearInterval(keepAlive);
+        cleanup();
       }
     }, 25_000);
-    req.on("close", () => {
+    if (typeof keepAlive.unref === "function") keepAlive.unref();
+    let closed = false;
+    const cleanup = () => {
+      if (closed) return;
+      closed = true;
       clearInterval(keepAlive);
       subscribers.delete(send);
-    });
+    };
+    res.on("close", cleanup);
+    res.on("error", cleanup);
+    req.on("aborted", cleanup);
     return; // stays open
   }
 
@@ -1739,6 +1747,8 @@ async function handleApi(req, res, url) {
       activeHandles: typeof process._getActiveHandles === "function" ? process._getActiveHandles().length : null,
       activeRequests: typeof process._getActiveRequests === "function" ? process._getActiveRequests().length : null,
       pendingApprovals: pendingApprovals().length,
+      sseSubscribers: subscribers.size,
+      store: getStoreDiagnostics(),
     };
     backendLoopDelay.reset();
     return json(res, 200, stats);

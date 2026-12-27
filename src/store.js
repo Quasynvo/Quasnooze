@@ -664,24 +664,50 @@ function readJson(path, fallback) {
  * read cannot corrupt the cache for the next caller — the same guarantee the
  * old read-every-time behaviour gave for free.
  */
+const MAX_CACHE_ENTRIES = 128;
 const cache = new Map();
 
+function cacheSet(path, value) {
+  if (cache.has(path)) cache.delete(path);
+  cache.set(path, value);
+  while (cache.size > MAX_CACHE_ENTRIES) {
+    const oldest = cache.keys().next().value;
+    cache.delete(oldest);
+  }
+}
+
 function readCached(path, fallback) {
-  if (cache.has(path)) return structuredClone(cache.get(path));
+  if (cache.has(path)) {
+    const hit = cache.get(path);
+    cache.delete(path);
+    cache.set(path, hit);
+    return structuredClone(hit);
+  }
   const parsed = readJson(path, fallback);
-  cache.set(path, parsed);
+  cacheSet(path, parsed);
   return structuredClone(parsed);
 }
 
 /** Called by every writer so the next reader sees what was just written. */
 function writeCached(path, value, text, options = { validated: true }) {
   atomicWrite(path, text, options);
-  cache.set(path, value);
+  cacheSet(path, value);
 }
 
 export function invalidate(path) {
   if (path) cache.delete(path);
   else cache.clear();
+}
+
+/** Bounded, non-sensitive store diagnostics (counts only, zero user content). */
+export function getStoreDiagnostics() {
+  return {
+    cacheEntries: cache.size,
+    cacheLimit: MAX_CACHE_ENTRIES,
+    sessionIndexEntries: sessionIndex.size,
+    referentSessions: sessionReferents.size,
+    sessionDeleteListeners: sessionDeleteListeners.size,
+  };
 }
 
 /* ───────────────────────────── memory (facts) ──────────────────────────── */
@@ -739,7 +765,7 @@ function mutateMemory(mutate, { attempts = 6 } = {}) {
         sleepSync(2 * attempt);
         continue;
       }
-      cache.set(MEMORY_FILE, structuredClone(next));
+      cacheSet(MEMORY_FILE, structuredClone(next));
       return next;
     }
   }, { label: "memory" });
@@ -951,7 +977,7 @@ export function listSessions() {
       const full = join(SESSIONS, file);
       const s = readJson(full, null);
       if (!s) continue;
-      cache.set(full, s);
+      cacheSet(full, s);
       sessionIndex.set(s.id || file.replace(/\.json$/, ""), {
         id: s.id || file.replace(/\.json$/, ""),
         messages: (s.messages || []).length,
