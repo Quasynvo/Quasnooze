@@ -821,6 +821,14 @@ function readJsonFile(filePath, fallback) {
       consoleErrors,
       backendLogTail: backend?.logs?.join('').slice(-2000) || '',
     }, null, 2));
+    if (process.env.GITHUB_ACTIONS) {
+      const msg = String(err?.stack || err)
+        .replace(/%/g, '%25')
+        .replace(/\r/g, '%0D')
+        .replace(/\n/g, '%0A')
+        .slice(0, 1200);
+      console.log(`::error title=Real-backend E2E failure::${msg}`);
+    }
     throw err;
   } finally {
     await context?.close().catch(() => {});
