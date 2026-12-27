@@ -619,6 +619,176 @@ function readJsonFile(filePath, fallback) {
     activePage = chat;
     passed.push('Pre-Beta 18-stage acceptance: /beta.html propose -> deny unapproved -> execute -> restart -> Workflow Studio reopen -> Project B replay -> dedup -> conflict preserve -> post-restart undo -> cleanup');
 
+    // ─── Phase 17 Journey A: Real Chromium + restarted backend Tasks lifecycle ───
+    const jATask1Res = await fetch(`${base}/api/tasks`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ title: 'Prepare presentation deck', dueAt: '2030-07-10T10:00:00.1234567Z' }),
+    });
+    assert.equal(jATask1Res.status, 201, 'Journey A task 1 created with 7-digit ISO');
+    const jATask1 = await jATask1Res.json();
+    const jATask2Res = await fetch(`${base}/api/tasks`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ title: 'Prepare presentation deck', dueAt: '2030-07-17T10:00:00.1234567Z' }),
+    });
+    assert.equal(jATask2Res.status, 201, 'Journey A task 2 with distinct due date must NOT merge');
+    const jATask2 = await jATask2Res.json();
+    assert.notEqual(jATask1.id, jATask2.id);
+
+    // Cancel task 1 (soft-cancel, retains record in cancelled history)
+    const jACancelRes = await fetch(`${base}/api/tasks`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id: jATask1.id, cancelled: true }),
+    });
+    assert.equal(jACancelRes.status, 200);
+    const jACancelledList = await (await fetch(`${base}/api/tasks?view=cancelled`)).json();
+    assert.equal(jACancelledList.some((t) => t.id === jATask1.id && t.cancelled && !t.done), true);
+
+    await chat.goto(base, { waitUntil: 'domcontentloaded' });
+    await chat.locator('#memBtn').click();
+    await chat.locator('#tabTasks').click();
+    const t1Row = chat.locator(`#tasksView .fact[data-task-id="${jATask1.id}"]`);
+    await t1Row.waitFor({ state: 'visible' });
+    assert.match(await t1Row.textContent(), /\(cancelled\)/i);
+    if (screenshotDir) await chat.screenshot({ path: path.join(screenshotDir, 'e2e-phase17-journey-a-tasks.png'), fullPage: false });
+
+    // Restore cancelled task via real UI button (↺) -> complete (○) -> reopen (✓)
+    await t1Row.locator('button').first().click();
+    await chat.waitForFunction((id) => {
+      const el = document.querySelector(`#tasksView .fact[data-task-id="${id}"]`);
+      return el && !/cancelled/i.test(el.textContent || '');
+    }, jATask1.id);
+    await t1Row.locator('button').first().click(); // complete
+    await chat.waitForFunction((id) => {
+      const btn = document.querySelector(`#tasksView .fact[data-task-id="${id}"] button`);
+      return btn && btn.textContent === '✓';
+    }, jATask1.id);
+    await t1Row.locator('button').first().click(); // reopen
+    await chat.waitForFunction((id) => {
+      const btn = document.querySelector(`#tasksView .fact[data-task-id="${id}"] button`);
+      return btn && btn.textContent === '○';
+    }, jATask1.id);
+
+    // ─── Phase 17 Journey B: Real Chromium Reminders (7-digit ISO, Escape cancel, edit, dedup) ───
+    const jBRemRes = await fetch(`${base}/api/reminders`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text: 'Review Phase 17 report', at: '2030-06-21T10:00:00.1234567Z' }),
+    });
+    assert.equal(jBRemRes.status, 201, 'Journey B reminder created with 7-digit ISO');
+    const jBRem = await jBRemRes.json();
+    assert.equal(jBRem.at, '2030-06-21T10:00:00.123Z');
+
+    // Open Reminders tab & cancel inline edit with Escape
+    await chat.locator('#tabReminders').click();
+    const rRow = chat.locator(`#remindersView .fact[data-reminder-id="${jBRem.id}"]`);
+    await rRow.waitFor({ state: 'visible' });
+    const origRowText = await rRow.textContent();
+    await rRow.locator('button[aria-label^="Edit reminder"]').click();
+    await rRow.locator('input[type="text"]').fill('SHOULD NOT BE SAVED');
+    await rRow.locator('input[type="text"]').press('Escape');
+    await chat.waitForFunction((id) => {
+      const el = document.querySelector(`#remindersView .fact[data-reminder-id="${id}"]`);
+      return el && /Review Phase 17 report/.test(el.textContent || '');
+    }, jBRem.id);
+    assert.equal(await rRow.textContent(), origRowText, 'Escape must preserve original reminder text and time');
+
+    // Real reschedule via UI datetime-local + Save
+    await rRow.locator('button[aria-label^="Edit reminder"]').click();
+    await rRow.locator('input[type="text"]').fill('Review Phase 17 report updated');
+    await rRow.locator('input[type="datetime-local"]').fill('2030-06-22T11:30');
+    await rRow.locator('button[aria-label="Save reminder edit"]').click();
+    await chat.waitForFunction((id) => {
+      const el = document.querySelector(`#remindersView .fact[data-reminder-id="${id}"]`);
+      return el && /Review Phase 17 report updated/.test(el.textContent || '');
+    }, jBRem.id);
+    if (screenshotDir) await chat.screenshot({ path: path.join(screenshotDir, 'e2e-phase17-journey-b-reminders.png'), fullPage: false });
+
+    // Duplicate retry via real /api/reminders returns duplicate:true without creating a second entry
+    const updatedRemList = await (await fetch(`${base}/api/reminders`)).json();
+    const updatedRem = updatedRemList.pending.find((r) => r.id === jBRem.id);
+    assert.ok(updatedRem && updatedRem.text === 'Review Phase 17 report updated');
+    const jBDupRes = await fetch(`${base}/api/reminders`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text: 'review phase 17 report updated', at: updatedRem.at }),
+    });
+    assert.equal(jBDupRes.status, 200);
+    assert.equal((await jBDupRes.json()).duplicate, true);
+
+    // ─── Phase 17 Journey C: Workflow strict rescheduling guard (HTTP + Studio UI) ───
+    const jCWfRes = await fetch(`${base}/api/workflows`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Phase 17 Weekly Digest',
+        trigger: 'every Friday at 17:00',
+        enabled: true,
+        steps: [{ id: 's1', action: 'tasks.list', params: {} }],
+      }),
+    });
+    assert.equal(jCWfRes.status, 201);
+    const jCWf = (await jCWfRes.json()).workflow;
+    for (const badSched of [
+      'Run it sometime later.',
+      'Every second Tuesday.',
+      'Change it to every weekday at 9.',
+      'Move the schedule to an invalid timezone.',
+    ]) {
+      const badRes = await fetch(`${base}/api/workflows/${encodeURIComponent(jCWf.id)}`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ trigger: badSched }),
+      });
+      assert.equal(badRes.status, 400, `PATCH must reject invalid/ambiguous schedule: ${badSched}`);
+    }
+    // Verify original Friday trigger survived every rejected PATCH
+    const ovCheck1 = await (await fetch(`${base}/api/workflows`)).json();
+    const unchangedWf = ovCheck1.workflows.find((w) => w.id === jCWf.id);
+    assert.equal(unchangedWf.trigger.kind, 'weekly');
+    assert.equal(unchangedWf.trigger.day, 5);
+    assert.equal(unchangedWf.version, jCWf.version);
+
+    // Apply valid natural move to Monday 5 PM
+    const goodMove = await fetch(`${base}/api/workflows/${encodeURIComponent(jCWf.id)}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ trigger: 'Move this to Monday at 5 PM.' }),
+    });
+    assert.equal(goodMove.status, 200);
+    const movedWf = (await goodMove.json()).workflow;
+    assert.equal(movedWf.trigger.kind, 'weekly');
+    assert.equal(movedWf.trigger.day, 1);
+    assert.equal(movedWf.trigger.minuteOfDay, 1020);
+    assert.ok(movedWf.nextRunAt, 'moved recurring workflow must compute nextRunAt');
+
+    // TRUE backend process restart to verify Journeys A, B & C persisted cleanly on disk
+    await stopBackend(backend);
+    backend = startBackend({ port, dataDir, workspaceDir });
+    await waitForHealth(base);
+
+    const postTasks = await (await fetch(`${base}/api/tasks?view=open`)).json();
+    assert.equal(postTasks.some((t) => t.id === jATask1.id && !t.done && !t.cancelled), true, 'Journey A restored task persisted across restart');
+    assert.equal(postTasks.some((t) => t.id === jATask2.id), true, 'Journey A second dated task persisted across restart');
+    const postRem = await (await fetch(`${base}/api/reminders`)).json();
+    assert.equal(postRem.pending.find((r) => r.id === jBRem.id)?.text, 'Review Phase 17 report updated', 'Journey B rescheduled reminder persisted across restart');
+    const postWf = (await (await fetch(`${base}/api/workflows`)).json()).workflows.find((w) => w.id === jCWf.id);
+    assert.equal(postWf?.trigger?.day, 1, 'Journey C rescheduled workflow persisted across restart');
+    assert.equal(postWf?.trigger?.minuteOfDay, 1020);
+
+    const wfFinalPage = await context.newPage();
+    wfFinalPage.on('pageerror', (e) => errors.push(String(e)));
+    activePage = wfFinalPage;
+    await wfFinalPage.goto(`${base}/workflows.html`, { waitUntil: 'domcontentloaded' });
+    await wfFinalPage.getByText('Phase 17 Weekly Digest').first().waitFor({ state: 'visible' });
+    if (screenshotDir) await wfFinalPage.screenshot({ path: path.join(screenshotDir, 'e2e-phase17-journey-c-workflows.png'), fullPage: true });
+    await wfFinalPage.close();
+    activePage = chat;
+
+    passed.push('Phase 17 Journeys A/B/C: real Chromium + restarted backend tasks (distinct due dates, cancel, restore, complete, reopen), reminders (7-digit ISO, Escape cancel, UI reschedule, dedup), and workflow strict rescheduling guard');
+
     assert.deepEqual(errors, [], `pageerrors: ${errors.join('; ')}`);
     await context.tracing.stop();
 
