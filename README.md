@@ -33,6 +33,10 @@ Quasnooze shows the proposed write. Choose **Allow once** or **Deny**. If you ap
 
 [See which actions support verification](docs/VERIFIED-EXECUTION.md) · [Inspect the fault tests](test/verify.test.js)
 
+<p align="center"><img src="assets/verify-demo.gif" width="760" alt="Terminal recording of quasnooze verify: twenty injected tool faults each receive their correct read-back verdict — verified in green, contradicted in red, unverified in amber — ending with 20/20 correct and 0 silent wrong-successes." /></p>
+
+*`quasnooze verify`, at real speed but for the typing: no model, no network, ten seconds.*
+
 ## Quick start
 
 **Just looking?** [Open the scripted preview](https://quasynvo.github.io/Quasnooze/demo/) in your browser. It uses no model, tools or microphone.
