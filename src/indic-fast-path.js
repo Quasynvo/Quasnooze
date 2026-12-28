@@ -9,19 +9,31 @@
 
 const TA_AMOUNT_WORDS = Object.freeze({
   oru: 1, ondru: 1, rendu: 2, moonru: 3, naalu: 4, anju: 5, aaru: 6, elu: 7,
-  ettu: 8, onbadhu: 9, pathu: 10, iruvathu: 20, muppathu: 30,
+  ettu: 8, onbadhu: 9, pathu: 10, pathiyonnu: 11, pannirandu: 12, pathimoonru: 13,
+  pathinaalu: 14, pathinainju: 15, pathinaaru: 16, pathineezhu: 17, pathinettu: 18,
+  pathinonbadhu: 19, iruvathu: 20, muppathu: 30, narpadhu: 40, aimbadhu: 50,
+  arupadhu: 60, eezhubadhu: 70, ettupadhu: 80, thonnooru: 90, nooru: 100,
 });
 const HI_AMOUNT_WORDS = Object.freeze({
   ek: 1, do: 2, teen: 3, chaar: 4, paanch: 5, chhah: 6, saat: 7, aath: 8,
-  nau: 9, dus: 10, bees: 20, tees: 30,
+  nau: 9, dus: 10, gyarah: 11, baarah: 12, terah: 13, chaudah: 14, pandrah: 15,
+  solah: 16, satrah: 17, atharah: 18, unnis: 19, bees: 20, ikkis: 21, baais: 22,
+  teis: 23, chaubis: 24, pachchis: 25, chhabbis: 26, sattais: 27, atthais: 28,
+  untis: 29, tees: 30, chaalis: 40, pachaas: 50, saath: 60, sattar: 70, assi: 80,
+  nabbe: 90, sau: 100,
 });
 const TA_NATIVE_AMOUNT_WORDS = Object.freeze({
   "ஒரு": 1, "ஒன்று": 1, "இரண்டு": 2, "மூன்று": 3, "நான்கு": 4, "ஐந்து": 5,
-  "ஆறு": 6, "ஏழு": 7, "எட்டு": 8, "ஒன்பது": 9, "பத்து": 10, "இருபது": 20, "முப்பது": 30,
+  "ஆறு": 6, "ஏழு": 7, "எட்டு": 8, "ஒன்பது": 9, "பத்து": 10, "பதினொன்று": 11,
+  "பன்னிரண்டு": 12, "பதிமூன்று": 13, "பதினான்கு": 14, "பதினைந்து": 15, "பதினாறு": 16,
+  "பதினேழு": 17, "பதினெட்டு": 18, "பத்தொன்பது": 19, "இருபது": 20, "முப்பது": 30,
+  "நாற்பது": 40, "ஐம்பது": 50, "அறுபது": 60, "எழுபது": 70, "எண்பது": 80, "தொண்ணூறு": 90, "நூறு": 100,
 });
 const HI_NATIVE_AMOUNT_WORDS = Object.freeze({
   "एक": 1, "दो": 2, "तीन": 3, "चार": 4, "पाँच": 5, "छह": 6, "सात": 7,
-  "आठ": 8, "नौ": 9, "दस": 10, "बीस": 20, "तीस": 30,
+  "आठ": 8, "नौ": 9, "दस": 10, "ग्यारह": 11, "बारह": 12, "तेरह": 13, "चौदह": 14,
+  "पंद्रह": 15, "सोलह": 16, "सत्रह": 17, "अठारह": 18, "उन्नीस": 19, "बीस": 20,
+  "तीस": 30, "चालीस": 40, "पचास": 50, "साठ": 60, "सत्तर": 70, "अस्सी": 80, "नब्बे": 90, "सौ": 100,
 });
 const AMOUNT_MAPS = [TA_AMOUNT_WORDS, HI_AMOUNT_WORDS, TA_NATIVE_AMOUNT_WORDS, HI_NATIVE_AMOUNT_WORDS];
 
@@ -159,11 +171,74 @@ function dayCanonical(match) {
   return `${dayName}${daypart ? ` ${daypart}` : ""}${clock ? ` at ${clock}` : ""}`.trim();
 }
 
+/** "9", "9:30", "9pm" from captured parts; "" when absent, null when invalid. */
+function clockString(hourRaw, minuteRaw, meridiemRaw) {
+  if (hourRaw === undefined) return "";
+  const h = Number(hourRaw);
+  const m = minuteRaw ? Number(minuteRaw) : 0;
+  const mer = meridiemRaw ? String(meridiemRaw).trim().toLowerCase() : "";
+  if (m > 59) return null;
+  if (mer && (h < 1 || h > 12)) return null;
+  if (!mer && h > 23) return null;
+  const mm = String(m).padStart(2, "0");
+  return mer ? (m ? `${h}:${mm} ${mer}` : `${h}${mer}`) : (m ? `${h}:${mm}` : `${h}`);
+}
+
+const EN_WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+const LATIN_WEEKDAYS = Object.freeze({
+  thingal: 1, tinkal: 1, sevvai: 2, sevai: 2, budhan: 3, budha: 3, vyazhan: 4, viyazhan: 4,
+  guruvaar: 4, brihaspativar: 4, velli: 5, vellikizhamai: 5, sani: 6, sanikizhamai: 6,
+  gnayiru: 0, njayiru: 0, somvaar: 1, somvar: 1, mangalvaar: 2, mangalvar: 2, budhvaar: 3,
+  budhvar: 3, shukravaar: 5, shukravar: 5, shanivaar: 6, ravivaar: 0, aitvaar: 0,
+});
+const TA_WEEKDAYS_NATIVE = Object.freeze({
+  "திங்கள்": 1, "திங்கட்கிழமை": 1, "செவ்வாய்": 2, "செவ்வாய்க்கிழமை": 2, "புதன்": 3,
+  "புதன்கிழமை": 3, "வியாழன்": 4, "வியாழக்கிழமை": 4, "வெள்ளி": 5, "வெள்ளிக்கிழமை": 5,
+  "சனி": 6, "சனிக்கிழமை": 6, "ஞாயிறு": 0, "ஞாயிற்றுக்கிழமை": 0,
+});
+const HI_WEEKDAYS_NATIVE = Object.freeze({
+  "सोमवार": 1, "मंगलवार": 2, "बुधवार": 3, "गुरुवार": 4, "शुक्रवार": 5, "शनिवार": 6, "रविवार": 0,
+});
+
+const LATIN_WEEKDAY_ALT = alternation(Object.keys(LATIN_WEEKDAYS));
+const TA_WEEKDAY_ALT = alternation(Object.keys(TA_WEEKDAYS_NATIVE));
+const HI_WEEKDAY_ALT = alternation(Object.keys(HI_WEEKDAYS_NATIVE));
+const LATIN_CLOCK_TAIL = String.raw`(?:\s+(\d{1,2})(?::(\d{2}))?(\s*(?:am|pm))?\s*(?:baje|mani\s+ku|manikku|ku)?)?`;
+const WEEKDAY_START_RES = [
+  [new RegExp(`^(?:(adutha|agle|agla|next|indha|this|is)\\s+)?(${LATIN_WEEKDAY_ALT})(?:\\s+${LATIN_DAYPART})?${LATIN_CLOCK_TAIL}(?:\\s+${LATIN_DAYPART})?(?=\\s|$)`, "i"), LATIN_WEEKDAYS],
+  [new RegExp(`^(?:(அடுத்த|இந்த)\\s+)?(${TA_WEEKDAY_ALT})(?:\\s+${TA_DAYPART})?(?:\\s+(\\d{1,2})(?::(\\d{2}))?(\\s*(?:am|pm))?\\s*(?:மணிக்கு)?)?(?:\\s+${TA_DAYPART})?(?=\\s|$)`), TA_WEEKDAYS_NATIVE],
+  [new RegExp(`^(?:(अगला|अगली|यह)\\s+)?(${HI_WEEKDAY_ALT})(?:\\s+${HI_DAYPART})?(?:\\s+(\\d{1,2})(?::(\\d{2}))?(\\s*(?:am|pm))?\\s*(?:बजे)?)?(?:\\s+${HI_DAYPART})?(?=\\s|$)`), HI_WEEKDAYS_NATIVE],
+];
+const WEEKDAY_END_RES = [
+  [new RegExp(`(?:^|\\s)(?:(adutha|agle|agla|next|indha|this|is)\\s+)?(${LATIN_WEEKDAY_ALT})(?:\\s+${LATIN_DAYPART})?${LATIN_CLOCK_TAIL}(?:\\s+${LATIN_DAYPART})?$`, "i"), LATIN_WEEKDAYS],
+  [new RegExp(`(?:^|\\s)(?:(அடுத்த|இந்த)\\s+)?(${TA_WEEKDAY_ALT})(?:\\s+${TA_DAYPART})?(?:\\s+(\\d{1,2})(?::(\\d{2}))?(\\s*(?:am|pm))?\\s*(?:மணிக்கு)?)?(?:\\s+${TA_DAYPART})?$`), TA_WEEKDAYS_NATIVE],
+  [new RegExp(`(?:^|\\s)(?:(अगला|अगली|यह)\\s+)?(${HI_WEEKDAY_ALT})(?:\\s+${HI_DAYPART})?(?:\\s+(\\d{1,2})(?::(\\d{2}))?(\\s*(?:am|pm))?\\s*(?:बजे)?)?(?:\\s+${HI_DAYPART})?$`), HI_WEEKDAYS_NATIVE],
+];
+
+function weekdayCanonical(match, map) {
+  const [, qualifierRaw, weekdayRaw, daypartBefore, hourRaw, minuteRaw, meridiemRaw, daypartAfter] = match;
+  const dow = map[String(weekdayRaw ?? "")] ?? map[String(weekdayRaw ?? "").toLowerCase()];
+  if (dow === undefined) return null;
+  const q = String(qualifierRaw ?? "");
+  const qualifier = /^(?:adutha|agle|agla|next|அடுத்த|अगला|अगली)$/i.test(q) ? "next"
+    : /^(?:indha|this|is|இந்த|यह)$/i.test(q) ? "this" : "";
+  const clock = clockString(hourRaw, minuteRaw, meridiemRaw);
+  if (clock === null) return null;
+  const daypart = canonicalDaypart(daypartAfter) ?? canonicalDaypart(daypartBefore);
+  return `${qualifier ? `${qualifier} ` : ""}${EN_WEEKDAYS[dow]}${daypart ? ` ${daypart}` : ""}${clock ? ` at ${clock}` : ""}`.trim();
+}
+
 function matchWhenAtStart(text) {
   for (const re of RELATIVE_START_RES) {
     const m = re.exec(text);
     if (!m) continue;
     const when = relativeCanonical(m[1], m[2]);
+    if (when) return { when, length: m[0].length };
+  }
+  for (const [re, map] of WEEKDAY_START_RES) {
+    const m = re.exec(text);
+    if (!m) continue;
+    const when = weekdayCanonical(m, map);
     if (when) return { when, length: m[0].length };
   }
   for (const re of DAY_START_RES) {
@@ -185,6 +260,12 @@ function matchWhenAtEnd(text) {
     const m = re.exec(text);
     if (!m) continue;
     const when = relativeCanonical(m[1], m[2]);
+    if (when) return { when, start: endMatchStart(text, m) };
+  }
+  for (const [re, map] of WEEKDAY_END_RES) {
+    const m = re.exec(text);
+    if (!m) continue;
+    const when = weekdayCanonical(m, map);
     if (when) return { when, start: endMatchStart(text, m) };
   }
   for (const re of DAY_END_RES) {
@@ -269,6 +350,18 @@ const INDIC_TIME_FORMS = [
   /^अभी\s+कितने\s+बजे\s+हैं$/,
   /^आज\s+की\s+तारीख\s+क्या\s+है$/,
   /^आज\s+कौन\s+सा\s+दिन\s+है$/,
+  /^(?:samay|time)\s+kya\s+hai$/i,
+  /^kitne\s+baje\s+hain$/i,
+  /^aaj\s+ka\s+din\s+kya\s+hai$/i,
+  /^aaj\s+kya\s+(?:date|ta?ari[kh]+)\s+hai$/i,
+  /^மணி\s+என்ன$/,
+  /^தேதி\s+என்ன$/,
+  /^இன்று\s+என்ன\s+தேதி$/,
+  /^இன்றைய\s+நாள்\s+என்ன$/,
+  /^टाइम\s+क्या\s+है$/,
+  /^कितने\s+बजे\s+हैं$/,
+  /^आज\s+क्या\s+तारीख\s+है$/,
+  /^आज\s+का\s+दिन\s+क्या\s+है$/,
 ];
 
 const INDIC_LIST_TASKS = [
@@ -277,6 +370,12 @@ const INDIC_LIST_TASKS = [
   /^(?:task\s+list|tasks?)\s+(?:dikhao|batao)$/i,
   /^(?:எனது|என்)\s+(?:பணிகள்|வேலைகள்)(?:\s+பட்டியல்)?\s+(?:காட்டு|காட்டுங்கள்)$/,
   /^(?:मेरी\s+टास्क\s+सूची|मेरे\s+कार्यों\s+की\s+सूची|मेरा\s+काम)\s+दिखाओ$/,
+  /^(?:velai(?:gal)?|pani(?:gal)?)\s+(?:list\s+)?(?:kaattu|kaattunga|kattu)$/i,
+  /^(?:mera\s+kaam|mere\s+kaam|kaam\s+list)\s+(?:dikhao|batao)$/i,
+  /^வேலைகளைக்\s+காட்டு$/,
+  /^பணிகளைக்\s+காட்டு$/,
+  /^मेरा\s+काम\s+दिखाओ$/,
+  /^कार्य\s+सूची\s+दिखाओ$/,
 ];
 
 const INDIC_LIST_REMINDERS = [
@@ -285,6 +384,9 @@ const INDIC_LIST_REMINDERS = [
   /^reminders?\s+(?:dikhao|batao)$/i,
   /^எனது\s+நினைவூட்டல்களைக்\s+காட்டு$/,
   /^मेरे\s+रिमाइंडर\s+दिखाओ$/,
+  /^(?:en\s+)?reminder\s+list\s+(?:kaattu|kaattunga|kattu)$/i,
+  /^நினைவூட்டல்களைக்\s+காட்டுங்கள்$/,
+  /^रिमाइंडर\s+सूची\s+दिखाओ$/,
 ];
 
 const INDIC_ADD_TASK = [
@@ -295,6 +397,11 @@ const INDIC_ADD_TASK = [
   /^(?:புதிய\s+)?வேலையைச்\s+சேர்\s*[:,-]?\s+(\S.{2,199})$/,
   /^(?:नया\s+)?टास्क\s+जोड़ो\s*[:,-]?\s+(\S.{2,199})$/,
   /^(?:नया\s+)?काम\s+जोड़ो\s*[:,-]?\s+(\S.{2,199})$/,
+  /^(?:velai|pudhu\s+velai)\s+add\s+pannu\s*[:,-]?\s+(\S.{2,199})$/i,
+  /^பணி\s+சேர்\s*[:,-]?\s+(\S.{2,199})$/,
+  /^வேலை\s+சேர்\s*[:,-]?\s+(\S.{2,199})$/,
+  /^कार्य\s+जोड़ो\s*[:,-]?\s+(\S.{2,199})$/,
+  /^काम\s+जोड़ो\s*[:,-]?\s+(\S.{2,199})$/,
 ];
 
 // A separator (or an explicit "that" clause) is required: bare
@@ -325,6 +432,106 @@ const INDIC_ARITHMETIC = [
 function validExpression(expr) {
   const e = String(expr ?? "").trim();
   return /\d/.test(e) && /[+\-*/^%]/.test(e) ? e : null;
+}
+
+/** Spoken-word arithmetic ("rendu plus rendu", "bees guna paanch"). */
+const WORD_NUMBER_MAPS = [
+  { ...TA_AMOUNT_WORDS, zero: 0 },
+  { ...HI_AMOUNT_WORDS, zero: 0 },
+  TA_NATIVE_AMOUNT_WORDS,
+  HI_NATIVE_AMOUNT_WORDS,
+];
+const WORD_OPERATORS = Object.freeze({
+  "+": "+", plus: "+", kootu: "+", jod: "+", add: "+",
+  "-": "-", minus: "-", kazhi: "-", kurai: "-", ghatao: "-", ghatav: "-",
+  "*": "*", x: "*", perukku: "*", guna: "*",
+  "/": "/", vagukku: "/", bhaag: "/",
+  "கூட்டல்": "+", "கழித்தல்": "-", "பெருக்கல்": "*", "வகுத்தல்": "/",
+  "जोड़": "+", "घटाव": "-", "घटाओ": "-", "गुणा": "*", "भाग": "/",
+});
+
+function wordNumberValue(token) {
+  const raw = String(token ?? "").trim();
+  if (/^\d+(?:\.\d+)?$/.test(raw)) return Number(raw);
+  const lower = raw.toLowerCase();
+  for (const map of WORD_NUMBER_MAPS) {
+    if (Object.hasOwn(map, lower)) return map[lower];
+    if (Object.hasOwn(map, raw)) return map[raw];
+  }
+  return null;
+}
+
+/**
+ * Parse a whole word/digit expression into a digit expression string.
+ * Operands are single number words, tens+unit pairs ("iruvathu anju" = 25),
+ * or digit tokens. Returns null unless the ENTIRE input parses as
+ * operand (operator operand)+ — a partial parse is a guess, and guesses
+ * fall through to the model.
+ */
+function parseWordExpression(expr) {
+  const tokens = String(expr ?? "").trim().split(/\s+/).filter(Boolean);
+  if (tokens.length < 3 || tokens.length > 15) return null;
+  const parts = [];
+  let operators = 0;
+  let i = 0;
+  let expectOperand = true;
+  while (i < tokens.length) {
+    if (expectOperand) {
+      const first = wordNumberValue(tokens[i]);
+      if (first === null) return null;
+      let value = first;
+      let consumed = 1;
+      // Tens+unit spoken pair ("bees paanch", "iruvathu anju").
+      if (first >= 20 && first <= 90 && first % 10 === 0 && i + 1 < tokens.length) {
+        const second = wordNumberValue(tokens[i + 1]);
+        if (second !== null && second >= 1 && second <= 9) {
+          value = first + second;
+          consumed = 2;
+        }
+      }
+      parts.push(String(value));
+      i += consumed;
+      expectOperand = false;
+    } else {
+      const op = WORD_OPERATORS[tokens[i].toLowerCase()] ?? WORD_OPERATORS[tokens[i]];
+      if (!op) return null;
+      parts.push(op);
+      operators += 1;
+      i += 1;
+      expectOperand = true;
+    }
+  }
+  if (expectOperand || operators < 1) return null;
+  return parts.join("");
+}
+
+const WORD_ARITHMETIC_SUFFIXES = [
+  /\s+(?:evlo|evvalavu)$/i,
+  /\s+kitna\s+hota\s+hai$/i,
+  /\s+kitna\s+hoga$/i,
+  /\s+என்றால்\s+என்ன$/,
+  /\s+कितना\s+होता\s+है$/,
+  /\s+कितना\s+होगा$/,
+];
+const WORD_ARITHMETIC_PREFIXES = [
+  /^(?:calculate\s+pannu|calculate\s+karo|hisab\s+lagao)\s+/i,
+];
+
+function parseWordArithmetic(text) {
+  const candidates = [];
+  for (const re of WORD_ARITHMETIC_PREFIXES) {
+    const m = re.exec(text);
+    if (m) candidates.push(text.slice(m[0].length));
+  }
+  for (const re of WORD_ARITHMETIC_SUFFIXES) {
+    const m = re.exec(text);
+    if (m) candidates.push(text.slice(0, m.index));
+  }
+  for (const candidate of candidates) {
+    const expression = parseWordExpression(candidate);
+    if (expression) return expression;
+  }
+  return null;
 }
 
 /**
@@ -360,6 +567,8 @@ export function matchIndicFastIntent(cleaned) {
     const expression = validExpression(m[1]);
     if (expression) return hit("calculator", { expression }, "indic-arithmetic");
   }
+  const wordExpression = parseWordArithmetic(text);
+  if (wordExpression) return hit("calculator", { expression: wordExpression }, "indic-word-arithmetic");
 
   const remind = matchIndicRemind(text);
   if (remind) return hit("remind", remind, "indic-reminder");
