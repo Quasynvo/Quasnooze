@@ -68,7 +68,7 @@
 
 | Item | Current status (2026-12-28) | Evidence source | Next review target |
 |---|---|---|---|
-| Full automated test suite | **1615/1615 passed** across 154 test files (Node `v22.22.3`, CI matrix 22/24/26) | `npm run bench && npm run bench:check` | 2027-03-28 |
+| Full automated test suite | **1620/1620 passed** across 155 test files (Node `v22.22.3`, CI matrix 22/24/26) | `npm run bench && npm run bench:check` | 2027-03-28 |
 | Security guard-rail audit | **28 passed** | `node scripts/audit.js` | 2027-03-28 |
 | Real-backend + Chromium E2E | **Passed** (`45s` on PR `#375` head `693de14`) | `scripts/check-desktop-e2e.cjs` | 2027-03-28 |
 | Static & supply-chain scans | CodeQL, Semgrep, Gitleaks, Trivy, OSV-Scanner, zizmor passed | PR `#375` CI rollup (`25 passed, 3 skipped, 0 failed`) | 2027-03-28 |

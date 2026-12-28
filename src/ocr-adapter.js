@@ -9,7 +9,10 @@
  *   - tags extracted OCR output with `origin: "ocr"` provenance so downstream
  *     callers treat it as lower-confidence untrusted evidence
  */
-import { extname } from "node:path";
+import { execFile } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, extname, join } from "node:path";
 
 const IMAGE_EXTS = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tif", ".tiff"]);
 
@@ -90,4 +93,43 @@ export async function extractWithLocalOcr({ buffer, fileName = "", engine = null
   } finally {
     if (timer) clearTimeout(timer);
   }
+}
+
+/**
+ * Create a local-only subprocess OCR engine wrapper (no shell, strict timeout,
+ * isolated temp dir cleaned up after each run, zero network/cloud calls).
+ *
+ * `buildArgs` receives the temp input file path and must return an argv array
+ * for `command` (e.g., `(inputPath) => [inputPath, "stdout"]` for Tesseract).
+ */
+export function createLocalCommandOcrEngine({
+  command,
+  buildArgs = (inputPath) => [inputPath],
+  timeoutMs = 15_000,
+  maxBuffer = 4 * 1024 * 1024,
+} = {}) {
+  if (!command || typeof command !== "string") {
+    throw new Error("createLocalCommandOcrEngine requires a local executable path or name");
+  }
+  return (buffer, meta = {}) => new Promise((resolve, reject) => {
+    const dir = mkdtempSync(join(tmpdir(), "quasnooze-ocr-"));
+    const safeName = basename(String(meta.fileName || "scan.bin")).replace(/[^a-zA-Z0-9._-]/g, "_") || "scan.bin";
+    const inputPath = join(dir, safeName);
+    try {
+      writeFileSync(inputPath, buffer);
+    } catch (err) {
+      rmSync(dir, { recursive: true, force: true });
+      reject(err);
+      return;
+    }
+    const args = buildArgs(inputPath, meta);
+    execFile(command, args, { shell: false, timeout: timeoutMs, maxBuffer, encoding: "utf8" }, (err, stdout) => {
+      rmSync(dir, { recursive: true, force: true });
+      if (err) {
+        reject(new Error(`local OCR command failed: ${err.message}`));
+        return;
+      }
+      resolve({ text: String(stdout || "").trim(), pages: 1 });
+    });
+  });
 }
