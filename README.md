@@ -159,7 +159,7 @@ The project’s verifier caught **20 of 20 injected faults** in its test fixture
 | Retrieval — Recall@1 / Recall@5 · MRR@5 | **0.93 / 1.00 · 1.00** | 7 answerable + 3 no-answer queries | `node scripts/evaluate-retrieval.js` |
 | Speech command accuracy — clean / accented / noisy / numbers-&-names | **100% / 75.0% / 66.7% / 70.0%** | 48 synthetic text utterances | `npm run speech` |
 | Physical-microphone acceptance — Windows host | **withheld — not yet run on hardware** | 0 spoken trials | `npm run speech:hardware` |
-| Full regression suite | **1650/1650 passed** | 168 test files, ~40 s | `node --test --test-concurrency=4` |
+| Full regression suite | **1657/1657 passed** | 169 test files, ~40 s | `node --test --test-concurrency=4` |
 
 [Methods and recorded results](docs/RESULTS.md) · [Conversation fixtures](docs/CONVERSATION-BENCH.md)
 

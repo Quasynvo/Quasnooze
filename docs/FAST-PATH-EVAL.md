@@ -202,3 +202,15 @@ rules fire as specified on the phrasings included; it does not estimate
 how often a stranger phrases "what time is it" differently in Tanglish.
 Real, consented transcripts re-labelled by someone who did not write the
 matcher remain the next step.
+
+The intake tooling for that next step now exists (`src/indic-corpus.js`,
+`scripts/indic-corpus.js`, `npm run indic:corpus`): a user exports their own
+utterances as JSONL with explicit `"consent": true` per record, imports them
+locally into `test-fixtures/indic-transcripts-v1.json`, and runs `report` to
+see which real phrasings route and which fall through (the expansion
+candidates). Records without consent are refused, romanised text without a
+locale is refused rather than guessed, over-length records are refused, and
+credential-shaped text (long digit runs, password/PIN wording) is skipped
+unless the importer explicitly opts in. Nothing is uploaded by the tool;
+reviewing the fixture before committing it is part of the workflow. The
+fixture ships empty — it fills only from genuine, consented usage.
