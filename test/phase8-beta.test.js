@@ -59,6 +59,37 @@ test("beta feedback: 10 categories, secret/path redaction, local persistence & a
   });
 });
 
+test("beta metrics: retain the newest 200 samples in order across a reload", () => {
+  withTempDir((dir) => {
+    const store = createBetaMetricsStore(dir);
+    store.setEnabled(true);
+
+    function recordPair(target, i) {
+      target.recordEvent("response_latency", { ms: i });
+      target.recordEvent("startup_duration", { ms: 1000 - i });
+    }
+
+    function checkHistory(target, last) {
+      const state = target.load();
+      const newest = Array.from({ length: 200 }, (_, i) => last - 199 + i);
+      assert.deepEqual(state.responseLatenciesMs, newest);
+      assert.deepEqual(state.startupDurationsMs, newest.map((i) => 1000 - i));
+    }
+
+    for (let i = 1; i <= 205; i++) recordPair(store, i);
+    checkHistory(store, 205);
+
+    const reloaded = createBetaMetricsStore(dir);
+    checkHistory(reloaded, 205);
+    for (let i = 206; i <= 208; i++) recordPair(reloaded, i);
+    checkHistory(reloaded, 208);
+
+    reloaded.setEnabled(false);
+    recordPair(reloaded, 209);
+    checkHistory(reloaded, 208);
+  });
+});
+
 test("beta metrics: opt-in by default, transparent percentiles, repeat days & clean clear", () => {
   withTempDir((dir) => {
     const store = createBetaMetricsStore(dir);
