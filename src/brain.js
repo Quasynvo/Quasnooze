@@ -14,10 +14,64 @@
  */
 import { AssistantTextStream, assistantText } from "./assistant-text.js";
 import { config } from "./config.js";
-import { fit, ctx } from "./budget.js";
+import { fit, ctx, resolveTurnBudget, truncateKeepingEnds } from "./budget.js";
 import { CODES, QuasError, classify, fromStatus, planFor } from "./failure.js";
 import { spendState } from "./cost.js";
 import { ResilientRouter } from "./router.js";
+
+
+/* ── Adaptive concurrency gate (#365) ────────────────────────────────────── */
+let activeOllamaSlots = 0;
+const ollamaWaiters = [];
+
+function releaseOllamaSlot() {
+  activeOllamaSlots = Math.max(0, activeOllamaSlots - 1);
+  while (ollamaWaiters.length && activeOllamaSlots < ollamaWaiters[0].limit) {
+    const next = ollamaWaiters.shift();
+    if (next.signal?.aborted) {
+      next.reject(Object.assign(new Error("Inference cancelled while waiting for local memory headroom."), { name: "AbortError" }));
+      continue;
+    }
+    if (next.cleanup) next.cleanup();
+    activeOllamaSlots += 1;
+    next.resolve();
+  }
+}
+
+async function acquireOllamaSlot(limit, signal) {
+  const cap = Math.max(1, Math.floor(Number(limit) || 1));
+  if (signal?.aborted) {
+    throw Object.assign(new Error("Inference cancelled before start."), { name: "AbortError" });
+  }
+  if (activeOllamaSlots < cap) {
+    activeOllamaSlots += 1;
+    return () => releaseOllamaSlot();
+  }
+  await new Promise((resolve, reject) => {
+    const entry = { limit: cap, resolve, reject, signal, cleanup: null };
+    if (signal) {
+      const onAbort = () => {
+        const idx = ollamaWaiters.indexOf(entry);
+        if (idx >= 0) ollamaWaiters.splice(idx, 1);
+        reject(Object.assign(new Error("Inference cancelled while waiting for local memory headroom."), { name: "AbortError" }));
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
+      entry.cleanup = () => signal.removeEventListener("abort", onAbort);
+    }
+    ollamaWaiters.push(entry);
+  });
+  return () => releaseOllamaSlot();
+}
+
+function capMessageAttachments(messages, maxAttachmentChars, mustKeep = []) {
+  const cap = Math.max(1024, Math.floor(Number(maxAttachmentChars) || 16_000));
+  const keepSet = new Set(Array.isArray(mustKeep) ? mustKeep : []);
+  return messages.map((m) => {
+    if (!m || m.role === "system" || keepSet.has(m)) return m;
+    if (typeof m.content !== "string" || m.content.length <= cap) return m;
+    return { ...m, content: truncateKeepingEnds(m.content, cap) };
+  });
+}
 
 const TIMEOUT_MS = 180_000;
 
@@ -154,9 +208,9 @@ function toOllamaMessages(messages) {
 
 async function fitWithTrimHook(
   messages,
-  { tools = [], maxTokens = ctx.numPredict, onBeforeContextTrim, mustKeep = [] } = {},
+  { tools = [], numCtx = ctx.numCtx, maxTokens = ctx.numPredict, maxHistoryTokens = null, onBeforeContextTrim, mustKeep = [] } = {},
 ) {
-  const { messages: fitted, dropped, tokens, compacted } = fit(messages, { tools, numPredict: maxTokens, mustKeep });
+  const { messages: fitted, dropped, tokens, compacted } = fit(messages, { tools, numCtx, numPredict: maxTokens, maxHistoryTokens, mustKeep });
   if ((dropped > 0 || compacted.length) && typeof onBeforeContextTrim === "function") {
     try {
       await onBeforeContextTrim({
@@ -189,25 +243,53 @@ const ollama = {
       maxTokens = ctx.numPredict,
       think = config.llm.ollamaThink,
       onBeforeContextTrim,
+      onBudgetApplied,
+      hardwareEnv,
+      totalMemBytes,
+      cpuCount,
       mustKeep,
       signal,
     } = {},
   ) {
-    // Trim to the window *before* the provider does it for us. Ollama drops
-    // from the front on overflow, which deletes the system prompt first.
-    const { fitted, dropped } = await fitWithTrimHook(messages, {
+    const adaptive = resolveTurnBudget(messages, tools, {
+      ...(totalMemBytes !== undefined ? { totalMemBytes } : {}),
+      ...(cpuCount !== undefined ? { cpuCount } : {}),
+      ...(hardwareEnv !== undefined ? { env: hardwareEnv } : {}),
+    });
+    const effectiveNumCtx = Math.min(ctx.numCtx, adaptive.effectiveNumCtx);
+    const effectiveMaxTokens = Math.min(
+      Math.max(128, Math.floor(Number(maxTokens) || adaptive.numPredictCap)),
+      adaptive.numPredictCap,
+    );
+    const cappedMessages = capMessageAttachments(messages, adaptive.maxAttachmentChars, mustKeep);
+    const { fitted, dropped } = await fitWithTrimHook(cappedMessages, {
       tools,
-      maxTokens,
+      numCtx: effectiveNumCtx,
+      maxTokens: effectiveMaxTokens,
+      maxHistoryTokens: adaptive.historyTokenBudget,
       onBeforeContextTrim,
       mustKeep,
     });
+    const appliedBudget = {
+      tier: adaptive.tier,
+      numCtx: effectiveNumCtx,
+      numPredict: effectiveMaxTokens,
+      historyTokenBudget: adaptive.historyTokenBudget,
+      maxAttachmentChars: adaptive.maxAttachmentChars,
+      maxConcurrentRequests: adaptive.maxConcurrentRequests,
+      safetyFloorPreserved: adaptive.safetyFloorPreserved,
+      droppedMessages: dropped,
+    };
+    if (typeof onBudgetApplied === "function") {
+      try { onBudgetApplied(appliedBudget); } catch {}
+    }
     const body = {
       model: model || config.llm.ollamaModel,
       // Interactive default: do not spend time generating hidden reasoning.
       think,
       messages: toOllamaMessages(fitted),
       stream: Boolean(onDelta),
-      options: { temperature: 0.4, num_ctx: ctx.numCtx, num_predict: maxTokens },
+      options: { temperature: 0.4, num_ctx: effectiveNumCtx, num_predict: effectiveMaxTokens },
     };
     if (!think && /(?:^|\/)qwen3(?=[:.\-]|$)/i.test(body.model)) {
       // Older Qwen3 templates also need their soft non-thinking switch.
@@ -219,48 +301,51 @@ const ollama = {
 
     const url = `${config.llm.ollamaUrl}/api/chat`;
 
-    // Non-streaming path: one request, one answer.
-    if (!onDelta) {
-      const out = await postJson(url, body, undefined, undefined, signal);
-      const message = out.message || {};
-      return {
-        content: message.content || "",
-        toolCalls: (message.tool_calls || []).map((call, i) =>
-          toCall(`call_${Date.now()}_${i}`, call.function?.name, call.function?.arguments)),
-        provider: "ollama",
-        raw: out,
-      };
-    }
-
-    // Streaming path: emit text as it arrives, collect tool calls at the end.
-    const { res, done } = await postStream(url, body, undefined, signal);
-    let content = "";
-    let finished = false;
-    const calls = [];
+    const release = await acquireOllamaSlot(adaptive.maxConcurrentRequests, signal);
     try {
-      await streamLines(res, (chunk) => {
-        if (chunk.error) throw new Error(String(chunk.error));
-        if (chunk.done_reason === "length") throw new Error("the model reached its response token limit before finishing");
-        if (chunk.done === true) finished = true;
-        const piece = chunk.message?.content;
-        if (piece) {
-          content += piece;
-          onDelta(piece);
-        }
-        for (const call of chunk.message?.tool_calls || []) {
-          calls.push(toCall(`call_${Date.now()}_${calls.length}`, call.function?.name, call.function?.arguments));
-        }
-      }, false);
+      // Non-streaming path: one request, one answer.
+      if (!onDelta) {
+        const out = await postJson(url, body, undefined, undefined, signal);
+        const message = out.message || {};
+        return {
+          content: message.content || "",
+          toolCalls: (message.tool_calls || []).map((call, i) =>
+            toCall(`call_${Date.now()}_${i}`, call.function?.name, call.function?.arguments)),
+          provider: "ollama",
+          appliedBudget,
+          raw: out,
+        };
+      }
+
+      // Streaming path: emit text as it arrives, collect tool calls at the end.
+      const { res, done } = await postStream(url, body, undefined, signal);
+      let content = "";
+      let finished = false;
+      const calls = [];
+      try {
+        await streamLines(res, (chunk) => {
+          if (chunk.error) throw new Error(String(chunk.error));
+          if (chunk.done_reason === "length") throw new Error("the model reached its response token limit before finishing");
+          if (chunk.done === true) finished = true;
+          const piece = chunk.message?.content;
+          if (piece) {
+            content += piece;
+            onDelta(piece);
+          }
+          for (const call of chunk.message?.tool_calls || []) {
+            calls.push(toCall(`call_${Date.now()}_${calls.length}`, call.function?.name, call.function?.arguments));
+          }
+        }, false);
+      } finally {
+        done();
+      }
+      if (!finished && content.trim()) {
+        throw new Error("the model stream ended before it finished — the reply was cut off");
+      }
+      return { content, toolCalls: calls, provider: "ollama", dropped, appliedBudget };
     } finally {
-      done();
+      release();
     }
-    // Without this, a provider that closes the socket mid-sentence returned
-    // "The answer is 42, and here is" as a complete reply — and it went into
-    // history as fact. The honesty guard audits claims, not completeness.
-    if (!finished && content.trim()) {
-      throw new Error("the model stream ended before it finished — the reply was cut off");
-    }
-    return { content, toolCalls: calls, provider: "ollama", dropped };
   },
 
   async probe() {

@@ -87,7 +87,7 @@ console.log(await probeVoiceProvider({ id: "sherpa-onnx-stt", endpoint: "http://
 Or inspect the server's read-only endpoint:
 
 ```bash
-curl -s http://127.0.0.1:3000/api/voice/providers | node -e "console.log(JSON.stringify(JSON.parse(require('fs').readFileSync(0,'utf8')), null, 2))"
+curl -s http://127.0.0.1:7777/api/voice/providers | node -e "console.log(JSON.stringify(JSON.parse(require('fs').readFileSync(0,'utf8')), null, 2))"
 ```
 
 ---

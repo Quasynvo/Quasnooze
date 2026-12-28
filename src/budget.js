@@ -101,7 +101,7 @@ const costOf = (message) =>
  *   history's sake. They may still be compacted, never silently removed.
  * @returns {{messages: Array, dropped: number, tokens: number, compacted: Array<object>, overflow: boolean}}
  */
-export function fit(messages, { tools = [], numCtx = ctx.numCtx, numPredict = ctx.numPredict, mustKeep = [], reserveFlexible = true } = {}) {
+export function fit(messages, { tools = [], numCtx = ctx.numCtx, numPredict = ctx.numPredict, mustKeep = [], reserveFlexible = true, maxHistoryTokens = null } = {}) {
   if (!Array.isArray(messages) || messages.length === 0) {
     return { messages: messages || [], dropped: 0, tokens: 0, compacted: [], overflow: false };
   }
@@ -178,6 +178,9 @@ export function fit(messages, { tools = [], numCtx = ctx.numCtx, numPredict = ct
   const shrinkFor = new Map(reservedMessages.map((m, i) => [reserved[i], m]));
   const emitted = new Map(reserved.map((m) => [m, shrinkFor.get(m) ?? m]));
   budget -= reservedCost;
+  if (Number.isFinite(maxHistoryTokens) && maxHistoryTokens >= 0) {
+    budget = Math.min(budget, Math.floor(maxHistoryTokens));
+  }
 
   const kept = [];
   for (let i = rest.length - 1; i >= 0; i--) {

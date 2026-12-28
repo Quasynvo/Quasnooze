@@ -34,22 +34,77 @@ async function postJson(url, payload) {
   return data;
 }
 
+let lastRecoveryPlan = null;
+
+async function handleRecoveryAction(actionId) {
+  if (!lastRecoveryPlan) return;
+  try {
+    const decision = await postJson("/api/recovery-plan/validate", {
+      plan: lastRecoveryPlan,
+      actionId,
+    });
+    if (decision.requiresFreshApproval) {
+      const ok = window.confirm(`Confirm "${decision.action.label}"? Fresh explicit approval is required.`);
+      if (!ok) {
+        announce("Recovery action cancelled — no changes made.");
+        return;
+      }
+    }
+    setBadge($("recoveryBadge"), "ok", actionId === "dismiss" ? "Kept work" : `Approved: ${actionId}`);
+    $("recoveryOut").textContent = JSON.stringify({
+      action: actionId,
+      allowed: decision.allowed,
+      requiresFreshApproval: decision.requiresFreshApproval,
+      summary: lastRecoveryPlan.summary || null,
+    }, null, 2);
+    announce(`Recovery action "${actionId}" validated.`);
+  } catch (err) {
+    setBadge($("recoveryBadge"), "bad", "Blocked");
+    $("recoveryOut").textContent = err.message;
+    announce(`Recovery action blocked: ${err.message}`);
+  }
+}
+
 $("runRecoveryBtn").onclick = async () => {
   try {
     const receipts = JSON.parse($("recoveryInput").value);
     const data = await postJson("/api/recovery-plan", { receipts });
+    lastRecoveryPlan = data;
     setBadge($("recoveryBadge"), data.outcome === "COMPLETED" ? "ok" : "warn", data.outcome);
-    $("recoveryOut").textContent = JSON.stringify({
+    $("recoveryOut").textContent = data.summary || JSON.stringify({
       outcome: data.outcome,
       undoableCount: data.undoableCount,
       failedStep: data.failedStep,
-      recommendedActions: data.recommendedActions.map((a) => `${a.label}${a.requiresFreshApproval ? " (requires fresh approval)" : ""}`),
     }, null, 2);
+    const bar = $("recoveryActions");
+    if (bar) {
+      bar.hidden = false;
+      $("recRetryBtn").disabled = !(data.failedStep && data.failedStep.safeToRetry === true);
+      $("recUndoBtn").disabled = !(Number(data.undoableCount) > 0);
+    }
     announce(`Recovery plan built: ${data.outcome}, ${data.undoableCount} undoable.`);
   } catch (err) {
+    lastRecoveryPlan = null;
+    const bar = $("recoveryActions");
+    if (bar) bar.hidden = true;
     setBadge($("recoveryBadge"), "bad", "Error");
     $("recoveryOut").textContent = err.message;
   }
+};
+
+if ($("recRetryBtn")) $("recRetryBtn").onclick = () => handleRecoveryAction("retry_failed_step");
+if ($("recUndoBtn")) $("recUndoBtn").onclick = () => handleRecoveryAction("undo_applied");
+if ($("recContinueBtn")) $("recContinueBtn").onclick = () => handleRecoveryAction("dismiss");
+if ($("recDetailsBtn")) $("recDetailsBtn").onclick = () => {
+  if (!lastRecoveryPlan) return;
+  $("recoveryOut").textContent = JSON.stringify({
+    outcome: lastRecoveryPlan.outcome,
+    appliedSteps: lastRecoveryPlan.appliedSteps,
+    failedStep: lastRecoveryPlan.failedStep,
+    skippedSteps: lastRecoveryPlan.skippedSteps,
+    undoableCount: lastRecoveryPlan.undoableCount,
+    autoRetryAllowed: lastRecoveryPlan.autoRetryAllowed,
+  }, null, 2);
 };
 
 $("runCloudBtn").onclick = async () => {

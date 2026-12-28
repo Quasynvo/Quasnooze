@@ -13,6 +13,7 @@ import { parseWhen, formatClock } from "./timeparse.js";
 import { addReminder } from "./store.js";
 import { normalizeStages } from "./telemetry.js";
 import { validateWakePhrase, parseTimerCommand, formatTimerCountdown, createVoiceProviderRegistry } from "./voice/providers.js";
+import { analyzeVoiceAmbiguity, resolveDisambiguationReply, CLARIFICATION_TTL_MS } from "./voice/disambiguate.js";
 
 const SESSION = "desktop-resident";
 const APPS = new Map([["calculator", "calculator"], ["calc", "calculator"], ["notepad", "notepad"], ["file explorer", "explorer"], ["explorer", "explorer"]]);
@@ -90,6 +91,7 @@ export class DesktopRuntime {
     this.state = { available: false, phase: "not-running", mic: false, wakePhrase: "hey quasnooze", voice: "Windows companion not running", text: "Run npm run desktop on Windows.", lastMs: null };
     this.recent = []; this.notices = [];
     this.timers = [];
+    this.pendingClarification = null;
     this.voiceProviders = createVoiceProviderRegistry();
   }
   snapshot() { return { ...this.state, timers: this.timers.map((t) => ({ ...t })), voiceProviders: this.voiceProviders.getActive(), audioAgeMs: this.state.audioUpdatedAt ? Date.now() - this.state.audioUpdatedAt : null, ...(this.state.speech ? { speech: { ...this.state.speech } } : {}), busy: this.busy, approval: this.approval ? { ...this.approval } : null, recent: this.recent.map((r) => ({ ...r })) }; }
@@ -288,6 +290,31 @@ export class DesktopRuntime {
       heard.text.trim() === String(text).trim()
       ? (Number.isFinite(heard.confidence) ? heard.confidence : null)
       : undefined;
+    let resolvedText = text;
+    if (this.pendingClarification) {
+      if (Date.now() > this.pendingClarification.expiresAt) {
+        this.pendingClarification = null;
+      } else {
+        const resolution = resolveDisambiguationReply(this.pendingClarification, text);
+        if (resolution.status === "cancelled") {
+          this.pendingClarification = null;
+          this.update({ phase: "ready", text: "Cancelled." });
+          return { ok: true, reply: "Cancelled — nothing was saved.", acted: false, clarification: "cancelled" };
+        }
+        if (resolution.status === "resolved" || resolution.status === "replaced") {
+          this.pendingClarification = null;
+          resolvedText = resolution.text;
+        }
+      }
+    }
+    const ambiguity = analyzeVoiceAmbiguity(resolvedText, resolvedText === text ? confidence : undefined);
+    if (ambiguity.ambiguous) {
+      this.pendingClarification = { ...ambiguity, expiresAt: Date.now() + CLARIFICATION_TTL_MS };
+      this.update({ phase: "clarifying", text: ambiguity.prompt });
+      this.bridge?.send({ op: "speaking", text: ambiguity.prompt });
+      return { ok: true, reply: ambiguity.prompt, acted: false, needsClarification: true, candidates: ambiguity.candidates, reason: ambiguity.reason };
+    }
+    text = resolvedText;
     this.busy = true;
     const epoch = this.epoch;
     const started = Date.now();

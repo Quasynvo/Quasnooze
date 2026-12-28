@@ -63,6 +63,12 @@
 ]</textarea>
       <div class="row"><button type="button" class="primary" id="runRecoveryBtn">Build recovery plan</button></div>
       <div id="recoveryOut" class="out">Press “Build recovery plan” to inspect applied steps, redacted failure reason, and fresh-approval actions.</div>
+      <div class="row" id="recoveryActions" hidden>
+        <button type="button" id="recRetryBtn">Retry failed steps</button>
+        <button type="button" id="recUndoBtn">Undo changes</button>
+        <button type="button" id="recDetailsBtn">View details</button>
+        <button type="button" id="recContinueBtn">Continue</button>
+      </div>
     </section>
 
     <!-- 2. Cloud Escalation Consent Preview (#343) -->

@@ -162,7 +162,7 @@ Also works over [Telegram, Discord, Slack, Matrix, or WhatsApp](docs/CHANNELS.md
 | Retrieval — Recall@1 / Recall@5 · MRR@5 | **0.93 / 1.00 · 1.00** | 7 answerable + 3 no-answer queries | `node scripts/evaluate-retrieval.js` |
 | Speech command accuracy — clean / accented / noisy / numbers-&-names | **100% / 75.0% / 66.7% / 70.0%** | 48 synthetic text utterances | `npm run speech` |
 | Physical-microphone acceptance — Windows host | **withheld — not yet run on hardware** | 0 spoken trials | `npm run speech:hardware` |
-| Full regression suite | **1678/1678 passed** | 171 test files, ~40 s | `node --test --test-concurrency=4` |
+| Full regression suite | **1684/1684 passed** | 172 test files, ~40 s | `node --test --test-concurrency=4` |
 
 </details>
 

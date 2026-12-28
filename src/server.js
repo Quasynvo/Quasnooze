@@ -1008,11 +1008,20 @@ async function handleApi(req, res, url) {
   }
 
   if (path === "/api/voice/providers" && req.method === "GET") {
-    return json(res, 200, detectVoiceProviders({
+    const detected = detectVoiceProviders({
       config,
       calibration: loadVoiceCalibration(),
       rootDir: ROOT,
-    }));
+    });
+    return json(res, 200, {
+      ...detected,
+      maturity: "ENGINEERING_PREVIEW",
+      hardwareVoiceVerified: false,
+      cloudEgress: false,
+      languages: SUPPORTED_VOICE_LANGUAGES,
+      adapters: listVoiceProviders(),
+      activeSelection: desktop.voiceProviders.getActive(),
+    });
   }
 
   if (path === "/api/system/diagnostics" && req.method === "GET") {
@@ -1813,16 +1822,6 @@ async function handleApi(req, res, url) {
 
   if (path === "/api/hardware-profile" && req.method === "GET") {
     return json(res, 200, computeAdaptiveBudget({ totalMemBytes: totalmem(), cpuCount: cpus().length }));
-  }
-
-  if (path === "/api/voice/providers" && req.method === "GET") {
-    return json(res, 200, {
-      maturity: "ENGINEERING_PREVIEW",
-      hardwareVoiceVerified: false,
-      cloudEgress: false,
-      languages: SUPPORTED_VOICE_LANGUAGES,
-      providers: listVoiceProviders(),
-    });
   }
 
   if (path === "/api/capabilities" && req.method === "GET") {
