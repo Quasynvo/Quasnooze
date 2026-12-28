@@ -4,7 +4,7 @@
 Requires Pillow (pip install pillow); not part of the npm tarball.
 Run from the repo root: python3 scripts/verify-gif.py
 """
-import subprocess, sys
+import subprocess
 from PIL import Image, ImageDraw, ImageFont
 
 import os
