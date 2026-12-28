@@ -1209,11 +1209,11 @@ public static class QuasnoozeCompanion {
         StartRecognition(true);
     }
     static void PromptWakePhrase() {
-        using (var dlg = new Form { Text = "Quasnooze - custom wake phrase", Width = 360, Height = 152, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, StartPosition = FormStartPosition.CenterParent, BackColor = Color.FromArgb(9, 13, 27), ForeColor = Color.White }) {
-            using var lbl = new Label { Text = "What should I be called? (e.g. \"Hey Nova\")", Left = 16, Top = 14, Width = 315, ForeColor = Color.FromArgb(220, 231, 247) };
-            using var box = new TextBox { Text = WakePhrase, Left = 16, Top = 40, Width = 312, MaxLength = 32, BackColor = Color.FromArgb(18, 28, 46), ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
-            using var ok = new Button { Text = "Apply live", Left = 162, Top = 74, Width = 80, Height = 28, DialogResult = DialogResult.OK, FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(20, 46, 40), ForeColor = Color.White };
-            using var cancel = new Button { Text = "Cancel", Left = 248, Top = 74, Width = 80, Height = 28, DialogResult = DialogResult.Cancel, FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(20, 33, 54), ForeColor = Color.White };
+        using (var dlg = new Form { Text = "Quasnooze - custom wake phrase", Width = 360, Height = 152, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, StartPosition = FormStartPosition.CenterParent, BackColor = Color.FromArgb(9, 13, 27), ForeColor = Color.White })
+        using (var lbl = new Label { Text = "What should I be called? (e.g. \"Hey Nova\")", Left = 16, Top = 14, Width = 315, ForeColor = Color.FromArgb(220, 231, 247) })
+        using (var box = new TextBox { Text = WakePhrase, Left = 16, Top = 40, Width = 312, MaxLength = 32, BackColor = Color.FromArgb(18, 28, 46), ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle })
+        using (var ok = new Button { Text = "Apply live", Left = 162, Top = 74, Width = 80, Height = 28, DialogResult = DialogResult.OK, FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(20, 46, 40), ForeColor = Color.White })
+        using (var cancel = new Button { Text = "Cancel", Left = 248, Top = 74, Width = 80, Height = 28, DialogResult = DialogResult.Cancel, FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(20, 33, 54), ForeColor = Color.White }) {
             dlg.Controls.AddRange(new Control[] { lbl, box, ok, cancel });
             dlg.AcceptButton = ok; dlg.CancelButton = cancel;
             if (dlg.ShowDialog(Window) == DialogResult.OK) SetWakePhrase(box.Text);
