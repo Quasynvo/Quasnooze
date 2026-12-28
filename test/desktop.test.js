@@ -223,10 +223,19 @@ test("native recognizer reports rejection, default-input problems and completion
   assert.ok(source.includes('else LoadWakeGrammars(rec, info.Culture)'));
   assert.ok(source.includes('QuasnoozeOneShotCommands'));
   assert.ok(source.includes('public static string ParseWakeUtterance(string raw)'));
+  assert.ok(source.includes('public static bool ValidateWakePhrase(string raw, out string normalized, out string core, out string error)'));
+  assert.ok(source.includes('case "set-wake":'));
+  assert.ok(source.includes('case "dictate":'));
+  assert.ok(source.includes('case "timers":'));
+  assert.ok(source.includes('RegisterHotKey(Window.Handle, 709'));
+  assert.ok(source.includes('QuasnoozeTyping.Preview(text, "")'));
   assert.ok(source.includes('IsVoiceControlApprovalAttempt(oneShot)'));
   assert.ok(source.includes('wakeMode = "one-shot"'));
   const desktopJs = readFileSync(new URL('../src/desktop.js', import.meta.url), 'utf8');
   assert.ok(desktopJs.includes('"one-shot"'));
+  assert.ok(desktopJs.includes('"dictate"'));
+  assert.ok(desktopJs.includes('"set-wake"'));
+  assert.ok(desktopJs.includes('"timers"'));
   const doctor=readFileSync(new URL('../desktop/SpeechDoctor.cs', import.meta.url),'utf8');
   assert.ok(doctor.includes('QuasnoozeCompanion.LoadCaptureGrammars(rec, info.Culture)'));
   assert.ok(doctor.includes('QuasnoozeCompanion.LoadCaptureGrammars(engine, info.Culture)'));
@@ -242,6 +251,9 @@ test("native recognizer reports rejection, default-input problems and completion
   // Security invariant: Allow.Visible must be set before Phase() updates the floating approval ribbon.
   const approvalCase = source.slice(source.indexOf('case "approval":'), source.indexOf('case "reply":'));
   assert.ok(approvalCase.indexOf('Allow.Visible') < approvalCase.indexOf('Phase("permission required"'));
+  assert.ok(ribbon.includes('FormatCountdown(long remainingMs)'));
+  assert.ok(ribbon.includes('SetTimerChip(string label, long endsAtUnixMs)'));
+  assert.ok(ribbon.includes('SetWakePhrase(string phrase)'));
   assert.ok(source.includes('if (!WantWake || Working || Quitting || CurrentPrompt != null) return;'));
   assert.ok(source.includes('if (WantWake && !Working && !Quitting && CurrentPrompt == null)'));
   assert.ok(source.includes('Window.Show(); Window.Activate();'));
@@ -343,6 +355,30 @@ test('desktop never reports COMPLETED/ready or speaks aloud when guard flags, de
   assert.equal(runtime.snapshot().acted, true);
 });
 
+
+test("desktop supports custom wake phrase, pinned timer chip, and focus-safe dictation events", async () => {
+  const native = bridge();
+  const runtime = new DesktopRuntime();
+  runtime.attach(native);
+
+  assert.throws(() => runtime.setWakePhrase("allow"), /reserved|distinct/i);
+  const wake = runtime.setWakePhrase("Hey Nova");
+  assert.equal(wake.wakePhrase, "hey nova");
+  assert.equal(wake.core, "nova");
+  assert.ok(native.messages.some((m) => m.op === "set-wake" && m.phrase === "hey nova"));
+
+  const timerReply = await runtime.request("set timer for 5 minutes for tea");
+  assert.equal(timerReply.ok, true);
+  assert.equal(timerReply.fastPath, true);
+  assert.match(timerReply.text, /05:00/);
+  assert.equal(runtime.snapshot().timers.length, 1);
+  assert.ok(native.messages.some((m) => m.op === "timers" && m.items.length === 1));
+
+  assert.equal(runtime.dictation({ status: "typed", text: "Hello team" }), true);
+  assert.equal(runtime.snapshot().lastDictation.status, "typed");
+  assert.equal(runtime.dictation({ status: "refused", text: "secret", detail: "password field" }), true);
+  assert.equal(runtime.snapshot().lastDictation.text, "");
+});
 
 /* ── media / volume transport (laptop-01) ─────────────────────────────── */
 

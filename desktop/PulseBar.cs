@@ -15,6 +15,7 @@ public enum RibbonMode {
     Armed,
     Listening,
     Hearing,
+    Dictating,
     Working,
     Speaking,
     Approval,
@@ -47,6 +48,7 @@ public static class RibbonLogic {
         if (p == "armed") return RibbonMode.Armed;
         if (p == "listening") return RibbonMode.Listening;
         if (p == "hearing") return RibbonMode.Hearing;
+        if (p == "dictating") return RibbonMode.Dictating;
         if (p == "working") return RibbonMode.Working;
         if (p == "speaking") return RibbonMode.Speaking;
         if (p == "permission required" || p == "approval") return RibbonMode.Approval;
@@ -67,6 +69,7 @@ public static class RibbonLogic {
             case RibbonMode.Armed:
             case RibbonMode.Listening:
             case RibbonMode.Hearing:
+            case RibbonMode.Dictating:
                 return Emerald;
             case RibbonMode.Working:
             case RibbonMode.Speaking:
@@ -85,6 +88,7 @@ public static class RibbonLogic {
             case RibbonMode.Armed: return "HEY QUASNOOZE · READY";
             case RibbonMode.Listening: return followUp ? "FOLLOW-UP · LISTENING" : "LISTENING LOCALLY";
             case RibbonMode.Hearing: return "HEARING SPEECH";
+            case RibbonMode.Dictating: return "DIRECT DICTATION · FOCUS SAFE";
             case RibbonMode.Working: return "WORKING";
             case RibbonMode.Speaking: return "SPEAKING";
             case RibbonMode.Approval: return "ACTION REQUIRES APPROVAL";
@@ -93,30 +97,51 @@ public static class RibbonLogic {
         }
     }
 
-    public static Size TargetSizeFor(RibbonMode mode, bool hovered) {
+    public static string FormatCountdown(long remainingMs) {
+        long clamped = remainingMs <= 0 ? 0 : remainingMs;
+        long totalSec = (clamped + 999L) / 1000L;
+        long hrs = totalSec / 3600L;
+        long mins = (totalSec % 3600L) / 60L;
+        long secs = totalSec % 60L;
+        if (hrs > 0) return hrs + ":" + mins.ToString("00") + ":" + secs.ToString("00");
+        return mins.ToString("00") + ":" + secs.ToString("00");
+    }
+
+    public static Size TargetSizeFor(RibbonMode mode, bool hovered, bool hasTimer) {
         switch (mode) {
             case RibbonMode.Armed:
-                return hovered ? new Size(276, 38) : new Size(CompactWidth, CompactHeight);
+                int extra = hasTimer ? 66 : 0;
+                return hovered ? new Size(276 + extra, 38) : new Size(CompactWidth + extra, CompactHeight);
             case RibbonMode.Listening:
             case RibbonMode.Hearing:
+            case RibbonMode.Dictating:
             case RibbonMode.Working:
             case RibbonMode.Speaking:
             case RibbonMode.Alert:
-                return new Size(ActiveWidth, ActiveHeight);
+                return new Size(ActiveWidth + (hasTimer ? 58 : 0), ActiveHeight);
             case RibbonMode.Approval:
                 return new Size(ApprovalWidth, ApprovalHeight);
             default:
-                return new Size(CompactWidth, 0);
+                return hasTimer ? new Size(146, 30) : new Size(CompactWidth, 0);
         }
     }
 
+    public static Size TargetSizeFor(RibbonMode mode, bool hovered) {
+        return TargetSizeFor(mode, hovered, false);
+    }
+
+    public static bool ShouldBeVisible(RibbonMode mode, bool hasTimer) {
+        return mode != RibbonMode.Muted || hasTimer;
+    }
+
     public static bool ShouldBeVisible(RibbonMode mode) {
-        return mode != RibbonMode.Muted;
+        return ShouldBeVisible(mode, false);
     }
 
     public static bool NeedsAnimation(RibbonMode mode) {
         return mode == RibbonMode.Listening
             || mode == RibbonMode.Hearing
+            || mode == RibbonMode.Dictating
             || mode == RibbonMode.Working
             || mode == RibbonMode.Speaking;
     }
@@ -153,7 +178,7 @@ public static class RibbonLogic {
             float dist = Math.Abs(i - mid) / Math.Max(1f, mid);
             float envelope = 1f - dist * 0.52f;
             float v = 0.12f;
-            if (mode == RibbonMode.Listening || mode == RibbonMode.Hearing) {
+            if (mode == RibbonMode.Listening || mode == RibbonMode.Hearing || mode == RibbonMode.Dictating) {
                 float energy = mode == RibbonMode.Hearing ? Math.Max(0.28f, audio) : audio;
                 float ripple = 0.72f + 0.28f * (float)Math.Sin(phaseRad * 2.2 + i * 0.9);
                 v = 0.14f + energy * envelope * ripple * 0.86f;
@@ -200,10 +225,7 @@ public static class RibbonLogic {
         if (AccentFor(RibbonMode.Approval) != Amber) throw new InvalidOperationException("Approval accent must be Amber");
         if (AccentFor(RibbonMode.Alert) != Coral) throw new InvalidOperationException("Alert accent must be Coral");
 
-        const float audioEpsilon = 1e-6f;
-        if (Math.Abs(NormalizeAudio(-5) - 0f) > audioEpsilon ||
-            Math.Abs(NormalizeAudio(140) - 1f) > audioEpsilon ||
-            Math.Abs(NormalizeAudio(50) - 0.5f) > audioEpsilon) {
+        if (NormalizeAudio(-5) != 0f || NormalizeAudio(140) != 1f || NormalizeAudio(50) != 0.5f) {
             throw new InvalidOperationException("Audio normalization clamp regression");
         }
         if (ClampText("hello   \n world", 20) != "hello world") throw new InvalidOperationException("Clamp whitespace regression");
@@ -221,6 +243,15 @@ public static class RibbonLogic {
         if (compact.Width >= peek.Width || peek.Width >= active.Width || active.Height >= approval.Height) {
             throw new InvalidOperationException("Ribbon progressive sizing regression");
         }
+        if (MapPhase("dictating") != RibbonMode.Dictating || !NeedsAnimation(RibbonMode.Dictating)) {
+            throw new InvalidOperationException("Dictating mode mapping regression");
+        }
+        if (FormatCountdown(0) != "00:00" || FormatCountdown(65000) != "01:05" || FormatCountdown(3661000) != "1:01:01") {
+            throw new InvalidOperationException("Timer countdown formatting regression");
+        }
+        if (!ShouldBeVisible(RibbonMode.Muted, true) || ShouldBeVisible(RibbonMode.Muted, false)) {
+            throw new InvalidOperationException("Pinned timer visibility regression");
+        }
     }
 }
 
@@ -229,12 +260,16 @@ public sealed class QuasnoozePulseBar : Form {
     const int WS_EX_TOOLWINDOW = 0x00000080;
 
     readonly Timer TickTimer;
+    readonly Timer CountdownTimer;
     readonly Font LabelFont;
     readonly Font DetailFont;
     readonly Font ChipFont;
 
     RibbonMode Mode = RibbonMode.Muted;
     string DetailText = "";
+    string WakeLabel = "HEY QUASNOOZE";
+    string TimerLabel = "";
+    long TimerEndsAtMs;
     bool FollowUp;
     bool AllowVisible;
     bool Hovered;
@@ -281,6 +316,8 @@ public sealed class QuasnoozePulseBar : Form {
 
         TickTimer = new Timer { Interval = 16 };
         TickTimer.Tick += OnTick;
+        CountdownTimer = new Timer { Interval = 1000 };
+        CountdownTimer.Tick += OnCountdownTick;
 
         MouseMove += OnRibbonMouseMove;
         MouseEnter += (s, e) => { Hovered = true; Retarget(); };
@@ -310,6 +347,47 @@ public sealed class QuasnoozePulseBar : Form {
         Invalidate();
     }
 
+    public void SetWakePhrase(string phrase) {
+        if (IsDisposed) return;
+        string clean = RibbonLogic.ClampText((phrase ?? "hey quasnooze").ToUpperInvariant(), 24);
+        WakeLabel = clean.Length > 0 ? clean : "HEY QUASNOOZE";
+        Invalidate();
+    }
+
+    static long NowUnixMs() {
+        return (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds;
+    }
+
+    bool HasActiveTimer() {
+        return TimerEndsAtMs > NowUnixMs();
+    }
+
+    public void SetTimerChip(string label, long endsAtUnixMs) {
+        if (IsDisposed) return;
+        TimerLabel = RibbonLogic.ClampText(label, 14);
+        TimerEndsAtMs = endsAtUnixMs;
+        if (HasActiveTimer()) {
+            if (!CountdownTimer.Enabled) CountdownTimer.Start();
+        } else {
+            TimerEndsAtMs = 0;
+            TimerLabel = "";
+            CountdownTimer.Stop();
+        }
+        Retarget();
+        Invalidate();
+    }
+
+    void OnCountdownTick(object sender, EventArgs e) {
+        if (IsDisposed) { CountdownTimer.Stop(); return; }
+        if (!HasActiveTimer()) {
+            TimerEndsAtMs = 0;
+            TimerLabel = "";
+            CountdownTimer.Stop();
+            Retarget();
+        }
+        Invalidate();
+    }
+
     public void SetAudioLevel(int level) {
         if (IsDisposed) return;
         TargetAudio = RibbonLogic.NormalizeAudio(level);
@@ -317,18 +395,19 @@ public sealed class QuasnoozePulseBar : Form {
     }
 
     void Retarget() {
-        Size target = RibbonLogic.TargetSizeFor(Mode, Hovered);
+        bool hasTimer = HasActiveTimer();
+        Size target = RibbonLogic.TargetSizeFor(Mode, Hovered, hasTimer);
         TargetWidth = target.Width;
         TargetHeight = target.Height;
-        if (RibbonLogic.ShouldBeVisible(Mode)) {
+        if (RibbonLogic.ShouldBeVisible(Mode, hasTimer)) {
             if (!Visible) {
                 if (CurHeight < 4f) CurHeight = Math.Max(8f, TargetHeight * 0.35f);
                 ApplyBounds((int)Math.Round(CurWidth), (int)Math.Round(CurHeight));
                 Show();
             }
             if (!TickTimer.Enabled) TickTimer.Start();
-        } else if (Visible && !TickTimer.Enabled) {
-            TickTimer.Start();
+        } else if (Visible) {
+            if (!TickTimer.Enabled) TickTimer.Start();
         }
     }
 
@@ -358,7 +437,7 @@ public sealed class QuasnoozePulseBar : Form {
             if (PhaseRad > Math.PI * 200.0) PhaseRad -= Math.PI * 200.0;
         }
 
-        if (!RibbonLogic.ShouldBeVisible(Mode) && CurHeight <= 2f) {
+        if (!RibbonLogic.ShouldBeVisible(Mode, HasActiveTimer()) && CurHeight <= 2f) {
             TickTimer.Stop();
             Hide();
             CurHeight = 0f;
@@ -406,12 +485,30 @@ public sealed class QuasnoozePulseBar : Form {
             g.DrawLine(sheen, radius, 1, w - radius, 1);
         }
 
+        if (Mode == RibbonMode.Muted && HasActiveTimer()) {
+            PaintTimerOnly(g, w, h);
+            return;
+        }
+
         if (Mode == RibbonMode.Armed) {
             PaintCompactArmed(g, w, h, accent);
             return;
         }
 
         PaintExpanded(g, w, h, accent);
+    }
+
+    void PaintTimerOnly(Graphics g, int w, int h) {
+        int cy = h / 2;
+        using (SolidBrush dot = new SolidBrush(RibbonLogic.Emerald)) {
+            g.FillEllipse(dot, 12, cy - 3, 6, 6);
+        }
+        string countdown = RibbonLogic.FormatCountdown(TimerEndsAtMs - NowUnixMs());
+        string label = TimerLabel.Length > 0 ? TimerLabel + " · " + countdown : countdown;
+        Rectangle rect = new Rectangle(24, 0, Math.Max(20, w - 34), h);
+        TextRenderer.DrawText(g, label, ChipFont, rect, RibbonLogic.TextPrimary,
+            TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        DeckRect = new Rectangle(0, 0, w, h);
     }
 
     void PaintCompactArmed(Graphics g, int w, int h, Color accent) {
@@ -422,8 +519,15 @@ public sealed class QuasnoozePulseBar : Form {
             g.FillEllipse(halo, 10, cy - 8, 16, 16);
             g.FillEllipse(core, 14, cy - 4, 8, 8);
         }
-        string text = Hovered ? "Say \"Hey Quasnooze\" · Click to talk" : "HEY QUASNOOZE · READY";
-        Rectangle textRect = new Rectangle(34, 0, Math.Max(10, w - 64), h);
+        int rightEdge = w - 28;
+        if (HasActiveTimer()) {
+            string countdown = RibbonLogic.FormatCountdown(TimerEndsAtMs - NowUnixMs());
+            Rectangle chip = new Rectangle(rightEdge - 54, cy - 10, 50, 20);
+            PaintChip(g, chip, countdown, RibbonLogic.IceBlue, false, true);
+            rightEdge = chip.Left - 6;
+        }
+        string text = Hovered ? "Say \"" + WakeLabel + "\" · Click" : WakeLabel + " · READY";
+        Rectangle textRect = new Rectangle(34, 0, Math.Max(10, rightEdge - 34), h);
         TextRenderer.DrawText(g, text, LabelFont, textRect, RibbonLogic.TextPrimary,
             TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
@@ -477,11 +581,17 @@ public sealed class QuasnoozePulseBar : Form {
                 PaintChip(g, TalkRect, "Talk", RibbonLogic.Emerald, HoverChip == 5, true);
                 rightX = TalkRect.Left - 6;
             } else {
-                // Live 9-bar harmonic waveform on listening/hearing states
+                // Live 9-bar harmonic waveform on listening/hearing/dictating states
                 int waveW = 54;
                 int waveX = rightX - waveW;
                 PaintWaveBars(g, new Rectangle(waveX, cy - 14, waveW, 28), accent);
                 rightX = waveX - 8;
+            }
+            if (HasActiveTimer()) {
+                string countdown = RibbonLogic.FormatCountdown(TimerEndsAtMs - NowUnixMs());
+                Rectangle timerRect = new Rectangle(rightX - 52, btnY, 52, btnH);
+                PaintChip(g, timerRect, countdown, RibbonLogic.IceBlue, false, true);
+                rightX = timerRect.Left - 6;
             }
         }
 
@@ -513,6 +623,7 @@ public sealed class QuasnoozePulseBar : Form {
         switch (mode) {
             case RibbonMode.Listening: return "Speak one command, then pause.";
             case RibbonMode.Hearing: return "Capturing speech locally…";
+            case RibbonMode.Dictating: return "Speak to type into your focused app (never presses Enter).";
             case RibbonMode.Working: return "Processing local request…";
             case RibbonMode.Speaking: return "Speaking response locally.";
             case RibbonMode.Approval: return "Click Allow or Deny. Voice never approves risky actions.";
@@ -637,6 +748,8 @@ public sealed class QuasnoozePulseBar : Form {
         if (disposing) {
             TickTimer.Stop();
             TickTimer.Dispose();
+            CountdownTimer.Stop();
+            CountdownTimer.Dispose();
             LabelFont.Dispose();
             DetailFont.Dispose();
             ChipFont.Dispose();

@@ -12,6 +12,7 @@ import { resolveInWorkspace } from "./tools.js";
 import { parseWhen, formatClock } from "./timeparse.js";
 import { addReminder } from "./store.js";
 import { normalizeStages } from "./telemetry.js";
+import { validateWakePhrase, parseTimerCommand, formatTimerCountdown, createVoiceProviderRegistry } from "./voice/providers.js";
 
 const SESSION = "desktop-resident";
 const APPS = new Map([["calculator", "calculator"], ["calc", "calculator"], ["notepad", "notepad"], ["file explorer", "explorer"], ["explorer", "explorer"]]);
@@ -49,6 +50,8 @@ export function desktopIntent(input) {
   }
   const reminder = /^remind me (.+?) to (.+)$/i.exec(text);
   if (reminder) return { kind: "reminder", when: reminder[1], text: reminder[2] };
+  const timer = parseTimerCommand(text);
+  if (timer) return { kind: "timer", durationMs: timer.durationMs, label: timer.label };
   const find = /^find (?:file )?(.+)$/i.exec(text);
   if (find) return { kind: "find", query: find[1] };
   return { kind: "agent" };
@@ -84,10 +87,41 @@ export class DesktopRuntime {
     this.agent = agent; this.selection = selection; this.finder = finder;
     this.epoch = 0; this.retryHost = null;
     this.bridge = null; this.busy = false; this.approval = null;
-    this.state = { available: false, phase: "not-running", mic: false, voice: "Windows companion not running", text: "Run npm run desktop on Windows.", lastMs: null };
+    this.state = { available: false, phase: "not-running", mic: false, wakePhrase: "hey quasnooze", voice: "Windows companion not running", text: "Run npm run desktop on Windows.", lastMs: null };
     this.recent = []; this.notices = [];
+    this.timers = [];
+    this.voiceProviders = createVoiceProviderRegistry();
   }
-  snapshot() { return { ...this.state, audioAgeMs: this.state.audioUpdatedAt ? Date.now() - this.state.audioUpdatedAt : null, ...(this.state.speech ? { speech: { ...this.state.speech } } : {}), busy: this.busy, approval: this.approval ? { ...this.approval } : null, recent: this.recent.map((r) => ({ ...r })) }; }
+  snapshot() { return { ...this.state, timers: this.timers.map((t) => ({ ...t })), voiceProviders: this.voiceProviders.getActive(), audioAgeMs: this.state.audioUpdatedAt ? Date.now() - this.state.audioUpdatedAt : null, ...(this.state.speech ? { speech: { ...this.state.speech } } : {}), busy: this.busy, approval: this.approval ? { ...this.approval } : null, recent: this.recent.map((r) => ({ ...r })) }; }
+  setWakePhrase(phrase) {
+    const check = validateWakePhrase(phrase);
+    if (!check.ok) throw Object.assign(new Error(check.error), { status: 400 });
+    this.update({ wakePhrase: check.phrase });
+    this.bridge?.send({ op: "set-wake", phrase: check.phrase });
+    return { ok: true, wakePhrase: check.phrase, core: check.core };
+  }
+  syncTimers() {
+    const now = Date.now();
+    this.timers = this.timers.filter((t) => t.endsAt > now).slice(0, 8);
+    this.bridge?.send({ op: "timers", items: this.timers.map((t) => ({ id: t.id, label: t.label, endsAt: t.endsAt })) });
+    return this.timers;
+  }
+  addTimer(durationMs, label = "Timer") {
+    const ms = Math.round(Number(durationMs));
+    if (!Number.isFinite(ms) || ms < 1_000 || ms > 24 * 3_600_000) throw Object.assign(new Error("Timer must be between 1 second and 24 hours."), { status: 400 });
+    const entry = { id: `t_${randomUUID().slice(0, 8)}`, label: String(label || "Timer").slice(0, 40), endsAt: Date.now() + ms };
+    this.timers = [...this.timers.filter((t) => t.endsAt > Date.now()), entry].slice(-8);
+    this.syncTimers();
+    return entry;
+  }
+  dictation(event) {
+    if (!this.bridge || !event || typeof event.text !== "string") return false;
+    const text = event.text.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "").slice(0, 2000).trim();
+    if (!text) return false;
+    const status = ["typed", "refused", "preview"].includes(event.status) ? event.status : "typed";
+    this.update({ lastDictation: { status, text: status === "typed" ? text.slice(0, 200) : "", detail: String(event.detail || "").slice(0, 240), at: Date.now() } });
+    return true;
+  }
   update(patch) { Object.assign(this.state, patch); this.bridge?.send({ op: "state", ...patch }); }
   attach(bridge) { this.epoch++; this.bridge = bridge; this.update({ available: true, mic: false, micUnknown: false, voice: "Windows companion connected; microphone muted", audioLevel: null, audioUpdatedAt: null, speech: null, draft: "", phase: "muted", text: this.state.interruptedOutcome === "unknown" ? "Reconnected muted. Previous side-effect outcome unknown; inspect before issuing another request. Nothing was replayed." : "Ready. Local wake listening is off until you enable it." }); }
   detach() {
@@ -114,7 +148,7 @@ export class DesktopRuntime {
   control(action) {
     if (action === "retry" && this.retryHost) { this.retryHost(); return this.snapshot(); }
     if (!this.bridge) throw Object.assign(new Error("Windows companion is not running."), { status: 503 });
-    if (!["mute", "listen", "stop-voice", "show"].includes(action)) throw Object.assign(new Error("Unknown desktop control."), { status: 400 });
+    if (!["mute", "listen", "dictate", "stop-voice", "show"].includes(action)) throw Object.assign(new Error("Unknown desktop control."), { status: 400 });
     this.bridge.send({ op: action });
     return this.snapshot();
   }
@@ -277,7 +311,14 @@ export class DesktopRuntime {
           if (!when || when.at.getTime() <= Date.now()) { acted = false; reply = "Please use a future time, for example: remind me in 20 minutes to stretch."; break; }
           if (!this.bridge) throw new Error("Start the Windows companion so this reminder can be delivered there.");
           addReminder({ id: `r_${randomUUID()}`, text: intent.text.slice(0, 300), at: when.at.toISOString(), address: "desktop:resident", channel: "desktop", sessionId: SESSION, fired: false, createdAt: new Date().toISOString() });
+          this.timers = [...this.timers.filter((t) => t.endsAt > Date.now()), { id: `r_${randomUUID().slice(0, 8)}`, label: intent.text.slice(0, 24), endsAt: when.at.getTime() }].slice(-8);
+          this.syncTimers();
           reply = `Reminder set for ${formatClock(when.at, config.timezone)}: ${intent.text}. Quasnooze must be running to deliver it.`; break;
+        }
+        case "timer": {
+          const entry = this.addTimer(intent.durationMs, intent.label);
+          reply = `${entry.label} started for ${formatTimerCountdown(intent.durationMs)}. Pinned in the Signal Ribbon while Quasnooze runs.`;
+          break;
         }
         default: {
           if (!this.bridge) throw new Error("Start npm run desktop on Windows for resident model requests. Conversation history remains available in the web panel.");
