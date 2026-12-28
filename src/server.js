@@ -140,6 +140,8 @@ const betaFlagship = createBetaFlagshipDemo({
 
 import { registerSender } from "./outbound.js";
 import { normalizeStages, stats as turnStats } from "./telemetry.js";
+import { capabilitySummary, listCapabilities } from "./capabilities.js";
+import { TELEMETRY_SCHEMA, previewTelemetryPayload } from "./telemetry-preview.js";
 import { costSummary, costLedger, spendState } from "./cost.js";
 import { ctx as ctxWindow } from "./budget.js";
 import { createTurnStreamStore, normalizeIdempotencyKey, parseEventId } from "./event-stream.js";
@@ -1809,6 +1811,44 @@ async function handleApi(req, res, url) {
 
   if (path === "/api/hardware-profile" && req.method === "GET") {
     return json(res, 200, resolveHardwareProfile({ totalMemBytes: totalmem(), cpuCount: cpus().length }));
+  }
+
+  if (path === "/api/capabilities" && req.method === "GET") {
+    return json(res, 200, {
+      summary: capabilitySummary(),
+      capabilities: listCapabilities(),
+    });
+  }
+
+  if (path === "/api/telemetry/preview" && req.method === "GET") {
+    const hw = resolveHardwareProfile({ totalMemBytes: totalmem(), cpuCount: cpus().length });
+    const osFamily = ["win32", "darwin", "linux"].includes(process.platform) ? process.platform : "other";
+    const tier = ["low", "standard", "high"].includes(hw?.tier) ? hw.tier : "unknown";
+    const now = new Date();
+    const jan1 = new Date(Date.UTC(now.getUTCFullYear(), 0, 1));
+    const weekNum = Math.min(53, Math.max(1, Math.ceil(((now - jan1) / 86_400_000 + jan1.getUTCDay() + 1) / 7)));
+    const week = `${now.getUTCFullYear()}-W${String(weekNum).padStart(2, "0")}`;
+    const preview = previewTelemetryPayload({
+      metrics: {
+        schema: TELEMETRY_SCHEMA,
+        window: week,
+        appVersion: "1.0.0",
+        osFamily,
+        hardwareTier: tier,
+        counters: {
+          fastPathMatched: 0,
+          fastPathFallback: 0,
+          verificationVerified: 0,
+          verificationContradicted: 0,
+          verificationUnverified: 0,
+          approvalsGranted: 0,
+          approvalsDenied: 0,
+        },
+      },
+      optedIn: false,
+      offline: true,
+    });
+    return json(res, 200, preview);
   }
 
   if (path === "/api/recovery-plan" && req.method === "POST") {
