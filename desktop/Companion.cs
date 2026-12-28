@@ -1228,9 +1228,7 @@ public static class QuasnoozeCompanion {
         string bestLabel = "";
         long bestEnds = 0;
         long nowMs = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds;
-        foreach (object entryObj in list) {
-            var entry = entryObj as Dictionary<string, object>;
-            if (entry == null) continue;
+        foreach (Dictionary<string, object> entry in list.OfType<Dictionary<string, object>>()) {
             long ends;
             if (!Int64.TryParse(Value(entry, "endsAt"), out ends)) {
                 double d;
