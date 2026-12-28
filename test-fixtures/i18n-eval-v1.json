@@ -1,0 +1,20 @@
+{
+  "schema": "quasnooze-i18n-eval/1",
+  "synthetic": true,
+  "hardwareValidated": false,
+  "blendedIntoEnglishHeadline": false,
+  "fixtures": [
+    { "locale": "en", "text": "what time is it", "expected": "time_now" },
+    { "locale": "en", "text": "do not set a timer", "expected": "NEGATED_ACTION" },
+    { "locale": "en", "text": "tell me a poem about rain", "expected": null },
+    { "locale": "en-IN", "text": "set reminder for 5 pm", "expected": "set_reminder" },
+    { "locale": "en-IN", "text": "alarm mat lagao", "expected": "NEGATED_ACTION" },
+    { "locale": "en-IN", "text": "how is the weather in chennai", "expected": null },
+    { "locale": "hi-IN", "text": "अभी कितने बजे हैं", "expected": "time_now" },
+    { "locale": "hi-IN", "text": "टाइमर मत लगाओ", "expected": "NEGATED_ACTION" },
+    { "locale": "hi-IN", "text": "कल का मौसम कैसा होगा", "expected": null },
+    { "locale": "ta-IN", "text": "இப்போது மணி என்ன", "expected": "time_now" },
+    { "locale": "ta-IN", "text": "அலாரம் வேண்டாம்", "expected": "NEGATED_ACTION" },
+    { "locale": "ta-IN", "text": "நாளை மழை பெய்யுமா", "expected": null }
+  ]
+}

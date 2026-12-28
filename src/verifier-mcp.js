@@ -1,24 +1,11 @@
 /**
- * src/verifier-mcp.js — portable zero-dependency read-back SDK as an MCP server.
- *
- * The wedge: every agent reports what it *tried*. This server lets ANY agent
- * (Claude, Cursor, custom MCP clients) ask Quasnooze to independently check
- * whether the action actually happened — without running Quasnooze itself.
- *
- *   quasnooze verify-mcp
- *   # or from a checkout: node bin/verify-mcp.js
- *
- * Tools (MCP stdio, JSON-RPC 2.0, newline-delimited):
- *   verify_file_write   { path, expectedContent, workspaceRoot? } -> verified | contradicted | unverified
- *   verify_calculation  { expression, reportedOutput } -> verified | contradicted | unverified
- *   verify_task_exists  { title, dataDir?, workspaceRoot? } -> verified | contradicted | unverified
- *   verify_reminder     { text, dataDir?, workspaceRoot? } -> verified | contradicted | unverified
- *   verify_fact         { fact, dataDir?, workspaceRoot? } -> verified | contradicted | unverified
- *   verify_status       {} -> list of verifiable tools + counts
- *
- * Zero runtime dependencies. Never writes. Never deletes. Only reads.
- * A verifier that throws is `unverified`, never `verified` — a check that
- * fails open is not a check.
+ * src/verifier-mcp.js — portable zero-dependency read-back MCP server.
+ * Any MCP agent asks: "did that action actually happen?" and gets
+ * verified / contradicted / unverified. Read-only; a verifier that
+ * throws is unverified, never verified.
+ *   quasnooze verify-mcp   (or: node bin/verify-mcp.js)
+ * Tools: verify_file_write, verify_calculation, verify_task_exists,
+ * verify_reminder, verify_fact, verify_status.
  */
 import { readFile, realpath } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";

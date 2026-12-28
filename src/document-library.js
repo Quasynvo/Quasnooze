@@ -477,6 +477,8 @@ export function createDocumentLibrary({ loadState, saveState }) {
                 sha256,
                 versionFamily: fam.family,
                 isVersioned: fam.isVersioned,
+                explicitVersion: fam.explicitVersion,
+                hasFinalLabel: fam.hasFinalLabel,
                 numbers: extractNumbersAndDates(bounded),
                 injectionWarnings: detectPromptInjection(bounded),
                 duplicates: [],
@@ -663,6 +665,8 @@ export function createDocumentLibrary({ loadState, saveState }) {
           versionSiblings: d.versionSiblings,
           isLatestVersion: d.isLatestVersion,
           hasConflictingVersions: d.hasConflictingVersions,
+          explicitVersion: d.explicitVersion ?? null,
+          hasFinalLabel: Boolean(d.hasFinalLabel),
           injectionWarnings: d.injectionWarnings,
         })),
       };
@@ -722,6 +726,8 @@ export function createDocumentLibrary({ loadState, saveState }) {
         versionSiblings: doc.versionSiblings,
         isLatestVersion: doc.isLatestVersion,
         hasConflictingVersions: doc.hasConflictingVersions,
+        explicitVersion: doc.explicitVersion ?? null,
+        hasFinalLabel: Boolean(doc.hasFinalLabel),
         injectionWarnings: doc.injectionWarnings,
       });
     }
@@ -878,6 +884,8 @@ export function createDocumentLibrary({ loadState, saveState }) {
       score: h.score,
       hasConflictingVersions: h.hasConflictingVersions,
       isLatestVersion: h.isLatestVersion,
+      explicitVersion: h.explicitVersion ?? null,
+      hasFinalLabel: Boolean(h.hasFinalLabel),
       duplicates: h.duplicates,
       injectionWarnings: h.injectionWarnings,
     }));

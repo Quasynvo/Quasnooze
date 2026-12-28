@@ -50,3 +50,17 @@ Run `python3 scripts/build-brand-assets.py` with Python 3 and Pillow to rebuild 
 The static website copies the shared engine into `site/assets/` during the asset build; edit `public/visualizer.js`, not the generated copy. The website remains a product explanation with synthetic previews. It does not call a model, capture audio or execute tools.
 
 Metadata still uses `@quasynvo/quasnooze`. This refresh does not publish an npm package, deploy GitHub Pages or push to the upstream repository. Use the Git checkout until a release is published and verified.
+
+## Verification-first positioning evaluation (`#346`)
+
+Status: **Evaluation protocol defined; volunteer study NOT yet run** (no sample size or user timing claims are made here).
+
+- **Candidate introductions to compare:**
+  1. *Voice-first framing:* local voice assistant with Fluid Motion Voice Engine.
+  2. *Verification-first framing:* local agent runtime that checks tool claims against independent read-back evidence (demonstrated via [`/verify.html`](../public/verify.html) from `#342` and the CLI demo from `#202`).
+- **Planned measurements (when volunteers are recruited):**
+  - Time to first interactive demo (seconds from landing to completing `/verify.html` or `npm run demo`).
+  - Comprehension check: whether each volunteer can explain in their own words what an `unverified` vs `contradicted` result means.
+  - Record exact sample size (`n`), prior developer experience, recruitment source, and study limitations alongside any published result.
+- **Stability policy (unchanged regardless of positioning):** Preserve `pinch` CLI alias, `PINCH_*` environment aliases, `x-pinch-*` headers, `pinch-export/1` schema, existing permissions, and personal-state paths under `data/`.
+

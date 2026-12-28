@@ -134,7 +134,11 @@ function validateInstallerReport(raw, { expectedSha, expectedVersion, allowStale
   if (expectedVersion && String(raw.appVersion) !== String(expectedVersion)) {
     return { valid: false, validForReadiness: false, ...hashCheck, reason: `Installer report version (${raw.appVersion}) does not match current package.json (${expectedVersion}).` };
   }
-  const commitMismatch = Boolean(expectedSha && String(raw.gitCommitSha).toLowerCase() !== expectedSha.toLowerCase());
+  // No evaluated revision (e.g. a source archive without .git): a missing revision is never a match.
+  if (!expectedSha) {
+    return { valid: true, validForReadiness: false, diagnosticOnly: true, revisionUnavailable: true, ...hashCheck, report: raw };
+  }
+  const commitMismatch = String(raw.gitCommitSha).toLowerCase() !== expectedSha.toLowerCase();
   if (commitMismatch && !allowStale) {
     return {
       valid: false,
@@ -227,10 +231,14 @@ const hashNote = instEvidence.provided
     ? `SHA-256 verified against ${instEvidence.verificationSource}`
     : `SHA-256 format valid only (${instEvidence.verificationSource || "artifact not present"})`)
   : "";
+const diagnosticNote = instEvidence.revisionUnavailable
+  ? "DIAGNOSTIC ONLY: evaluated git revision unavailable (no .git metadata), so the report commit cannot be matched."
+  : "DIAGNOSTIC ONLY (--allow-stale-report): stale commit report cannot qualify for release readiness.";
+const sizeText = instReport?.installerSizeMb != null ? `${instReport.installerSizeMb} MB` : "size not reported";
 const winPackSummary = instReport?.classifications?.installer === "INSTALLER GENERATED"
-  ? `${instReport.installerFile} generated (${instReport.installerSizeMb} MB, commit ${String(instReport.gitCommitSha).slice(0, 7)}, ${hashNote}, unsigned dev build).`
+  ? `${instReport.installerFile} generated (${sizeText}, commit ${String(instReport.gitCommitSha).slice(0, 7)}, ${hashNote}, unsigned dev build).`
   : instEvidence.diagnosticOnly
-    ? `DIAGNOSTIC ONLY (--allow-stale-report): stale commit report cannot qualify for release readiness.`
+    ? diagnosticNote
     : instEvidence.provided && !instEvidence.valid
       ? `REJECTED installer report: ${instEvidence.reason}`
       : installerFilesExist
@@ -243,7 +251,7 @@ const winInstallStatus = instReport?.classifications?.installation === "INSTALLA
 const winInstallSummary = instReport?.classifications?.installation === "INSTALLATION PASSED"
   ? "Isolated silent install, same-source version-transition simulation, missing-file repair, and clean uninstall passed on windows-latest."
   : instEvidence.diagnosticOnly
-    ? "DIAGNOSTIC ONLY: stale commit report ignored for readiness qualification."
+    ? `${diagnosticNote} Stale commit report ignored for readiness qualification.`
     : instEvidence.provided && !instEvidence.valid
       ? `REJECTED installer report: ${instEvidence.reason}`
       : "Requires build-matched Windows installer CI artifact report or Windows 10/11 install test.";

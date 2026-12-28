@@ -1,24 +1,10 @@
 /**
- * indic-fast-path.js — deterministic Tamil/Hindi (and Tanglish/Hinglish)
- * sentence shapes for the same closed fast-path allowlist as src/fast-path.js.
- *
- * Why this exists: the English fast path is invisible to a user who says
- * "ippo mani enna" or "20 nimishathula amma va call panna remind pannu".
- * Forcing those turns through a small local model costs the better part of a
- * second and can hallucinate the time — exactly what the fast path prevents.
- *
- * The safety contract is identical to the English matcher:
- * - closed, anchored sentence shapes only;
- * - only time_now / calculator / remember / add_task / remind /
- *   list_tasks / list_reminders may be returned;
- * - anything ambiguous returns null and falls through to the model;
- * - reminder times are canonicalised to English phrases the existing
- *   verified `remind` tool already parses, so no new time semantics are
- *   invented here.
- *
- * This module expects already-normalised text (see normalize() in
- * src/fast-path.js): whitespace collapsed, trailing sentence punctuation
- * stripped. It performs no I/O.
+ * indic-fast-path.js — deterministic Tamil/Hindi (native script and
+ * Tanglish/Hinglish) shapes for the same closed fast-path allowlist as
+ * src/fast-path.js. Closed anchored shapes only; anything ambiguous
+ * returns null and falls through to the model. Reminder times are
+ * canonicalised to English phrases the verified `remind` tool already
+ * parses. Expects normalised text (see fast-path.js normalize()). No I/O.
  */
 
 const TA_AMOUNT_WORDS = Object.freeze({
