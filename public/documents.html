@@ -14,6 +14,7 @@
       --ok:#4dd6c1;--amber:#ffbf69;--red:#fb7185;
     }
     *{box-sizing:border-box}
+    [hidden]{display:none!important}
     body{
       margin:0;min-height:100vh;
       background:radial-gradient(900px 520px at 50% -15%,#1f3557 0,transparent 70%),var(--bg);
@@ -167,7 +168,7 @@
     <section class="answer-box" id="answerBox" hidden aria-live="polite">
       <div style="display:flex;align-items:center;gap:8px">
         <strong id="answerTitle">Evidence-backed answer</strong>
-        <span class="badge ok" id="answerBadge">Grounded</span>
+        <span class="badge" id="answerBadge"></span>
         <span class="spacer"></span>
         <span class="sub" id="answerTiming"></span>
       </div>
@@ -189,7 +190,7 @@
     <section class="panel" id="previewPanel" hidden>
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
         <h2 id="previewTitle">Source preview</h2>
-        <span id="previewBadge" class="badge ok">Fresh</span>
+        <span id="previewBadge" class="badge"></span>
         <span class="spacer"></span>
         <button type="button" id="closePreviewBtn">Close</button>
       </div>

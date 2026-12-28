@@ -484,7 +484,7 @@ function readJsonFile(filePath, fallback) {
     assert.equal(await docPage.locator('#statFiles').innerText(), '2');
     await docPage.locator('#queryInput').fill('Project Aurora budget');
     await docPage.locator('#askBtn').click();
-    await docPage.locator('#answerBadge').getByText(/Grounded/i).waitFor();
+    await docPage.locator('#answerBadge').getByText(/CONFLICTING · Check versions/i).waitFor();
     await docPage.locator('#answerWarnings').getByText(/Conflicting numeric/i).waitFor();
     // Click citation to verify freshness preview
     await docPage.locator('#answerCitations button').first().click();

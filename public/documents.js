@@ -335,6 +335,8 @@ async function runAsk(e) {
 async function openPreview(filePath, start = 1, end = 80) {
   $("previewPanel").hidden = false;
   $("previewTitle").textContent = "Loading preview…";
+  $("previewBadge").className = "badge";
+  $("previewBadge").textContent = "";
   $("previewContent").textContent = "";
   try {
     const params = new URLSearchParams({ path: filePath, start: String(start), end: String(end) });
