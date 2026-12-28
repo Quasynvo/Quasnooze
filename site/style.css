@@ -1690,6 +1690,47 @@ details a {
   color: var(--muted);
 }
 
+/* Language switcher & doc search */
+.lang-switch {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.lang-switch button {
+  border: 0;
+  background: transparent;
+  padding: 6px 9px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.lang-switch button[aria-pressed="true"] {
+  background: var(--cyan-soft);
+  color: var(--cyan);
+}
+
+.search-input {
+  width: min(440px, 100%);
+  padding: 11px 15px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface-elev);
+  color: var(--text);
+  font-size: 14.5px;
+}
+
+.search-input:focus {
+  border-color: var(--cyan);
+  outline: none;
+  box-shadow: 0 0 0 3px var(--cyan-soft);
+}
+
 /* Motion preferences */
 @keyframes pulseSoft {
   0%, 100% { opacity: 0.65; }

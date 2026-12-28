@@ -7,6 +7,7 @@ import {
   CONTRADICTED,
 } from "./playground-scenarios.js";
 import { computeHardwareRecommendation } from "./hardware-advisor.js";
+import { SITE_LANGS } from "./i18n-strings.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -275,7 +276,7 @@ function buildBenchTabs(data) {
   const ver = data?.benchmarks?.verification || { injectedFaults: 20, detectedFaults: 20, silentWrongSuccesses: 0, readBackMedianMs: 0.28, readBackP95Ms: 0.69, readBackSamples: 100 };
   const ret = data?.benchmarks?.retrieval || { answerable: 7, no_answer: 3, no_answer_empty: 3, false_positives: 0, recall_at_1: 0.9286, recall_at_5: 1, mrr_at_5: 1 };
   const sp = data?.benchmarks?.speech || { utterances: 48, overall_accuracy: 0.7917, wer: 0.0974, clean: 1, accented: 0.75, noisy: 0.6667, numbers_names: 0.7 };
-  const suite = data?.benchmarks?.suite || { tests: 1664, pass: 1664, fail: 0, files: 170 };
+  const suite = data?.benchmarks?.suite || { tests: 1667, pass: 1667, fail: 0, files: 170 };
   const date = data?.measuredDate || "2026-12-28";
 
   return {
@@ -806,7 +807,7 @@ async function hydrateSiteData() {
     }
     const ann = $("announcementText");
     if (ann && suite) {
-      ann.textContent = `v${siteData.package?.version || "1.0.0"} source · ${suite.pass}/${suite.tests} tests passing · Trust Center live panels merged (#384)`;
+      ann.textContent = `v${siteData.package?.version || "1.0.0"} source · ${suite.pass}/${suite.tests} tests passing · Living Intelligence website live (#386)`;
     }
     const comm = siteData.community;
     if (comm) {
@@ -859,6 +860,36 @@ async function hydrateSiteData() {
 }
 
 void hydrateSiteData();
+
+// ── Multilingual UI switcher (EN / தமிழ் / हिन्दी) ────────────────────
+function applyLanguage(lang) {
+  const dict = SITE_LANGS[lang] || SITE_LANGS.en;
+  document.documentElement.lang = lang;
+  for (const node of document.querySelectorAll("[data-i18n]")) {
+    const key = node.dataset.i18n;
+    if (key in dict) node.textContent = dict[key];
+  }
+  for (const btn of document.querySelectorAll("[data-lang]")) {
+    btn.setAttribute("aria-pressed", String(btn.dataset.lang === lang));
+  }
+  const note = $("langNote");
+  if (note) note.textContent = dict.langNote;
+  try {
+    localStorage.setItem("qz-lang", lang);
+  } catch {
+    // ignore
+  }
+}
+
+for (const btn of document.querySelectorAll("[data-lang]")) {
+  btn.addEventListener("click", () => applyLanguage(btn.dataset.lang));
+}
+try {
+  const savedLang = localStorage.getItem("qz-lang");
+  if (savedLang && savedLang in SITE_LANGS) applyLanguage(savedLang);
+} catch {
+  // ignore
+}
 
 window.addEventListener("pagehide", (event) => {
   if (!event.persisted) motion?.destroy();

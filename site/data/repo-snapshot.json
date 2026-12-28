@@ -21,11 +21,15 @@
     { "login": "anaydev29", "contributions": 1 }
   ],
   "recentPrs": [
+    { "number": 386, "title": "Redesign Quasnooze Living Intelligence product website with live verifier playground", "mergedAt": "2026-12-28" },
     { "number": 384, "title": "Trust Center live Capability Inventory & Telemetry Preview panels with Chromium E2E", "mergedAt": "2026-12-28" },
     { "number": 385, "title": "Consented-transcript intake for the Indic fast-path corpus", "mergedAt": "2026-12-28" },
     { "number": 382, "title": "README verify GIF & expanded Tamil/Hindi fast-path corpus", "mergedAt": "2026-12-28" },
     { "number": 383, "title": "CLI commands for capabilities/sync-bundle/verify-packaging & zero-egress API routes", "mergedAt": "2026-12-28" },
     { "number": 380, "title": "Verified OS vocabulary, native voice host contracts, packaging templates & capability registry", "mergedAt": "2026-12-28" },
-    { "number": 381, "title": "First npm publish prep — provenance, tag sync, publish gate & tarball smokes", "mergedAt": "2026-12-28" }
+    { "number": 381, "title": "First npm publish prep — provenance, tag sync, publish gate & tarball smokes", "mergedAt": "2026-12-28" },
+    { "number": 379, "title": "10-second verification proof, portable verifier MCP & Tamil/Hindi fast path", "mergedAt": "2026-12-28" },
+    { "number": 378, "title": "TDD engine, scoped workers, debug handoff, remote trackers, draft triage & i18n eval", "mergedAt": "2026-12-28" },
+    { "number": 377, "title": "Telemetry allowlist, non-widening team policy, skill catalog, sync CLI & local OCR wrapper", "mergedAt": "2026-12-28" }
   ]
 }

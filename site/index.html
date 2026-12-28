@@ -66,8 +66,8 @@
     <div class="announcement" id="announcementBar" role="region" aria-label="Latest engineering status">
       <div class="announcement-inner">
         <span class="announcement-badge">ENGINEERING PREVIEW</span>
-        <span id="announcementText">v1.0.0 source · 1,664/1,664 tests passing · Trust Center live panels merged (#384)</span>
-        <a href="https://github.com/Quasynvo/Quasnooze/pull/384">Latest PR ↗</a>
+        <span id="announcementText">v1.0.0 source · 1,667/1,667 tests passing · Living Intelligence website live (#386)</span>
+        <a href="releases/">Release log →</a>
         <button type="button" class="announcement-close" id="announcementClose" aria-label="Dismiss announcement">×</button>
       </div>
     </div>
@@ -99,18 +99,24 @@
             </button>
             <div class="nav-dropdown" id="menu-dev">
               <a href="developers/"><strong>SDK, MCP &amp; CLI</strong><span>Portable verify-core.js &amp; stdio verifier MCP</span></a>
+              <a href="docs/"><strong>Documentation Hub</strong><span>Searchable user &amp; developer guides</span></a>
               <a href="demo/verify.html"><strong>24-Case Verifier Lab</strong><span>Run all 20 faults + 4 clean baselines live</span></a>
-              <a href="demo/"><strong>Browser Preview</strong><span>Scripted UI preview — zero install</span></a>
+              <a href="releases/"><strong>Releases &amp; Milestones</strong><span>Honest engineering preview history</span></a>
               <a href="roadmap/"><strong>Capability Roadmap</strong><span>36 tracked capabilities &amp; maturity status</span></a>
             </div>
           </div>
 
           <a class="nav-link" href="compare/">Compare</a>
           <a class="nav-link" href="trust/">Trust</a>
-          <a class="nav-link" href="#community">Community</a>
+          <a class="nav-link" href="community/">Community</a>
         </nav>
 
         <div class="nav-actions">
+          <div class="lang-switch hide-sm" role="group" aria-label="Language preview">
+            <button type="button" data-lang="en" aria-pressed="true">EN</button>
+            <button type="button" data-lang="ta" aria-pressed="false">த</button>
+            <button type="button" data-lang="hi" aria-pressed="false">हि</button>
+          </div>
           <button type="button" class="icon-btn" id="themeToggle" aria-pressed="false" aria-label="Switch to light theme">☀</button>
           <a class="btn btn-sm btn-ghost hide-sm" href="https://github.com/Quasynvo/Quasnooze">GitHub ↗</a>
           <a class="btn btn-sm btn-primary" href="#setup">Get Quasnooze</a>
@@ -134,6 +140,9 @@
           <a href="compare/">Product Comparisons</a>
           <a href="use-cases/">Use Cases</a>
           <a href="developers/">Developers &amp; SDK</a>
+          <a href="docs/">Documentation Hub</a>
+          <a href="releases/">Releases</a>
+          <a href="community/">Community</a>
           <a href="trust/">Trust &amp; Security</a>
           <a href="roadmap/">Roadmap</a>
         </div>
@@ -146,24 +155,24 @@
         <div class="container">
           <div class="hero-grid">
             <div>
-              <p class="eyebrow"><i></i> Local-first · Open source · Verified execution</p>
-              <h1>AI that checks its work.<br /><em>You stay in control.</em></h1>
-              <p class="lead">
+              <p class="eyebrow"><i></i> <span data-i18n="heroEyebrow">Local-first · Open source · Verified execution</span></p>
+              <h1><span data-i18n="heroLine1">AI that checks its work.</span><br /><em data-i18n="heroLine2">You stay in control.</em></h1>
+              <p class="lead" data-i18n="heroLead">
                 Your private, local-first AI assistant for everyday tasks, documents,
                 and computer actions. Review sensitive changes, verify results with
                 independent read-back, and keep your data under your control.
               </p>
               <div class="cta-row">
-                <a class="btn btn-primary" href="#verify-playground">Try interactive demo →</a>
-                <a class="btn" href="#setup">Run locally</a>
+                <a class="btn btn-primary" href="#verify-playground" data-i18n="ctaDemo">Try interactive demo →</a>
+                <a class="btn" href="#setup" data-i18n="ctaRun">Run locally</a>
                 <a class="btn btn-ghost" href="https://github.com/Quasynvo/Quasnooze">GitHub ↗</a>
               </div>
               <div class="truth-row" aria-label="Core guarantees">
-                <span>Open source (MIT)</span>
-                <span>Local-first by default</span>
-                <span>No cloud account required</span>
+                <span data-i18n="truth1">Open source (MIT)</span>
+                <span data-i18n="truth2">Local-first by default</span>
+                <span data-i18n="truth3">No cloud account required</span>
               </div>
-              <p class="hero-note">
+              <p class="hero-note" id="langNote">
                 Want to explore the full UI right now?
                 <a href="demo/">Open the scripted browser preview ↗</a> — no install, no model, no microphone.
               </p>
@@ -223,7 +232,7 @@
           <div class="section-head">
             <div>
               <p class="eyebrow"><i></i> Signature experience · Live verifier engine</p>
-              <h2>What happens when AI<br /><em>gets it wrong?</em></h2>
+              <h2><span data-i18n="verifyHeading1">What happens when AI</span><br /><em data-i18n="verifyHeading2">gets it wrong?</em></h2>
             </div>
             <p>
               Most assistants take a tool’s “success” string at face value.
@@ -276,7 +285,7 @@
           <div class="section-head">
             <div>
               <p class="eyebrow"><i></i> Reproducible benchmarks</p>
-              <h2>See the results.<br /><em>Reproduce them yourself.</em></h2>
+              <h2><span data-i18n="benchHeading1">See the results.</span><br /><em data-i18n="benchHeading2">Reproduce them yourself.</em></h2>
             </div>
             <p>
               Every number below comes straight from versioned repository fixtures
@@ -308,7 +317,7 @@
             </div>
             <div class="kpi-card">
               <div class="k">Regression suite</div>
-              <div class="v tabular" id="kpiSuite">1664/1664</div>
+              <div class="v tabular" id="kpiSuite">1667/1667</div>
               <div class="n" id="kpiSuiteSub">170 test files · 2026-12-28</div>
             </div>
           </div>
@@ -379,7 +388,7 @@
           <div class="section-head">
             <div>
               <p class="eyebrow"><i></i> Data boundary diagram</p>
-              <h2>Know where your<br /><em>data goes.</em></h2>
+              <h2><span data-i18n="privacyHeading1">Know where your</span><br /><em data-i18n="privacyHeading2">data goes.</em></h2>
             </div>
             <p>
               Toggle illustrative settings to inspect which flows stay strictly
@@ -690,15 +699,15 @@
           <div class="footer-col">
             <h4>Developers</h4>
             <a href="developers/">SDK, MCP &amp; CLI</a>
+            <a href="docs/">Documentation Hub</a>
+            <a href="releases/">Releases &amp; Milestones</a>
             <a href="https://github.com/Quasynvo/Quasnooze/blob/main/docs/RESULTS.md">Results Report ↗</a>
-            <a href="https://github.com/Quasynvo/Quasnooze/blob/main/docs/AUDIT.md">Security Audit ↗</a>
-            <a href="https://github.com/Quasynvo/Quasnooze/blob/main/docs/RELEASING.md">Releasing ↗</a>
           </div>
           <div class="footer-col">
             <h4>Community</h4>
+            <a href="community/">Community Hub</a>
             <a href="https://github.com/Quasynvo/Quasnooze">GitHub Source ↗</a>
             <a href="https://github.com/Quasynvo/Quasnooze/issues">Open Issues ↗</a>
-            <a href="https://github.com/Quasynvo/Quasnooze/blob/main/SECURITY.md">Security Policy ↗</a>
             <a href="https://github.com/Quasynvo/Quasnooze/blob/main/LICENSE">MIT License ↗</a>
           </div>
         </div>

@@ -20,6 +20,7 @@ import {
   UNVERIFIED,
 } from "../site/playground-scenarios.js";
 import { computeHardwareRecommendation } from "../site/hardware-advisor.js";
+import { SITE_LANGS } from "../site/i18n-strings.js";
 import { recommendOllamaModel } from "../src/model-choice.js";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -32,6 +33,10 @@ const PAGES = [
   "developers/index.html",
   "trust/index.html",
   "roadmap/index.html",
+  "docs/index.html",
+  "releases/index.html",
+  "community/index.html",
+  "404.html",
 ];
 
 const JS_FILES = [
@@ -40,6 +45,7 @@ const JS_FILES = [
   "subpage.js",
   "playground-scenarios.js",
   "hardware-advisor.js",
+  "i18n-strings.js",
 ];
 
 test("all redesigned website pages have metadata, skip links, and zero external CDN assets", () => {
@@ -74,7 +80,9 @@ test("every internal relative link and asset across all redesigned pages resolve
     for (const raw of refs) {
       const clean = raw.split("#")[0].split("?")[0];
       if (!clean) continue;
-      const target = resolve(pageDir, clean);
+      const target = clean.startsWith("/Quasnooze/")
+        ? join(site, clean.slice("/Quasnooze/".length))
+        : resolve(pageDir, clean);
       const exists = existsSync(target) || (clean.endsWith("/") && existsSync(join(target, "index.html")));
       assert.ok(exists, `${rel} references missing target "${raw}" (resolved: ${target})`);
     }
@@ -136,7 +144,36 @@ test("flagship landing page includes all required redesign sections and sitemap 
     assert.match(index, new RegExp(`id="${id}"`), `missing #${id} section`);
   }
   const sitemap = readFileSync(join(site, "sitemap.xml"), "utf8");
-  for (const route of ["compare/", "use-cases/", "developers/", "trust/", "roadmap/", "demo/verify.html"]) {
+  for (const route of ["compare/", "use-cases/", "developers/", "trust/", "roadmap/", "docs/", "releases/", "community/", "demo/verify.html"]) {
     assert.ok(sitemap.includes(route), `sitemap missing ${route}`);
   }
+});
+
+test("multilingual UI strings have complete key parity across English, Tamil, and Hindi", () => {
+  const enKeys = Object.keys(SITE_LANGS.en).sort();
+  for (const lang of ["ta", "hi"]) {
+    assert.deepEqual(Object.keys(SITE_LANGS[lang]).sort(), enKeys, `${lang} keys differ from en`);
+    for (const k of enKeys) {
+      assert.ok(String(SITE_LANGS[lang][k] || "").trim().length > 0, `${lang}.${k} is empty`);
+    }
+  }
+  const index = readFileSync(join(site, "index.html"), "utf8");
+  for (const match of index.matchAll(/data-i18n="([^"]+)"/g)) {
+    assert.ok(match[1] in SITE_LANGS.en, `unknown data-i18n key: ${match[1]}`);
+  }
+});
+
+test("every doc linked from site/subpage.js exists in the repository", () => {
+  const src = readFileSync(join(site, "subpage.js"), "utf8");
+  const paths = [...src.matchAll(/path:\s*"([^"]+)"/g)].map((m) => m[1]);
+  assert.ok(paths.length >= 20, "expected rich documentation catalog");
+  for (const p of paths) {
+    assert.ok(existsSync(join(root, p)), `docs catalog points to missing repo file: ${p}`);
+  }
+});
+
+test("GitHub Pages workflow verifies both preview and site-data freshness", () => {
+  const wf = readFileSync(join(root, ".github", "workflows", "pages.yml"), "utf8");
+  assert.match(wf, /scripts\/build-demo-site\.js --check/);
+  assert.match(wf, /scripts\/build-site-data\.js --check/);
 });
