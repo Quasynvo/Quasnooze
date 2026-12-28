@@ -47,6 +47,14 @@ npm run demo
 
 Open the URL printed in the terminal. Try **“What time is it?”** to exercise a built-in command. Free-form replies are scripted in this mode. Stop with Ctrl+C.
 
+**Want proof it checks its work — in ten seconds, no model needed?**
+
+```bash
+node scripts/verify-demo.js   # after install, the same proof is: quasnooze verify
+```
+
+It injects 20 tool claims that lie — a file that “was written” but wasn’t, `2+2` reported as `5`, a task that never landed — and prints the read-back verdict for each: **20/20 correct, 0 silent wrong-successes**. That table is the product in miniature.
+
 > [!IMPORTANT]
 > Demo mode disables the panel key. Keep it on localhost and review tool requests carefully. Tools can affect real files.
 
@@ -84,15 +92,28 @@ Open the printed panel URL, normally http://localhost:7777. Try the packing list
 | “Remind me to call Priya in 15 minutes.” | Quasnooze checks the saved reminder. Delivery still depends on the assistant running. |
 | “Add a task to renew the domain.” | It checks the new entry against your task list. |
 | “Remember that my parking bay is 12.” | You can [recall or forget](docs/MEMORY.md) the saved fact. |
+| “ippo mani enna” · “20 nimishathula amma va call panna remind pannu” | Tamil/Hindi deterministic turns (native script and Tanglish/Hinglish) skip the model too — ambiguous phrasings still fall through. |
 | “Tidy my downloads.” | Review the proposed moves together. Use `list_recent_changes` to inspect the journal and `undo_last` to reverse a batch. |
 
 Use the [web panel or CLI](#surfaces-and-cli), the Windows companion, or connect [Telegram, Discord, Slack, Matrix or WhatsApp](docs/CHANNELS.md). You can also [add tools through MCP](docs/TOOL-INVENTORY.md).
 
 ## How it works
 
-1. **Route the request.** Five [built-in intents](docs/FAST-PATH-EVAL.md) cover time, arithmetic, memory, tasks and reminders. Other requests go to your configured model.
+1. **Route the request.** Five [built-in intents](docs/FAST-PATH-EVAL.md) cover time, arithmetic, memory, tasks and reminders — in English and in Tamil/Hindi (native script and Tanglish/Hinglish). Other requests go to your configured model.
 2. **Check permissions.** Read-only commands such as `ls`, `cat`, `grep`, `git status` and friends run straight through. Low-risk personal actions like adding a task can also run immediately. By default, sensitive actions require an [explicit approval](docs/ACTION-PREVIEWS.md) or are blocked. A spoken “yes” cannot approve them.
 3. **Check the outcome.** For supported actions, Quasnooze compares the tool’s claim with a fresh read of the result. This check covers the action itself. You still need to judge the quality of a generated answer.
+
+**Use the checker in other agents, too.** `quasnooze verify-mcp` is a standalone MCP server (stdio, zero dependencies) that lets any MCP-compatible agent ask for an independent verdict — *verified*, *contradicted*, or *unverified* — on a claimed file write, calculation, task, reminder, or fact, without running Quasnooze itself:
+
+```json
+{
+  "mcpServers": {
+    "quasnooze-verifier": { "command": "quasnooze", "args": ["verify-mcp"] }
+  }
+}
+```
+
+See [verified execution](docs/VERIFIED-EXECUTION.md) for the semantics.
 
 <details>
 <summary><strong>Tools, permissions and recovery</strong></summary>
@@ -130,11 +151,11 @@ The project’s verifier caught **20 of 20 injected faults** in its test fixture
 | Look-alike phrasings wrongly acted on | **0/28** | 28 negatives | `node scripts/fast-path-eval.js` |
 | Fast turn end-to-end (replaces a ≥700 ms model round-trip) | **p50 4.3 ms · p95 7.9 ms** | 50 turns | [docs/FAST-PATH-EVAL.md](docs/FAST-PATH-EVAL.md) |
 | Conversation bench — deterministically gated turns | **60/60 (100%)** | 60 turns (16 live-loop, 44 recorded) | `node scripts/evaluate-conversation.js` |
-| Verified execution — fault-injection verdicts | **20/20 · 0 silent wrong-successes** | 20 injected faults | `node --test test/verify.test.js` |
+| Verified execution — fault-injection verdicts | **20/20 · 0 silent wrong-successes** | 20 injected faults | `quasnooze verify` · `node --test test/verify.test.js` |
 | Retrieval — Recall@1 / Recall@5 · MRR@5 | **0.93 / 1.00 · 1.00** | 7 answerable + 3 no-answer queries | `node scripts/evaluate-retrieval.js` |
 | Speech command accuracy — clean / accented / noisy / numbers-&-names | **100% / 75.0% / 66.7% / 70.0%** | 48 synthetic text utterances | `npm run speech` |
 | Physical-microphone acceptance — Windows host | **withheld — not yet run on hardware** | 0 spoken trials | `npm run speech:hardware` |
-| Full regression suite | **1636/1636 passed** | 164 test files, ~30 s | `node --test --test-concurrency=4` |
+| Full regression suite | **1642/1642 passed** | 163 test files, ~40 s | `node --test --test-concurrency=4` |
 
 [Methods and recorded results](docs/RESULTS.md) · [Conversation fixtures](docs/CONVERSATION-BENCH.md)
 

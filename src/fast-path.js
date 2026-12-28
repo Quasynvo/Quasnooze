@@ -19,6 +19,8 @@
  * the tool's own output so nothing is paraphrased and nothing is invented.
  */
 
+import { matchIndicFastIntent } from "./indic-fast-path.js";
+
 /** Tools this module is allowed to reach. Anything else is a bug, not a config. */
 export const FAST_TOOLS = new Set([
   "time_now",
@@ -38,7 +40,7 @@ function stripTrailingSentencePunct(str) {
   let end = str.length;
   while (end > 0) {
     const ch = str[end - 1];
-    if (ch !== "." && ch !== "?" && ch !== "!") break;
+    if (ch !== "." && ch !== "?" && ch !== "!" && ch !== "।" && ch !== "…") break;
     end -= 1;
   }
   return end === str.length ? str : str.slice(0, end);
@@ -80,9 +82,11 @@ function disqualify(text) {
   if (text.split(/\s+/).length > MAX_WORDS) return REJECT.TOO_LONG;
   if (/[\n\r]/.test(text)) return REJECT.MULTI_CLAUSE;
   // A second sentence means a second request; the model decides how they relate.
-  if (/[.?!]\s+\S/.test(text)) return REJECT.MULTI_CLAUSE;
+  if (/[.?!।]\s+\S/.test(text)) return REJECT.MULTI_CLAUSE;
   // "X and then Y" is a plan. Plans are the agent's job, not a regex's.
   if (/\b(?:and then|then also|after that|also add|plus also)\b/i.test(text)) return REJECT.MULTI_CLAUSE;
+  // Indic sequencing markers ("... apram ...", "... phir ...") are plans too.
+  if (/\b(?:apram|pinbu|phir)\b/i.test(text) || /(?:பிறகு|அடுத்து|फिर)/.test(text)) return REJECT.MULTI_CLAUSE;
   // Self-corrections or retractions must go to the model rather than committing the retracted text.
   if (/\b(?:actually no|wait no|ignore that|never\s*mind|scratch that|cancel that)\b/i.test(text)) return REJECT.MULTI_CLAUSE;
   // Speculative/hedged phrasing ("maybe", "if free") should be clarified by the model, not silently committed.
@@ -163,6 +167,11 @@ export function matchFastIntent(text, { attachments = [] } = {}) {
   if (attachments.length) return null;
   const cleaned = normalize(text);
   if (disqualify(cleaned)) return null;
+
+  // Tamil/Hindi (native script and Tanglish/Hinglish) shapes share the same
+  // allowlist and the same fall-through rule. See src/indic-fast-path.js.
+  const indic = matchIndicFastIntent(cleaned);
+  if (indic) return indic;
 
   for (const form of TIME_FORMS) {
     if (form.test(cleaned)) return { name: "time_now", args: {}, why: "clock" };

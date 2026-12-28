@@ -36,6 +36,9 @@ function usage() {
 ${c.coral("✦ quasnooze")} — local, private, yours
 
   ${c.bold("quasnooze")}                 start Quasnooze (web panel + configured chat apps)
+  ${c.bold("quasnooze demo")}            60-second verified win — no model, no keys, no network
+  ${c.bold("quasnooze verify")}          run the 20 fault-injection proof (Verified / Contradicted / Unverified)
+  ${c.bold("quasnooze verify-mcp")}      standalone verifier MCP server for any agent (stdio)
   ${c.bold("quasnooze migrate-state")}   preview legacy state copy (--apply, --encrypt, --decrypt, --recover)
   ${c.bold("quasnooze setup")}           guided setup — brain, Telegram, Discord, Slack, WhatsApp, voice
   ${c.bold("quasnooze desktop")}         Windows resident assistant; microphone starts muted
@@ -73,6 +76,15 @@ function run(script, args = []) {
 }
 
 switch (command) {
+  case "demo":
+    run("scripts/demo.js", rest);
+    break;
+  case "verify":
+    run("scripts/verify-demo.js", rest);
+    break;
+  case "verify-mcp":
+    run("bin/verify-mcp.js", rest);
+    break;
   case "support-bundle":
     run("scripts/support-bundle.js", rest);
     break;
