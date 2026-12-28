@@ -1,0 +1,28 @@
+{
+  "name": "@quasynvo/quasnooze-verify",
+  "version": "1.0.0",
+  "description": "Portable zero-dependency read-back verification SDK core extracted from Quasnooze.",
+  "type": "module",
+  "main": "./verify-core.js",
+  "exports": {
+    ".": {
+      "types": "./types.d.ts",
+      "import": "./verify-core.js"
+    }
+  },
+  "types": "./types.d.ts",
+  "files": [
+    "verify-core.js",
+    "types.d.ts",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Quasynvo/Quasnooze.git",
+    "directory": "sdk/quasnooze-verify"
+  }
+}

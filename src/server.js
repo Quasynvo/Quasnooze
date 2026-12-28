@@ -35,6 +35,12 @@ import { readFile } from "node:fs/promises";
 import { join, normalize, extname, resolve, sep } from "node:path";
 import { cpus, networkInterfaces, totalmem } from "node:os";
 import { resolveHardwareProfile } from "./hardware-profile.js";
+import { buildRecoveryPlan } from "./agent/recovery-plan.js";
+import { buildEscalationPreview } from "./cloud-escalation.js";
+import { verifySkillManifestSignature } from "./skills/sign.js";
+import { inspectSyncBundle, previewSyncMerge } from "./sync-bundle.js";
+import { detectLocaleNegation, parseLocaleNumberToken, resolveLocale } from "./i18n/locale-pack.js";
+import { evaluateFirstAnswerStep } from "./first-answer-guide.js";
 import { monitorEventLoopDelay } from "node:perf_hooks";
 import { extract, putAttachment, takeAttachments, MAX_BYTES } from "./attachments.js";
 import { config } from "./config.js";
@@ -1797,6 +1803,97 @@ async function handleApi(req, res, url) {
       return json(res, 200, betaFlagship.cleanup());
     }
     return json(res, 405, { error: "Use GET, POST or DELETE." });
+  }
+
+  /* ───────────── Trust Center & Leadership APIs (#343/#356/#365-#369) ───────────── */
+
+  if (path === "/api/hardware-profile" && req.method === "GET") {
+    return json(res, 200, resolveHardwareProfile({ totalMemBytes: totalmem(), cpuCount: cpus().length }));
+  }
+
+  if (path === "/api/recovery-plan" && req.method === "POST") {
+    const body = await readBody(req, 64_000);
+    return json(res, 200, buildRecoveryPlan({
+      receipts: Array.isArray(body?.receipts) ? body.receipts : [],
+      plannedSteps: Array.isArray(body?.plannedSteps) ? body.plannedSteps : [],
+      interrupted: Boolean(body?.interrupted),
+    }));
+  }
+
+  if (path === "/api/cloud-escalation/preview" && req.method === "POST") {
+    const body = await readBody(req, 128_000);
+    return json(res, 200, buildEscalationPreview({
+      provider: String(body?.provider || "openai-compatible"),
+      model: String(body?.model || ""),
+      payload: body?.payload && typeof body.payload === "object" ? body.payload : {},
+      contextLabels: Array.isArray(body?.contextLabels) ? body.contextLabels : [],
+      costPer1kTokensUsd: Number(body?.costPer1kTokensUsd || 0),
+    }));
+  }
+
+  if (path === "/api/skills/verify-signature" && req.method === "POST") {
+    const body = await readBody(req, 64_000);
+    if (!body?.manifest || typeof body.manifest !== "object" || Array.isArray(body.manifest)) {
+      return json(res, 400, { error: "manifest object is required" });
+    }
+    return json(res, 200, verifySkillManifestSignature({
+      manifest: body.manifest,
+      signature: body.signature ?? body.manifest.signature ?? null,
+      publicKeyPem: String(body.publicKeyPem || ""),
+    }));
+  }
+
+  if (path === "/api/sync/preview" && req.method === "POST") {
+    const body = await readBody(req, 256_000);
+    try {
+      let incomingRecords = Array.isArray(body?.incomingRecords) ? body.incomingRecords : null;
+      let strippedBundleMeta = null;
+      if (body?.bundleText && body?.passphrase) {
+        const inspected = inspectSyncBundle({
+          bundleText: String(body.bundleText),
+          passphrase: String(body.passphrase),
+        });
+        strippedBundleMeta = {
+          deviceId: inspected.deviceId,
+          createdAt: inspected.createdAt,
+          hasPendingApprovals: "pendingApprovals" in (inspected.data || {}),
+        };
+        incomingRecords = Array.isArray(inspected.data?.memories) ? inspected.data.memories : [];
+      }
+      const localRecords = Array.isArray(body?.localRecords) ? body.localRecords : [];
+      return json(res, 200, {
+        bundle: strippedBundleMeta,
+        merge: previewSyncMerge(localRecords, incomingRecords || []),
+      });
+    } catch (err) {
+      return json(res, 400, { error: err.message });
+    }
+  }
+
+  if (path === "/api/locale/check" && req.method === "POST") {
+    const body = await readBody(req, 16_000);
+    const locale = String(body?.locale || "en");
+    const text = String(body?.text || "");
+    const resolved = resolveLocale(locale);
+    return json(res, 200, {
+      requestedLocale: resolved.requested,
+      supported: resolved.supported,
+      effectiveLocale: resolved.pack.code,
+      negation: detectLocaleNegation(text, locale),
+      parsedNumber: parseLocaleNumberToken(text, locale),
+    });
+  }
+
+  if (path === "/api/first-answer/check" && req.method === "POST") {
+    const body = await readBody(req, 16_000);
+    return json(res, 200, evaluateFirstAnswerStep({
+      totalMemBytes: Number(body?.totalMemBytes) > 0 ? Number(body.totalMemBytes) : totalmem(),
+      freeDiskBytes: Number.isFinite(Number(body?.freeDiskBytes)) ? Number(body.freeDiskBytes) : null,
+      ollamaReachable: Boolean(body?.ollamaReachable),
+      installedModels: Array.isArray(body?.installedModels) ? body.installedModels : [],
+      selectedModel: String(body?.selectedModel || ""),
+      firstRealAnswerVerified: Boolean(body?.firstRealAnswerVerified),
+    }));
   }
 
   return json(res, 404, { error: "unknown endpoint" });

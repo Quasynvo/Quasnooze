@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#080d19">
+  <title>Quasnooze — Trust & Recovery Center</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <style>
+    :root{color-scheme:dark;--bg:#080d19;--panel:#111d30;--card:#142239;--line:#29364d;--text:#edf4ff;--muted:#a8bbce;--cyan:#6ee7f9;--violet:#a78bfa;--ok:#4dd6c1;--amber:#ffbf69;--red:#fb7185}
+    *{box-sizing:border-box}
+    body{margin:0;min-height:100vh;background:radial-gradient(900px 520px at 50% -15%,#1f3557 0,transparent 70%),var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+    header{display:flex;align-items:center;gap:12px;padding:16px 22px;border-bottom:1px solid var(--line);background:#0c1424;flex-wrap:wrap}
+    .brand{font-weight:750;font-size:1.12rem}
+    .sub{font-size:.82rem;color:var(--muted)}
+    .spacer{flex:1}
+    a.link,button{border:1px solid var(--line);background:#16233a;color:var(--text);border-radius:10px;padding:8px 13px;font:inherit;font-size:.86rem;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:6px}
+    button:hover,a.link:hover{border-color:var(--cyan)}
+    button:focus-visible,textarea:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+    .primary{background:linear-gradient(135deg,var(--cyan),var(--violet));border:0;color:#08111f;font-weight:700}
+    main{max-width:1280px;margin:0 auto;padding:22px;display:grid;gap:16px}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:16px}
+    .panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:10px}
+    h1{margin:0;font-size:1.4rem}
+    h2{margin:0;font-size:1.05rem}
+    textarea,input[type=text],select{width:100%;border:1px solid var(--line);background:#0e1728;color:var(--text);border-radius:10px;padding:9px 11px;font:13px/1.45 ui-monospace,SFMono-Regular,Consolas,monospace}
+    textarea{min-height:92px;resize:vertical}
+    .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+    .out{background:#0b1220;border:1px solid var(--line);border-radius:10px;padding:10px;font:12px/1.45 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;min-height:44px}
+    .badge{font-size:.72rem;padding:2px 9px;border-radius:999px;border:1px solid var(--line);background:#0f1829;color:var(--muted);font-weight:600}
+    .badge.ok{border-color:#265b55;background:#0d2724;color:#8ff3e5}
+    .badge.warn{border-color:#6b5128;background:#211b13;color:#ffe0ad}
+    .badge.bad{border-color:#733646;background:#2a141c;color:#ffc1cd}
+    .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+    @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+  </style>
+  <link rel="stylesheet" href="/design-system.css">
+</head>
+<body>
+<a class="sr-only" href="#main-content">Skip to main content</a>
+<header>
+  <img src="/mark.svg" width="32" height="32" alt="">
+  <div>
+    <div class="brand">Quasnooze Trust & Recovery Center</div>
+    <div class="sub">Live controls for recovery plans, cloud consent previews, signed skills, sync merge previews, hardware tiers & locales</div>
+  </div>
+  <span class="spacer"></span>
+  <a class="link" href="/verify.html">Verification Playground</a>
+  <a class="link" href="/documents.html">Documents</a>
+  <a class="link" href="/desktop.html">Desktop</a>
+</header>
+
+<main id="main-content" tabindex="-1">
+  <div id="statusAnnounce" class="sub" role="status" aria-live="polite">Ready — every check runs locally on your Quasnooze server.</div>
+
+  <div class="grid">
+    <!-- 1. Recovery Plan Inspector (#367) -->
+    <section class="panel" aria-labelledby="h-recovery">
+      <div class="row"><h2 id="h-recovery">1. Failure Recovery Plan</h2><span id="recoveryBadge" class="badge">Idle</span></div>
+      <textarea id="recoveryInput" aria-label="Step receipts JSON">[
+  {"stepIndex":0,"tool":"move_file","ok":true,"status":"verified","journalId":"j-1","label":"Move invoice.pdf"},
+  {"stepIndex":1,"tool":"write_file","ok":false,"error":"timeout writing /home/user/report.md","label":"Write report.md"}
+]</textarea>
+      <div class="row"><button type="button" class="primary" id="runRecoveryBtn">Build recovery plan</button></div>
+      <div id="recoveryOut" class="out">Press “Build recovery plan” to inspect applied steps, redacted failure reason, and fresh-approval actions.</div>
+    </section>
+
+    <!-- 2. Cloud Escalation Consent Preview (#343) -->
+    <section class="panel" aria-labelledby="h-cloud">
+      <div class="row"><h2 id="h-cloud">2. Cloud Escalation Preview</h2><span id="cloudBadge" class="badge">Zero egress</span></div>
+      <textarea id="cloudInput" aria-label="Outbound payload JSON">{"prompt":"Summarize my local meeting notes"}</textarea>
+      <div class="row"><button type="button" class="primary" id="runCloudBtn">Preview outbound bytes</button></div>
+      <div id="cloudOut" class="out">Nothing is sent by this preview. Inspect exact UTF-8 byte length, SHA-256, and secret scan status.</div>
+    </section>
+
+    <!-- 3. Skill Signature Verifier (#368) -->
+    <section class="panel" aria-labelledby="h-skill">
+      <div class="row"><h2 id="h-skill">3. Skill Manifest Signature Check</h2><span id="skillBadge" class="badge">Idle</span></div>
+      <textarea id="skillManifest" aria-label="Skill manifest JSON">{"id":"review-style","version":"1.0.0","instructions":"Findings first."}</textarea>
+      <input type="text" id="skillPubKey" placeholder="Optional trusted Ed25519 public key PEM" aria-label="Public key PEM">
+      <div class="row"><button type="button" class="primary" id="runSkillBtn">Verify manifest</button></div>
+      <div id="skillOut" class="out">Unsigned manifests report LOCAL_UNSIGNED; invalid or tampered signatures fail closed.</div>
+    </section>
+
+    <!-- 4. Cross-Device Sync Merge Preview (#369) -->
+    <section class="panel" aria-labelledby="h-sync">
+      <div class="row"><h2 id="h-sync">4. Sync Merge Dry-Run Preview</h2><span id="syncBadge" class="badge">Read-only</span></div>
+      <textarea id="syncLocal" aria-label="Local records JSON">[{"id":"m1","updatedAt":"2026-12-28T10:00:00Z","value":"concise"}]</textarea>
+      <textarea id="syncIncoming" aria-label="Incoming records JSON">[{"id":"m1","updatedAt":"2026-12-28T11:00:00Z","value":"detailed"},{"id":"m2","updatedAt":"2026-12-28T11:00:00Z","value":"new note"}]</textarea>
+      <div class="row"><button type="button" class="primary" id="runSyncBtn">Preview merge</button></div>
+      <div id="syncOut" class="out">Dry-run only — never overwrites conflicting records silently.</div>
+    </section>
+
+    <!-- 5. Hardware Tier & Low-Spec Profile (#365) -->
+    <section class="panel" aria-labelledby="h-hw">
+      <div class="row"><h2 id="h-hw">5. Hardware Profile</h2><span id="hwBadge" class="badge">Loading…</span></div>
+      <div id="hwOut" class="out">Loading /api/hardware-profile…</div>
+    </section>
+
+    <!-- 6. Multilingual Negation & Number Guard (#366) -->
+    <section class="panel" aria-labelledby="h-locale">
+      <div class="row"><h2 id="h-locale">6. Multilingual Safety Check</h2><span id="localeBadge" class="badge">Idle</span></div>
+      <select id="localeSelect" aria-label="Language locale">
+        <option value="en">en — English</option>
+        <option value="en-IN">en-IN — English (India)</option>
+        <option value="hi-IN">hi-IN — हिन्दी (Hindi)</option>
+        <option value="ta-IN">ta-IN — தமிழ் (Tamil)</option>
+      </select>
+      <input type="text" id="localeText" value="फ़ाइल मत हटाओ" aria-label="Test utterance">
+      <div class="row"><button type="button" class="primary" id="runLocaleBtn">Check safety & number</button></div>
+      <div id="localeOut" class="out">Checks negation safety guard and locale numeric parsing locally.</div>
+    </section>
+  </div>
+</main>
+
+<script type="module" src="/trust-center.js"></script>
+</body>
+</html>

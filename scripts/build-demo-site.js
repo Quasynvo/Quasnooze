@@ -71,6 +71,7 @@ const NAV = {
   "/cosmic.html?demo=1": "./index.html",
   "/index.html": "./index.html",
   "/desktop.html": "../index.html",
+  "/trust-center.html": "./index.html",
   "/voice-setup.html": "./visualizer.html",
 };
 
@@ -78,6 +79,7 @@ const LABELS = [
   ["Current Quasnooze deck ↗", "About Quasnooze ↗"],
   ["Calibrate microphone →", "Try state playground →"],
   ["Switch to typed chat →", "Restart preview →"],
+  ["Trust Center", "Preview UI"],
 ];
 
 const PAGES = [
