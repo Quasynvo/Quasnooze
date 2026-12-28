@@ -77,17 +77,34 @@ export function countTestFiles() {
     .filter((path) => !path.includes("node_modules") && !path.includes(`${".git"}/`)).length;
 }
 
-export function measureSuite() {
-  const run = runNode(["--test", "--test-concurrency=4"]);
-  const out = `${run.stdout || ""}\n${run.stderr || ""}`;
+/**
+ * Parse TAP summary counters produced by `node --test --test-reporter=tap`.
+ * Keeps test failures distinct from missing or malformed summary output and
+ * never turns a non-zero exit code with zero reported failures into a pass.
+ */
+export function parseTapSummary(out, exitCode = 0) {
+  const text = String(out || "");
   const num = (name) => {
-    const m = out.match(new RegExp(`^# ${name} (\\d+)$`, "m"));
-    if (!m) throw new Error(`bench: no "# ${name}" line in the test summary`);
+    const m = text.match(new RegExp(`^# ${name} (\\d+)$`, "m"));
+    if (!m) throw new Error(`bench: no "# ${name}" line in the TAP test summary (exit ${exitCode})`);
     return Number(m[1]);
   };
+  const tests = num("tests");
+  const pass = num("pass");
+  const fail = num("fail");
+  if (exitCode !== 0 && fail === 0) {
+    throw new Error(`bench: test subprocess exited ${exitCode} with fail=0 in TAP summary — refusing to record a pass`);
+  }
+  return { tests, pass, fail };
+}
+
+export function measureSuite() {
+  const run = runNode(["--test", "--test-reporter=tap", "--test-concurrency=4"]);
+  const out = `${run.stdout || ""}\n${run.stderr || ""}`;
   // A red suite is recorded, not thrown: `--check` turns it into drift, and
   // write mode still needs to bootstrap a baseline for a brand-new claim row.
-  return { tests: num("tests"), pass: num("pass"), fail: num("fail"), files: countTestFiles() };
+  const counts = parseTapSummary(out, run.status ?? 0);
+  return { ...counts, files: countTestFiles() };
 }
 
 /**

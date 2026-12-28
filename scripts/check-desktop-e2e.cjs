@@ -484,7 +484,7 @@ function readJsonFile(filePath, fallback) {
     assert.equal(await docPage.locator('#statFiles').innerText(), '2');
     await docPage.locator('#queryInput').fill('Project Aurora budget');
     await docPage.locator('#askBtn').click();
-    await docPage.locator('#answerBadge').getByText(/Grounded/i).waitFor();
+    await docPage.locator('#answerBadge').getByText(/CONFLICTING · Check versions/i).waitFor();
     await docPage.locator('#answerWarnings').getByText(/Conflicting numeric/i).waitFor();
     // Click citation to verify freshness preview
     await docPage.locator('#answerCitations button').first().click();
@@ -1071,6 +1071,88 @@ function readJsonFile(filePath, fallback) {
     }
 
     passed.push('Phase 17/18 Journeys A/B/C: real Chromium + restarted backend tasks, exact-timestamp reminders, strict reschedule HTTP guards, and full conversational approval UI (deny reschedule -> approve reschedule -> deny delete -> restart) using clearly labeled simulated Ollama provider');
+
+    // ─── #342: Verification Playground (/verify.html) zero-network replay + keyboard + reduced motion ───
+    const verifyCtx = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' });
+    try {
+      const verifyPage = await verifyCtx.newPage();
+      activePage = verifyPage;
+      verifyPage.on('pageerror', (e) => errors.push(`verify.html: ${e.message}`));
+      verifyPage.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(`verify.html: ${m.text()}`); });
+      const replayRequests = [];
+      let trackingReplay = false;
+      verifyPage.on('request', (req) => {
+        if (trackingReplay) replayRequests.push(req.url());
+      });
+
+      await verifyPage.goto(`${base}/verify.html`, { waitUntil: 'networkidle' });
+      const reducedTransitionSec = await verifyPage.evaluate(() => {
+        const el = document.querySelector('#runAllBtn');
+        const raw = el ? getComputedStyle(el).transitionDuration : '0s';
+        return parseFloat(raw) * (raw.endsWith('ms') ? 0.001 : 1);
+      });
+      assert.ok(Number.isFinite(reducedTransitionSec) && reducedTransitionSec <= 0.01, `Expected reduced motion transitionDuration <= 0.01s, got ${reducedTransitionSec}s`);
+
+      trackingReplay = true;
+      await verifyPage.locator('#runAllBtn').focus();
+      await verifyPage.keyboard.press('Enter');
+      await verifyPage.locator('#statCaught').getByText('20/20', { exact: true }).waitFor();
+      assert.equal(await verifyPage.locator('#statMissed').textContent(), '0');
+      assert.equal(await verifyPage.locator('#statClean').textContent(), '4/4');
+      assert.match(await verifyPage.locator('#liveAnnounce').textContent(), /20\/20 faults caught/i);
+      const contradictedCount = Number(await verifyPage.locator('#statContradicted').textContent());
+      const unverifiedCount = Number(await verifyPage.locator('#statUnverified').textContent());
+      assert.ok(contradictedCount > 0, `Expected at least 1 contradicted case, got ${contradictedCount}`);
+      assert.ok(contradictedCount + unverifiedCount >= 20, `Expected contradicted+unverified >= 20, got ${contradictedCount}+${unverifiedCount}`);
+
+      // Keyboard filter checks (aria-pressed updates & cards filter properly)
+      const contradictedBtn = verifyPage.locator('.filter-btn[data-filter="contradicted"]');
+      await contradictedBtn.focus();
+      await verifyPage.keyboard.press('Enter');
+      assert.equal(await contradictedBtn.getAttribute('aria-pressed'), 'true');
+      assert.equal(await verifyPage.locator('#casesGrid .case-card').count(), contradictedCount);
+      await verifyPage.locator('.filter-btn[data-filter="all"]').click();
+      assert.equal(await verifyPage.locator('#casesGrid .case-card').count(), 24);
+      trackingReplay = false;
+      assert.deepEqual(replayRequests, [], `verify.html must make zero network requests during replay, saw: ${replayRequests.join(', ')}`);
+      if (screenshotDir) await verifyPage.screenshot({ path: path.join(screenshotDir, 'e2e-verify-playground.png'), fullPage: false });
+      await verifyPage.close();
+      passed.push('#342: /verify.html replayed 20/20 faults + 4/4 clean live with zero network requests, keyboard filters, aria-live summary & reduced motion');
+    } finally {
+      await verifyCtx.close();
+    }
+
+    // ─── Trust Center (/trust-center.html): all 6 live panels wired to real backend APIs ───
+    const trustPage = await context.newPage();
+    activePage = trustPage;
+    trustPage.on('pageerror', (e) => errors.push(`trust-center.html: ${e.message}`));
+    trustPage.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(`trust-center.html: ${m.text()}`); });
+    await trustPage.goto(`${base}/trust-center.html`, { waitUntil: 'domcontentloaded' });
+    await trustPage.locator('#hwBadge').getByText(/^tier:/i).waitFor();
+    assert.match(await trustPage.locator('#hwOut').textContent(), /"tier":/);
+
+    await trustPage.locator('#runRecoveryBtn').click();
+    await trustPage.locator('#recoveryBadge').getByText(/PARTIAL|FAILED/i).waitFor();
+    assert.match(await trustPage.locator('#recoveryOut').textContent(), /requires fresh approval/i);
+
+    await trustPage.locator('#runCloudBtn').click();
+    await trustPage.locator('#cloudBadge').getByText(/bytes previewed/i).waitFor();
+    assert.match(await trustPage.locator('#cloudOut').textContent(), /zero network transmission/i);
+
+    await trustPage.locator('#runSkillBtn').click();
+    await trustPage.locator('#skillBadge').getByText('LOCAL_UNSIGNED', { exact: true }).waitFor();
+
+    await trustPage.locator('#runSyncBtn').click();
+    await trustPage.locator('#syncBadge').getByText(/conflict\(s\)/i).waitFor();
+    assert.match(await trustPage.locator('#syncOut').textContent(), /"added": 1/);
+
+    await trustPage.locator('#localeSelect').selectOption('hi-IN');
+    await trustPage.locator('#runLocaleBtn').click();
+    await trustPage.locator('#localeBadge').getByText('NEGATED', { exact: true }).waitFor();
+    if (screenshotDir) await trustPage.screenshot({ path: path.join(screenshotDir, 'e2e-trust-center.png'), fullPage: false });
+    await trustPage.close();
+    activePage = chat;
+    passed.push('Trust Center: /trust-center.html verified all 6 live panels (hardware tier, recovery plan, cloud preview, unsigned skill, sync conflict dry-run, hi-IN negation guard)');
 
     assert.deepEqual(errors, [], `pageerrors: ${errors.join('; ')}`);
     await context.tracing.stop();

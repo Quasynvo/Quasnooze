@@ -2,7 +2,7 @@
 import { resolveStatePaths, assertNoLegacyState } from "../src/state-paths.js";
 import { normalizeBrandEnv } from "../src/brand-config.js";
 import { parseSetupEnv, renderSetupEnv } from "../src/setup-env.js";
-import { resolveModelChoice, recommendOllamaModel } from "../src/model-choice.js";
+import { resolveModelChoice, recommendOllamaModel, formatModelDownloadEstimate } from "../src/model-choice.js";
 import { checkVoice } from "../src/voice.js";
 /**
  * scripts/setup.js — the guided onboarding.
@@ -284,7 +284,8 @@ async function setup() {
         } catch (err) { warn(err.message); }
       }
       if (!probe.models.includes(values.OLLAMA_MODEL)) {
-        const pull = await confirm(`"${values.OLLAMA_MODEL}" is not installed. Pull it now? (~${rec.approxDownloadGb} GB; re-running resumes interrupted downloads)`, true);
+        const sizeNote = formatModelDownloadEstimate(values.OLLAMA_MODEL, rec);
+        const pull = await confirm(`"${values.OLLAMA_MODEL}" is not installed. Pull it now? (${sizeNote}; re-running resumes interrupted downloads)`, true);
         if (pull) {
           console.log(C.dim(`\n   streaming: ollama pull ${values.OLLAMA_MODEL}\n`));
           await new Promise((resolve) => {

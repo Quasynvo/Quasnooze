@@ -304,3 +304,75 @@ test("historical v0-state fixtures exist for all 6 stores & validate-product enf
     rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test("validate-product never infers a readiness match when the evaluated git revision is unavailable", () => {
+  const tmp = mkdtempSync(join(tmpdir(), "qz-val-nogit-"));
+  try {
+    const exe = join(tmp, "Quasnooze-Setup-1.0.0.exe");
+    writeFileSync(exe, "real-bytes-here");
+    const report = join(tmp, "report.json");
+    // Source archive: no .git, so the evaluated revision cannot be established. Size is omitted too.
+    writeFileSync(report, JSON.stringify({
+      gitCommitSha: "5122a1a0000000000000000000000000000000000",
+      appVersion: "1.0.0",
+      installerFile: "Quasnooze-Setup-1.0.0.exe",
+      installerSha256: sha256(exe),
+      generatedAt: new Date().toISOString(),
+      osVersion: "Windows 11",
+      testEnvironment: "test",
+      classifications: { installer: "INSTALLER GENERATED", installation: "INSTALLATION PASSED", launch: "APPLICATION LAUNCH PASSED" },
+    }));
+    // GIT_DIR pointing nowhere makes `git rev-parse HEAD` fail even when tmp sits inside a checkout.
+    const env = { ...process.env, GIT_DIR: join(tmp, "no-git-here") };
+    const r = spawnSync(process.execPath, [join(process.cwd(), "scripts/validate-product.js"), "--json", "--installer-report", report, "--installer-artifact", exe], { encoding: "utf8", cwd: tmp, env });
+    const pack = JSON.parse(r.stdout).categories.find((c) => c.id === "windows_packaging");
+    assert.notEqual(pack.status, "PASS", "a report with no evaluated revision must not qualify as a match");
+    assert.doesNotMatch(pack.summary, /undefined/, "a missing installer size must not render undefined");
+    assert.match(pack.summary, /DIAGNOSTIC ONLY/i);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+// Disposable git repo whose HEAD is the only evaluated revision; the report commit is chosen by the caller.
+function runPackagingWithRevision(reportSha) {
+  const tmp = mkdtempSync(join(tmpdir(), "qz-val-rev-"));
+  const git = (args) => spawnSync("git", ["-c", "user.name=qz-test", "-c", "user.email=qz-test@example.invalid", "-c", "commit.gpgsign=false", ...args], { cwd: tmp, encoding: "utf8" });
+  const exe = join(tmp, "Quasnooze-Setup-1.0.0.exe");
+  writeFileSync(exe, "real-bytes-here");
+  const report = join(tmp, "report.json");
+  git(["init", "-q"]);
+  git(["commit", "-q", "--allow-empty", "-m", "fixture"]);
+  const head = git(["rev-parse", "HEAD"]).stdout.trim();
+  writeFileSync(report, JSON.stringify({
+    gitCommitSha: reportSha === "HEAD" ? head : reportSha,
+    appVersion: "1.0.0",
+    installerFile: "Quasnooze-Setup-1.0.0.exe",
+    installerSha256: sha256(exe),
+    installerSizeMb: 2.5,
+    generatedAt: new Date().toISOString(),
+    osVersion: "Windows 11",
+    testEnvironment: "test",
+    classifications: { installer: "INSTALLER GENERATED", installation: "INSTALLATION PASSED", launch: "APPLICATION LAUNCH PASSED" },
+  }));
+  try {
+    const r = spawnSync(process.execPath, [join(process.cwd(), "scripts/validate-product.js"), "--json", "--installer-report", report, "--installer-artifact", exe], { encoding: "utf8", cwd: tmp });
+    return JSON.parse(r.stdout).categories.find((c) => c.id === "windows_packaging");
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+test("validate-product accepts a report whose commit matches the evaluated git revision", () => {
+  const pack = runPackagingWithRevision("HEAD");
+  assert.equal(pack.status, "PASS");
+  assert.match(pack.summary, /2\.5 MB/);
+  assert.doesNotMatch(pack.summary, /DIAGNOSTIC ONLY/i);
+});
+
+test("validate-product rejects a report whose commit differs from the evaluated git revision", () => {
+  const pack = runPackagingWithRevision("0123456789abcdef0123456789abcdef01234567");
+  assert.equal(pack.status, "FAIL");
+  assert.match(pack.summary, /REJECTED installer report/);
+  assert.match(pack.summary, /does not match evaluated HEAD/);
+});

@@ -1097,6 +1097,84 @@ files are counted. Indexing is bounded but runs in-process, so large folders can
 delay the event loop; it is intended for small personal collections, not enterprise-scale
 search. No runtime dependency, embedding server, database, OCR or vector store is added.
 
+### Document versions, money values, and evidence state
+
+The document library behind `/api/documents` is implemented in
+[`src/document-library.js`](../src/document-library.js). Its exported helpers and
+the compare/ask response fields are useful when inspecting those responses
+directly:
+
+**`parseMoneyToken(raw)`** parses one supported money token and returns
+`{ currency, amount, raw }`, or `null` when the token has no recognized currency.
+It recognizes INR (`₹`, `INR`, `Rs`/`Rs.`, lakh/lac/crore), USD (`$`, `USD`),
+EUR (`€`, `EUR`) and GBP (`£`, `GBP`), including Indian digit grouping, decimals
+and a leading minus sign:
+
+```js
+import { parseMoneyToken } from "./src/document-library.js";
+
+parseMoneyToken("₹1,25,000"); // { currency: "INR", amount: 125000, raw: "₹1,25,000" }
+parseMoneyToken("1.2 lakh");  // { currency: "INR", amount: 120000, raw: "1.2 lakh" }
+parseMoneyToken("$1,200.50"); // { currency: "USD", amount: 1200.5, raw: "$1,200.50" }
+parseMoneyToken("not a price"); // null
+```
+
+**`versionFamilyOf(fileName)`** returns
+`{ family, isVersioned, stem, explicitVersion, hasFinalLabel }`. `family` is the
+shared lowercase stem plus extension used to group sibling versions (for
+example, `proposal-v1.md`, `proposal-v2.md`, and `proposal-final.md` share
+`proposal.md`). `isVersioned` reports whether a version, draft, or date suffix
+was present; `stem` is the extracted stem before the extension. `explicitVersion`
+is a number only for explicit numeric markers such as `v1`, `v2.1`, `ver3`, or
+`rev3`, and is `null` for labels like `final` or a date. `hasFinalLabel` reports
+whether the name carries a `final` label (including `final-revised` or
+`final1`):
+
+```js
+import { versionFamilyOf } from "./src/document-library.js";
+
+versionFamilyOf("proposal-v2.md");
+// { family: "proposal.md", isVersioned: true, stem: "proposal", explicitVersion: 2, hasFinalLabel: false }
+versionFamilyOf("proposal-final.md");
+// { family: "proposal.md", isVersioned: true, stem: "proposal", explicitVersion: null, hasFinalLabel: true }
+```
+
+**`compare({ leftPath, rightPath })`** returns a `numberChanges` object with
+`leftAmounts`, `rightAmounts`, `leftDates`, `rightDates`, `numericDeltas`, and
+`currencyMismatch`. `leftAmounts` and `rightAmounts` hold the raw money-like
+tokens extracted from each document; `leftDates` and `rightDates` hold the
+raw date tokens. `currencyMismatch` is `true` when those tokens span more than
+one currency. `numericDeltas` contains one
+`{ currency, left, right, delta }` entry only when `currencyMismatch` is `false`
+and each side has exactly one parsed amount; `delta` is `right - left` rounded
+to two decimals, and amounts in different currencies are never subtracted:
+
+```js
+// proposal-v1.md: ₹1,20,000, proposal-v2.md: ₹1,45,000
+result.numberChanges.currencyMismatch; // false
+result.numberChanges.numericDeltas;
+// [{ currency: "INR", left: 120000, right: 145000, delta: 25000 }]
+
+// proposal-v1.md (INR) compared with vendor-usd.md (USD)
+result.numberChanges.currencyMismatch; // true
+result.numberChanges.numericDeltas; // []
+```
+
+**`ask({ question, ... })`** returns an `evidenceState` alongside `grounded`,
+`answer`, `citations`, `validation`, `warnings`, and `searchMs`. Its values are:
+
+- `SUPPORTED`: matching passages have no conflicting sibling versions, and the
+  answer cites at least one known source with no unknown citation numbers.
+- `CONFLICTING`: a matching passage belongs to a version family where another
+  version has a different money-like amount; the response also warns the reader
+  to compare the versions before acting.
+- `INSUFFICIENT_EVIDENCE`: there are no matching passages, or the answer does
+  not validate with a known citation.
+
+These fields describe retrieval evidence; they do not establish that a passage
+semantically supports a sentence. The regression coverage lives in
+[`test/phase22-documents-approvals.test.js`](../test/phase22-documents-approvals.test.js).
+
 ### Optional Whisper transcription API
 
 The web microphone uses browser speech recognition; configuring Whisper does not

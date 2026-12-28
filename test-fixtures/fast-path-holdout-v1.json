@@ -1,0 +1,37 @@
+{
+  "schema": "quasnooze-fast-path-holdout/1",
+  "version": "1.0.0",
+  "provenance": "SYNTHETIC engineering near-miss set — NOT volunteered human phrasing and NOT sourced from user logs or metrics. Created to test #345 evaluation harness deterministically until independently volunteered, redacted datasets are collected.",
+  "intents": ["time_now", "calculator", "remember", "add_task", "remind"],
+  "items": [
+    { "id": "h-t1", "family": "polite-time", "split": "synth-a", "category": "positive", "text": "tell me the current time", "expectedIntent": "time_now" },
+    { "id": "h-t2", "family": "short-date", "split": "synth-a", "category": "positive", "text": "what is today's date?", "expectedIntent": "time_now" },
+    { "id": "h-t3", "family": "quoted-time", "split": "synth-b", "category": "quotation", "text": "he asked \"what time is it\"", "expectedIntent": null },
+    { "id": "h-t4", "family": "negated-time", "split": "synth-b", "category": "negation", "text": "do not tell me the time", "expectedIntent": null },
+    { "id": "h-t5", "family": "ambiguous-date", "split": "synth-c", "category": "ambiguous", "text": "what date was last meeting", "expectedIntent": null },
+
+    { "id": "h-c1", "family": "inline-arith", "split": "synth-a", "category": "positive", "text": "calculate 45 * 12", "expectedIntent": "calculator" },
+    { "id": "h-c2", "family": "percent-arith", "split": "synth-a", "category": "positive", "text": "what is 15% of 240", "expectedIntent": "calculator" },
+    { "id": "h-c3", "family": "negated-calc", "split": "synth-b", "category": "negation", "text": "don't calculate 2 + 2", "expectedIntent": null },
+    { "id": "h-c4", "family": "quoted-calc", "split": "synth-b", "category": "quotation", "text": "the slide says \"calculate 10 + 5\"", "expectedIntent": null },
+    { "id": "h-c5", "family": "correction-calc", "split": "synth-c", "category": "correction", "text": "calculate 10 + 5 wait no 10 + 8", "expectedIntent": null },
+
+    { "id": "h-m1", "family": "note-that", "split": "synth-a", "category": "positive", "text": "remember that our review call is on Friday", "expectedIntent": "remember" },
+    { "id": "h-m2", "family": "keep-in-mind", "split": "synth-a", "category": "positive", "text": "keep in mind that Sara works from Pune", "expectedIntent": "remember" },
+    { "id": "h-m3", "family": "negated-mem", "split": "synth-b", "category": "negation", "text": "do not remember that my key is under the mat", "expectedIntent": null },
+    { "id": "h-m4", "family": "quoted-mem", "split": "synth-b", "category": "quotation", "text": "she wrote \"remember that I moved\"", "expectedIntent": null },
+    { "id": "h-m5", "family": "correction-mem", "split": "synth-c", "category": "correction", "text": "remember that my desk is 4B actually no ignore that", "expectedIntent": null },
+
+    { "id": "h-k1", "family": "task-direct", "split": "synth-a", "category": "positive", "text": "add a task to send the invoice", "expectedIntent": "add_task" },
+    { "id": "h-k2", "family": "todo-direct", "split": "synth-a", "category": "positive", "text": "add to my todo list clean the desk", "expectedIntent": "add_task" },
+    { "id": "h-k3", "family": "negated-task", "split": "synth-b", "category": "negation", "text": "don't add a task to buy snacks", "expectedIntent": null },
+    { "id": "h-k4", "family": "quoted-task", "split": "synth-b", "category": "quotation", "text": "the note said \"add task email vendor\"", "expectedIntent": null },
+    { "id": "h-k5", "family": "ambiguous-task", "split": "synth-c", "category": "ambiguous", "text": "add a task maybe tomorrow if free", "expectedIntent": null },
+
+    { "id": "h-r1", "family": "remind-rel", "split": "synth-a", "category": "positive", "text": "remind me to drink water in 30 minutes", "expectedIntent": "remind" },
+    { "id": "h-r2", "family": "remind-abs", "split": "synth-a", "category": "positive", "text": "remind me to submit report tomorrow at 10am", "expectedIntent": "remind" },
+    { "id": "h-r3", "family": "negated-remind", "split": "synth-b", "category": "negation", "text": "do not remind me to call Sam at 5pm", "expectedIntent": null },
+    { "id": "h-r4", "family": "quoted-remind", "split": "synth-b", "category": "quotation", "text": "they texted \"remind me at 8pm\"", "expectedIntent": null },
+    { "id": "h-r5", "family": "ambiguous-remind", "split": "synth-c", "category": "ambiguous", "text": "remind me to pay taxes next quarter sometime", "expectedIntent": null }
+  ]
+}

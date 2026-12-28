@@ -22,56 +22,25 @@ import { readFile } from "node:fs/promises";
 import { loadMemory, loadTasks, loadWorkflowsState, pendingReminders } from "./store.js";
 import { parseWhen } from "./timeparse.js";
 import { calculate, resolveInWorkspace } from "./tools.js";
+import {
+  VERIFIED,
+  CONTRADICTED,
+  UNVERIFIED,
+  EXECUTION_STATUS,
+  resolveExecutionStatus,
+  describeVerification,
+  parseReportedNumber,
+  numbersEquivalent,
+} from "./verify-core.js";
 
-export const VERIFIED = "verified";
-export const CONTRADICTED = "contradicted";
-export const UNVERIFIED = "unverified";
-
-/**
- * Unified execution status vocabulary (non-breaking addition).
- * Separates "the tool ran" from "the outcome was independently proven".
- */
-export const EXECUTION_STATUS = Object.freeze({
-  PENDING: "PENDING",
-  RUNNING: "RUNNING",
-  AWAITING_APPROVAL: "AWAITING_APPROVAL",
-  EXECUTED: "EXECUTED",
-  VERIFIED: "VERIFIED",
-  UNVERIFIED: "UNVERIFIED",
-  PARTIALLY_COMPLETED: "PARTIALLY_COMPLETED",
-  FAILED: "FAILED",
-  CANCELLED: "CANCELLED",
-  ROLLED_BACK: "ROLLED_BACK",
-});
-
-/**
- * Map execution state + independent verification outcome into one honest status.
- * Never maps an unverified or contradicted action to VERIFIED.
- */
-export function resolveExecutionStatus({
-  ok = false,
-  denied = false,
-  cancelled = false,
-  pending = false,
-  running = false,
-  awaitingApproval = false,
-  rolledBack = false,
-  partial = false,
-  verification = null,
-} = {}) {
-  if (rolledBack) return EXECUTION_STATUS.ROLLED_BACK;
-  if (cancelled || denied) return EXECUTION_STATUS.CANCELLED;
-  if (awaitingApproval) return EXECUTION_STATUS.AWAITING_APPROVAL;
-  if (running) return EXECUTION_STATUS.RUNNING;
-  if (pending) return EXECUTION_STATUS.PENDING;
-  if (!ok) return EXECUTION_STATUS.FAILED;
-  const vStatus = typeof verification === "string" ? verification : verification?.status ?? null;
-  if (vStatus === CONTRADICTED) return EXECUTION_STATUS.FAILED;
-  if (partial) return EXECUTION_STATUS.PARTIALLY_COMPLETED;
-  if (vStatus === VERIFIED) return EXECUTION_STATUS.VERIFIED;
-  if (vStatus === UNVERIFIED) return EXECUTION_STATUS.UNVERIFIED;
-  return EXECUTION_STATUS.EXECUTED;
-}
+export {
+  VERIFIED,
+  CONTRADICTED,
+  UNVERIFIED,
+  EXECUTION_STATUS,
+  resolveExecutionStatus,
+  describeVerification,
+};
 
 const ok = (detail, evidence = null) => ({ status: VERIFIED, detail, evidence });
 const bad = (detail, evidence = null) => ({ status: CONTRADICTED, detail, evidence });
@@ -81,39 +50,6 @@ const clip = (text, n = 120) => {
   const s = String(text ?? "").replace(/\s+/g, " ").trim();
   return s.length > n ? `${s.slice(0, n)}…` : s;
 };
-
-/**
- * Parse a single reported numeric answer strictly (no substring matching).
- * Accepts optional "expr = value" framing (taking the segment after the last
- * "="), optional thousands commas, decimals, and scientific notation.
- * Rejects trailing text, multiple numbers, or partial matches such as "40" for 4.
- */
-function parseReportedNumber(output) {
-  const raw = String(output ?? "").trim();
-  if (!raw) return null;
-  const eqIndex = raw.lastIndexOf("=");
-  const candidate = (eqIndex === -1 ? raw : raw.slice(eqIndex + 1)).trim();
-  if (!candidate) return null;
-  if (/^[+-]?Infinity$/i.test(candidate)) return Number(candidate.replace(/^i/i, "I"));
-  // Exact single numeric token with optional balanced thousands separators.
-  const numericToken = /^[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
-  const leadingDot = /^[+-]?\.\d+(?:[eE][+-]?\d+)?$/;
-  if (!numericToken.test(candidate) && !leadingDot.test(candidate)) return null;
-  const normalized = candidate.replace(/,/g, "");
-  const value = Number(normalized);
-  if (!Number.isFinite(value)) return null;
-  return Object.is(value, -0) ? 0 : value;
-}
-
-function numbersEquivalent(expected, reported) {
-  if (typeof expected === "number" && typeof reported === "number") {
-    if (!Number.isFinite(expected) || !Number.isFinite(reported)) return expected === reported;
-    if (expected === reported) return true;
-    const scale = Math.max(1, Math.abs(expected), Math.abs(reported));
-    return Math.abs(expected - reported) <= 1e-12 * scale;
-  }
-  return String(expected) === String(reported);
-}
 
 /**
  * Independent read-backs, one per tool that changes something. A tool with no
@@ -510,10 +446,7 @@ export async function verifyAction(name, args, ctx, result) {
   }
 }
 
-/** One line a human can read in a trace or a reply. */
-export function describeVerification(verification) {
-  if (!verification) return "";
-  if (verification.status === VERIFIED) return `verified — ${verification.detail}`;
-  if (verification.status === CONTRADICTED) return `CONTRADICTED — ${verification.detail}`;
-  return `unverified — ${verification.detail}`;
-}
+/**
+ * One line a human can read in a trace or a reply.
+ * (Re-exported from ./verify-core.js above.)
+ */

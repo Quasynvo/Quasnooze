@@ -357,17 +357,28 @@ test("the skills check reports the registry, refuses to hide bad files, and cann
   assert.match(refused.hint, /evil\.v1\.0\.0\.json/);
   assert.match(refused.hint, /refused by name/);
 
-  // A directory inside the workspace is not a registry at all.
-  const insideWorkspace = await runDoctor({
-    cfg: cfgWith({ skillsDir: process.cwd(), skillsMode: "auto" }),
-    network: false,
-  });
-  const inside = insideWorkspace.checks.find((row) => row.id === "skills");
-  assert.equal(inside.status, STATUS.WARN);
-  assert.match(inside.detail, /inside-workspace/);
+  // A directory inside the workspace is not a registry at all. Use an explicit
+  // temporary workspace so this assertion never depends on where the checkout
+  // happens to live relative to the user's home directory.
+  const tempWorkspace = mkdtempSync(join(tmpdir(), "pinch-doctor-ws-"));
+  const insideSkillsDir = join(tempWorkspace, "skills");
+  try {
+    const { mkdirSync } = await import("node:fs");
+    mkdirSync(insideSkillsDir, { recursive: true });
+    const insideWorkspace = await runDoctor({
+      cfg: cfgWith({ workspaceRoots: [tempWorkspace], skillsDir: insideSkillsDir, skillsMode: "auto" }),
+      network: false,
+    });
+    const inside = insideWorkspace.checks.find((row) => row.id === "skills");
+    assert.equal(inside.status, STATUS.WARN);
+    assert.match(inside.detail, /inside-workspace/);
+  } finally {
+    rmSync(tempWorkspace, { recursive: true, force: true });
+  }
 
   // Mode off is an explicit OK: the owner turned it off, and nothing loads.
   const off = await runDoctor({ cfg: cfgWith({ skillsDir: registry, skillsMode: "off" }), network: false });
   assert.equal(off.checks.find((row) => row.id === "skills").status, STATUS.OK);
   assert.match(off.checks.find((row) => row.id === "skills").detail, /mode off/);
+  rmSync(registry, { recursive: true, force: true });
 });
