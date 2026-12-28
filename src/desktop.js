@@ -106,7 +106,7 @@ export class DesktopRuntime {
     this.update({ audioLevel: Math.round(level), audioUpdatedAt: Date.now() }); return true;
   }
   recognition(event) {
-    if (!this.bridge || !["permission", "denied", "stopping", "listening", "hearing", "heard", "rejected", "timeout", "error", "audio-problem"].includes(event.status)) return false;
+    if (!this.bridge || !["permission", "denied", "stopping", "listening", "hearing", "heard", "one-shot", "rejected", "timeout", "error", "audio-problem"].includes(event.status)) return false;
     const speech = { status: event.status, detail: String(event.detail || "").slice(0, 600), text: String(event.text || "").slice(0, 2000), confidence: Number.isFinite(event.confidence) ? Math.max(0, Math.min(1, event.confidence)) : null };
     this.update({ speech, ...(event.status === "error" && !this.busy ? { phase: "attention" } : {}) });
     return true;

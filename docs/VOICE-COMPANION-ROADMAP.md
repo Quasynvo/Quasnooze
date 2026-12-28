@@ -1,0 +1,42 @@
+# Quasnooze — Next-Generation Native Voice Companion Progress
+
+Durable implementation tracker for transforming Quasnooze into a background-running, voice-first personal AI companion (`PRODUCT A`) while keeping the GitHub Pages site (`PRODUCT B`) strictly as showcase, docs, and distribution.
+
+**Overall product maturity:** `ENGINEERING_PREVIEW` (`productionReady: false`)  
+**Updated:** 2026-12-28  
+**Physical Windows microphone validation:** `not run` (every real-mic percentage withheld)
+
+## Phase & Capability Matrix
+
+| Phase | Area | Status | Existing Evidence / Gaps |
+|---|---|---|---|
+| **0** | Repository audit & baseline | `VERIFIED` | `1667/1667` tests (`170` files), `docs/CAPABILITIES.json` (`36` caps: `32` have, `3` partial, `1` missing), `47` open issues audited. |
+| **1** | Reliability, privacy & portability | `PARTIALLY_VERIFIED` | Muted-on-start, explicit consent dialog, zero-upload telemetry (`willSend: false`), non-widening policy (`src/control/team-policy.js`). Physical cloud-byte comparison (`#357`) pending. |
+| **2** | Native background lifecycle & tray (Windows) | `PARTIALLY_VERIFIED` | `desktop/Companion.cs` + `desktop/startup.ps1` + `Ctrl+Alt+P` global hotkey + single-instance + tray. Extended 8h stability & sleep/resume hardware checks pending. |
+| **3** | Local wake-word & **one-shot commands** | `PARTIALLY_VERIFIED` | Upgraded `LoadWakeGrammars()` + `ParseWakeUtterance()` + `IsVoiceControlApprovalAttempt()` in `desktop/Companion.cs` and `"one-shot"` status in `src/desktop.js` so **"Hey Quasnooze, what time is it?"** works in one sentence (zero cloud fallback, spoken approvals refused). Neural keyword spotting (`openWakeWord` / `sherpa-onnx`) & real-mic false-accept/hr validation still pending (`docs/VOICE-HARDWARE-V1.md`). |
+| **4** | Real-time audio processing & barge-in | `PARTIALLY_VERIFIED` | `SpeechSessionGate` cancel/release watchdog, bounded FFT/RMS & semantic endpointing (`public/audio-input.js`). WebRTC AEC / RNNoise / Silero VAD not yet wired into native host. |
+| **5** | Continuous conversation & neural TTS | `PARTIALLY_VERIFIED` | Follow-up flag in `desktop/Companion.cs`, local `System.Speech` synthesis (bounded, no SSML). Piper / Kokoro local neural TTS and streaming sentence-level audio not yet integrated. |
+| **6** | Adaptive reasoning & local model routing | `PARTIALLY_VERIFIED` | Tier 1 deterministic fast path (`4.3 ms` median, `31/31`, `0/28` neg), Tier 2/3 Ollama (`src/model-choice.js`), Tier 4 opt-in cloud (`src/cloud-escalation.js`). Issue `#365` adaptive `num_ctx` still open. |
+| **7** | Personal memory & proactive assistance | `PARTIALLY_VERIFIED` | Local store, reminders, tasks, undo journal. Provenance UI & opt-in morning briefing with quiet hours planned. |
+| **8** | Visual intelligence & desktop control | `PARTIALLY_VERIFIED` | `desktop/ScreenOcr.cs` + UI Automation (`describe_screen`, `ocr_screen`, `click_element`, `click_ocr_element`), media/volume (`QuasnoozeAudio`), app allowlist. Issue `#364` local OCR follow-ups open. |
+| **9** | Document intelligence & verified recovery | `VERIFIED` | Local RAG (`Recall@1 0.93`, `Recall@5 1.00`, `MRR@5 1.00`), read-back verifier (`20/20` faults caught, `0` silent wrong-successes), SHA-256 undo journal. Issue `#367` multi-step recovery plans open. |
+| **10** | Desktop UI & interaction modes | `PARTIALLY_VERIFIED` | Native companion + `public/cosmic.html` + Fluid Motion visualizer (`#voiceCanvas` / `voice-engine.svg`). Ambient HUD / full Command Center parity tracked. |
+| **11** | Multilingual & Indic languages | `PARTIALLY_VERIFIED` | Deterministic EN/TA/HI text fast path + Tanglish/Hinglish + corpus intake (`#385`). Issue `#366` native Indian-language voice/STT packs open. |
+| **12** | Cross-platform hosts & continuity | `NOT_STARTED` | Issue `#348` (macOS & Linux native voice hosts) and `#369` (encrypted LAN continuity) open. |
+| **13** | Packaging & distribution | `PARTIALLY_VERIFIED` | `@quasynvo/quasnooze` v1.0.0+ published on npm via OIDC (`#388`). Windows installer (`installer/windows/`) remains unsigned alpha. |
+| **14** | Public product website (`site/`) | `VERIFIED` | Quasnooze Control Room deployed (`#389`) + TDZ/subpage CSS/mobile nav/community hydration fixes & `"Hey Quasnooze"` voice showcase in PR `#390`. |
+| **15** | Physical hardware acceptance & GA review | `BLOCKED_EXTERNAL` | Requires real Windows microphone, quiet & noisy room spoken trials, and 1-hour ambient wake watch (`npm run desktop:voice-hardware`, `npm run speech:hardware`). |
+
+## Safety Invariants (Non-Negotiable)
+
+- Microphone starts **muted** on launch; persistent listening requires explicit consent.
+- Wake phrase **never authenticates** a user or approves sensitive writes, deletes, or outbound messages.
+- `IsVoiceControlApprovalAttempt()` rejects bare spoken confirmation words (`yes`, `allow`, `approve`, `confirm`, `allow once`, etc.) in one-shot wake mode.
+- No silent cloud fallback for recognition or synthesis.
+- Physical hardware results remain `withheld` until recorded on real hardware.
+
+## Related Open Issues (Not Duplicated)
+
+- Voice & cross-platform: `#344`, `#348`, `#354`, `#355`, `#366`
+- Performance, memory & OCR: `#364`, `#365`, `#367`, `#368`, `#369`
+- Privacy & evaluation: `#341`, `#343`, `#345`, `#347`, `#349`, `#350`, `#357`

@@ -55,6 +55,10 @@ public sealed class SpeechSessionGate {
         if (gate.Start(false) != "cancel" || gate.Stop() != "none" || gate.Complete() != "none" || gate.Active) throw new Exception("Mute must cancel a queued restart");
         gate.Start(true); gate.FailedStart();
         if (gate.Start(false) != "wake") throw new Exception("Speech failed-start recovery regression");
+        if (QuasnoozeCompanion.ParseWakeUtterance("Hey Quasnooze") != "") throw new Exception("Bare wake parse regression");
+        if (QuasnoozeCompanion.ParseWakeUtterance("Hey Quasnooze, what time is it") != "what time is it") throw new Exception("One-shot wake parse regression");
+        if (QuasnoozeCompanion.ParseWakeUtterance("I told him about quasnooze") != null) throw new Exception("Mid-sentence non-wake regression");
+        if (!QuasnoozeCompanion.IsVoiceControlApprovalAttempt("yes") || !QuasnoozeCompanion.IsVoiceControlApprovalAttempt("allow once")) throw new Exception("Spoken approval refusal regression");
     }
 }
 
@@ -919,14 +923,47 @@ public static class QuasnoozeCompanion {
         if (!allowed) SpeechStatus("denied", "Microphone permission was declined. Press Talk and accept the native consent dialog to retry.");
         return allowed;
     }
+    // Shared quick commands across capture mode and single-utterance wake mode.
+    public static readonly string[] QuickCommandPhrases = new[] {
+        "what time is it", "what is the time", "time", "system status", "computer status",
+        "open calculator", "open notepad", "open file explorer", "open github", "open youtube", "open google",
+        "read my clipboard", "read clipboard", "mute microphone", "stop listening",
+        "stop talking", "cancel current task"
+    };
     // Shared by the resident and WAV probe: common commands must not rely only on free dictation.
     public static void LoadCaptureGrammars(SpeechRecognitionEngine engine, System.Globalization.CultureInfo culture) {
         var builder = new GrammarBuilder(); builder.Culture = culture;
-        builder.Append(new Choices("what time is it", "what is the time", "time", "system status", "computer status",
-            "open calculator", "open notepad", "open file explorer", "open github", "open youtube", "open google",
-            "read my clipboard", "read clipboard", "mute microphone", "stop listening"));
+        builder.Append(new Choices(QuickCommandPhrases));
         engine.LoadGrammar(new Grammar(builder) { Name = "QuasnoozeQuickCommands", Priority = 10 });
         engine.LoadGrammar(new DictationGrammar() { Name = "QuasnoozeDictation" });
+    }
+    // Single-utterance wake grammars: accepts bare "Hey Quasnooze" AND natural one-shot
+    // phrases such as "Hey Quasnooze, what time is it" without pausing in between.
+    public static void LoadWakeGrammars(SpeechRecognitionEngine engine, System.Globalization.CultureInfo culture) {
+        var wakeOnly = new GrammarBuilder(); wakeOnly.Culture = culture;
+        wakeOnly.Append(new Choices("hey quasnooze", "quasnooze"));
+        engine.LoadGrammar(new Grammar(wakeOnly) { Name = "QuasnoozeWakePhrase", Priority = 5 });
+
+        var oneShot = new GrammarBuilder(); oneShot.Culture = culture;
+        oneShot.Append(new Choices("hey quasnooze", "quasnooze"));
+        oneShot.Append(new Choices(QuickCommandPhrases));
+        engine.LoadGrammar(new Grammar(oneShot) { Name = "QuasnoozeOneShotCommands", Priority = 12 });
+    }
+    // Returns "" for bare wake, trailing command for one-shot wake, or null when not a wake phrase.
+    public static string ParseWakeUtterance(string raw) {
+        if (String.IsNullOrWhiteSpace(raw)) return null;
+        string trimmed = raw.Trim();
+        var match = Regex.Match(trimmed, @"^(?:hey\s+)?quasnooze(?:[\s,:\-–]+(.*))?$", RegexOptions.IgnoreCase);
+        if (!match.Success) return null;
+        return match.Groups[1].Success ? match.Groups[1].Value.Trim() : "";
+    }
+    // Wake phrases are never authentication: refuse bare spoken approval words in one-shot mode.
+    public static bool IsVoiceControlApprovalAttempt(string command) {
+        if (String.IsNullOrWhiteSpace(command)) return false;
+        string norm = Regex.Replace(command.Trim().ToLowerInvariant(), @"[^\w\s]", "").Trim();
+        return norm == "yes" || norm == "yeah" || norm == "yep" || norm == "allow" || norm == "approve"
+            || norm == "confirm" || norm == "ok" || norm == "okay" || norm == "proceed" || norm == "do it"
+            || norm == "allow once" || norm == "ok do it";
     }
     static void StartRecognition(bool capture) {
         if (!WantWake || Working || Quitting || CurrentPrompt != null) return;
@@ -940,10 +977,7 @@ public static class QuasnoozeCompanion {
             if (info == null) throw new InvalidOperationException("No English desktop speech recognizer. Install an English speech pack in Windows Settings, then restart Quasnooze. No cloud fallback is used.");
             rec = new SpeechRecognitionEngine(info); Recognizer = rec;
             if (capture) LoadCaptureGrammars(rec, info.Culture);
-            else {
-                var builder = new GrammarBuilder(); builder.Culture = info.Culture;
-                builder.Append(new Choices("hey quasnooze", "quasnooze")); rec.LoadGrammar(new Grammar(builder));
-            }
+            else LoadWakeGrammars(rec, info.Culture);
             rec.InitialSilenceTimeout = TimeSpan.FromSeconds(12);
             rec.BabbleTimeout = TimeSpan.FromSeconds(8);
             rec.EndSilenceTimeout = TimeSpan.FromMilliseconds(650);
@@ -970,16 +1004,45 @@ public static class QuasnoozeCompanion {
             });
             rec.SpeechRecognized += (s, e) => Post(() => {
                 if (!Object.ReferenceEquals(Recognizer, rec) || SpeechGate.Stopping || !WantWake || Working) return;
-                if (e.Result.Confidence < (capture ? 0.45 : 0.78)) {
-                    if (capture) { reported = true; SpeechStatus("rejected", "Low-confidence speech was not executed. Try Talk again and speak clearly into the Windows default microphone.", e.Result.Text, e.Result.Confidence); }
-                    return;
-                }
                 if (capture) {
+                    if (e.Result.Confidence < 0.45) {
+                        reported = true;
+                        SpeechStatus("rejected", "Low-confidence speech was not executed. Try Talk again and speak clearly into the Windows default microphone.", e.Result.Text, e.Result.Confidence);
+                        return;
+                    }
                     string text = e.Result.Text;
                     if (text.Length == 0 || text.Length > 2000) return;
                     reported = true; SpeechStatus("heard", "Recognized locally; sending this instruction to Quasnooze.", text, e.Result.Confidence);
                     StopRecognition(); Working = true; Phase("working", text); Emit(new { type = "command", text = text });
-                } else { StartRecognition(true); }
+                } else {
+                    string oneShot = ParseWakeUtterance(e.Result.Text);
+                    if (oneShot == null) return;
+                    if (oneShot.Length == 0) {
+                        if (e.Result.Confidence < 0.78) return;
+                        StartRecognition(true);
+                        return;
+                    }
+                    if (e.Result.Confidence < 0.65 || oneShot.Length > 2000) return;
+                    if (IsVoiceControlApprovalAttempt(oneShot)) {
+                        SpeechStatus("rejected", "Wake phrase cannot approve sensitive actions. Click Allow in the desktop window instead.", oneShot, e.Result.Confidence);
+                        return;
+                    }
+                    string lower = oneShot.ToLowerInvariant();
+                    if (lower == "mute microphone" || lower == "stop listening") {
+                        WantWake = false; StopRecognition(); Wake.Text = "Enable local wake";
+                        Phase("muting", "Muted by voice command; waiting for Windows to release the microphone.");
+                        Emit(new { type = "state", phase = "muting" });
+                        return;
+                    }
+                    if (lower == "stop talking") {
+                        StopSpeech();
+                        SpeechStatus("one-shot", "Stopped speech output by voice command.", oneShot, e.Result.Confidence);
+                        return;
+                    }
+                    SpeechStatus("one-shot", "Single-utterance wake recognized locally; sending instruction to Quasnooze.", oneShot, e.Result.Confidence);
+                    StopRecognition(); Working = true; Phase("working", oneShot);
+                    Emit(new { type = "command", text = oneShot, wakeMode = "one-shot" });
+                }
             });
             rec.RecognizeCompleted += (s, e) => Post(() => {
                 if (!Object.ReferenceEquals(Recognizer, rec)) return;

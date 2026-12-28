@@ -220,6 +220,13 @@ test("native recognizer reports rejection, default-input problems and completion
   assert.ok(source.includes('SpeechSessionGate.SelfTest()'));
   assert.ok(source.includes('rec.AudioLevelUpdated +='));
   assert.ok(source.includes('if (capture) LoadCaptureGrammars(rec, info.Culture)'));
+  assert.ok(source.includes('else LoadWakeGrammars(rec, info.Culture)'));
+  assert.ok(source.includes('QuasnoozeOneShotCommands'));
+  assert.ok(source.includes('public static string ParseWakeUtterance(string raw)'));
+  assert.ok(source.includes('IsVoiceControlApprovalAttempt(oneShot)'));
+  assert.ok(source.includes('wakeMode = "one-shot"'));
+  const desktopJs = readFileSync(new URL('../src/desktop.js', import.meta.url), 'utf8');
+  assert.ok(desktopJs.includes('"one-shot"'));
   const doctor=readFileSync(new URL('../desktop/SpeechDoctor.cs', import.meta.url),'utf8');
   assert.ok(doctor.includes('QuasnoozeCompanion.LoadCaptureGrammars(rec, info.Culture)'));
   assert.ok(doctor.includes('QuasnoozeCompanion.LoadCaptureGrammars(engine, info.Culture)'));
