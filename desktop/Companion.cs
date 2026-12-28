@@ -1011,7 +1011,7 @@ public static class QuasnoozeCompanion {
     public static string ParseWakeUtterance(string raw, string wakePhrase) {
         if (String.IsNullOrWhiteSpace(raw)) return null;
         string norm, core, err;
-        if (!ValidateWakePhrase(wakePhrase, out norm, out core, out err)) { norm = "hey quasnooze"; core = "quasnooze"; }
+        if (!ValidateWakePhrase(wakePhrase, out norm, out core, out err)) { core = "quasnooze"; }
         string trimmed = raw.Trim();
         string pattern = @"^(?:(?:hey|ok|okay)\s+)?" + Regex.Escape(core) + @"(?:[\s,:\-\u2013]+(.*))?$";
         var match = Regex.Match(trimmed, pattern, RegexOptions.IgnoreCase);
