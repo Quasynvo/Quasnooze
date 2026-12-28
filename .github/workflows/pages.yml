@@ -56,6 +56,7 @@ jobs:
           test -f site/demo/index.html || { echo "site/demo/index.html is missing"; exit 1; }
           grep -q 'data-preview="true"' site/demo/index.html || { echo "the preview drifted out of preview mode"; exit 1; }
           node scripts/build-demo-site.js --check
+          node scripts/build-site-data.js --check
           echo "landing page checks passed"
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1

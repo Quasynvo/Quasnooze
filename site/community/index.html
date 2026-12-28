@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Community — Quasnooze Contributors &amp; Open Issues</title>
+    <meta name="description" content="Meet Quasnooze contributors, inspect live snapshot metrics, and find beginner-friendly open issues." />
+    <link rel="canonical" href="https://quasynvo.github.io/Quasnooze/community/" />
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="../style.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Skip to main content</a>
+    <div class="sky" aria-hidden="true"></div>
+    <header class="site-header">
+      <div class="nav-inner">
+        <a class="wordmark" href="../"><img src="../assets/quasynvo-logo.png" width="36" height="36" alt="Quasynvo logo" /><span>Quasnooze<small>BY QUASYNVO</small></span></a>
+        <nav class="nav-links" aria-label="Main navigation">
+          <a class="nav-link" href="../">Home</a>
+          <a class="nav-link" href="../docs/">Docs</a>
+          <a class="nav-link" href="../roadmap/">Roadmap</a>
+          <a class="nav-link" href="../releases/">Releases</a>
+          <a class="nav-link" href="../trust/">Trust</a>
+        </nav>
+        <div class="nav-actions">
+          <button type="button" class="icon-btn" id="themeToggle" aria-pressed="false" aria-label="Switch theme">☀</button>
+          <a class="btn btn-sm btn-primary" href="../#setup">Get Quasnooze</a>
+        </div>
+      </div>
+    </header>
+
+    <main id="main-content" class="container">
+      <section class="sub-hero">
+        <div class="breadcrumb"><a href="../">Home</a> / Community</div>
+        <h1>Built in the open. <em>Improved together.</em></h1>
+        <p class="lead" id="communityUpdated">Repository snapshot dated 2026-12-28 — refreshed via <code>scripts/build-site-data.js</code> with zero visitor tracking.</p>
+      </section>
+
+      <section class="section-tight">
+        <div class="grid-4" style="margin-bottom:24px">
+          <div class="kpi-card"><div class="k">GitHub stars</div><div class="v tabular" id="cStars">12</div><div class="n">Quasynvo/Quasnooze</div></div>
+          <div class="kpi-card"><div class="k">Forks</div><div class="v tabular" id="cForks">16</div><div class="n">MIT license</div></div>
+          <div class="kpi-card"><div class="k">Open issues</div><div class="v tabular" id="cIssues">47</div><div class="n">Publicly tracked</div></div>
+          <div class="kpi-card"><div class="k">Test suite</div><div class="v tabular" id="cTests">1667/1667</div><div class="n">170 test files</div></div>
+        </div>
+
+        <div class="grid-2" style="align-items:start">
+          <div class="card">
+            <h2 style="font-size:1.35rem;margin-bottom:12px">Contributors</h2>
+            <div class="contributor-grid" id="communityContributors"></div>
+            <div class="cta-row">
+              <a class="btn btn-primary btn-sm" href="https://github.com/Quasynvo/Quasnooze">Star on GitHub ↗</a>
+              <a class="btn btn-sm" href="https://github.com/Quasynvo/Quasnooze/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22">Beginner issues ↗</a>
+              <a class="btn btn-sm btn-ghost" href="https://github.com/Quasynvo/Quasnooze/discussions">Discussions ↗</a>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2 style="font-size:1.35rem;margin-bottom:12px">How contributions work</h2>
+            <ol style="margin:0;padding-left:18px;font-size:14px;color:var(--muted);display:grid;gap:8px">
+              <li>Pick an evidence-backed issue (<code>good first issue</code> or <code>help wanted</code>) and coordinate ownership.</li>
+              <li>Keep PRs small, zero-runtime-dependency, and honest about what was tested vs unverified.</li>
+              <li>Add focused tests and run <code>node scripts/audit.js</code> and <code>npm run bench:check</code>.</li>
+              <li>Wait for green CI scanners + human review before merge.</li>
+            </ol>
+            <div class="cta-row">
+              <a class="btn btn-sm" href="https://github.com/Quasynvo/Quasnooze/blob/main/CONTRIBUTING.md">CONTRIBUTING.md ↗</a>
+              <a class="btn btn-sm btn-ghost" href="https://github.com/Quasynvo/Quasnooze/blob/main/SECURITY.md">SECURITY.md ↗</a>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container">
+        <div class="footer-bottom" style="margin-top:0;border-top:0;padding-top:0">
+          <a href="../">← Back to Quasnooze home</a>
+          <button type="button" class="btn btn-sm btn-ghost" id="motion" aria-pressed="false">Reduce motion</button>
+        </div>
+      </div>
+    </footer>
+    <script type="module" src="../subpage.js"></script>
+  </body>
+</html>

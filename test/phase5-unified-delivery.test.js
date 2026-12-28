@@ -188,4 +188,8 @@ test("trust-center browser UI is accessible, reduced-motion aware, and uses zero
   assert.match(html, /aria-live="polite"/);
   assert.match(html, /prefers-reduced-motion:\s*reduce/);
   assert.doesNotMatch(js, /\.innerHTML\s*=/);
+  assert.match(js, /\/api\/capabilities/);
+  assert.match(js, /\/api\/telemetry\/preview/);
+  assert.match(html, /id="capsOut"/);
+  assert.match(html, /id="telOut"/);
 });

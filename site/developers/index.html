@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Developers — Quasnooze SDK, MCP &amp; CLI</title>
+    <meta name="description" content="Integrate Quasnooze's zero-dependency read-back verification SDK, stdio MCP server, and local CLI commands into your own workflows." />
+    <link rel="canonical" href="https://quasynvo.github.io/Quasnooze/developers/" />
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="../style.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Skip to main content</a>
+    <div class="sky" aria-hidden="true"></div>
+    <header class="site-header">
+      <div class="nav-inner">
+        <a class="wordmark" href="../"><img src="../assets/quasynvo-logo.png" width="36" height="36" alt="Quasynvo logo" /><span>Quasnooze<small>BY QUASYNVO</small></span></a>
+        <nav class="nav-links" aria-label="Main navigation">
+          <a class="nav-link" href="../">Home</a>
+          <a class="nav-link" href="../compare/">Compare</a>
+          <a class="nav-link" href="../use-cases/">Use Cases</a>
+          <a class="nav-link" href="../trust/">Trust</a>
+          <a class="nav-link" href="../roadmap/">Roadmap</a>
+        </nav>
+        <div class="nav-actions">
+          <button type="button" class="icon-btn" id="themeToggle" aria-pressed="false" aria-label="Switch theme">☀</button>
+          <a class="btn btn-sm btn-primary" href="../#setup">Get Quasnooze</a>
+        </div>
+      </div>
+    </header>
+
+    <main id="main-content" class="container">
+      <section class="sub-hero">
+        <div class="breadcrumb"><a href="../">Home</a> / Developers</div>
+        <h1>Portable verification for <em>any agent stack.</em></h1>
+        <p class="lead">Zero runtime dependencies. Pure ES modules runnable in Node.js 22+, browsers, and MCP-compatible hosts.</p>
+      </section>
+
+      <section class="section-tight">
+        <div class="grid-3" style="margin-bottom:22px">
+          <article class="card">
+            <span class="pill pill-cyan">SDK</span>
+            <h3 style="margin:10px 0 8px">verify-core.js</h3>
+            <p class="muted" style="font-size:13.8px">Immutable read-back evaluators returning <code>verified</code>, <code>contradicted</code>, or <code>unverified</code>. Located at <code>sdk/quasnooze-verify/verify-core.js</code> and <code>public/verify-core.js</code>.</p>
+            <a class="text-link" href="../demo/verify.html">Test all 24 cases live ↗</a>
+          </article>
+          <article class="card">
+            <span class="pill pill-violet">MCP</span>
+            <h3 style="margin:10px 0 8px">Verifier MCP Server</h3>
+            <p class="muted" style="font-size:13.8px">Expose deterministic read-back checks over stdio via <code>bin/verify-mcp.js</code> (<code>npm run verify:mcp</code>) so external coding agents stop guessing if writes succeeded.</p>
+            <a class="text-link" href="https://github.com/Quasynvo/Quasnooze/blob/main/docs/VERIFIED-EXECUTION.md">Architecture doc ↗</a>
+          </article>
+          <article class="card">
+            <span class="pill pill-ok">CLI &amp; API</span>
+            <h3 style="margin:10px 0 8px">Local control endpoints</h3>
+            <p class="muted" style="font-size:13.8px">Inspect capability maturity (<code>GET /api/capabilities</code>), verify zero-egress telemetry (<code>GET /api/telemetry/preview</code>), and check packaging templates locally.</p>
+            <a class="text-link" href="../roadmap/">Capability inventory ↗</a>
+          </article>
+        </div>
+
+        <div class="terminal">
+          <div class="terminal-head">
+            <span>QUICK COMMANDS</span>
+            <button type="button" class="btn btn-sm" data-copy-target="devCmds" data-copy-status="devCopyStatus">Copy</button>
+          </div>
+          <pre><code id="devCmds">node bin/quasnooze.js capabilities
+node bin/quasnooze.js verify-packaging
+node bin/quasnooze.js sync-bundle --help
+npm run verify:demo      # 10-second verification proof
+npm run verify:mcp       # start portable stdio MCP verifier
+npm run bench:check      # verify benchmark baseline freshness
+node scripts/audit.js    # local security &amp; policy audit</code></pre>
+        </div>
+        <p class="muted" id="devCopyStatus" role="status" style="font-size:13px;margin-top:8px"></p>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container">
+        <div class="footer-bottom" style="margin-top:0;border-top:0;padding-top:0">
+          <a href="../">← Back to Quasnooze home</a>
+          <button type="button" class="btn btn-sm btn-ghost" id="motion" aria-pressed="false">Reduce motion</button>
+        </div>
+      </div>
+    </footer>
+    <script type="module" src="../subpage.js"></script>
+  </body>
+</html>

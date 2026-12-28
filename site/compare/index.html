@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Compare Quasnooze — Evidence-Backed AI Assistant Comparisons</title>
+    <meta name="description" content="Honest side-by-side comparisons of Quasnooze vs ChatGPT, Microsoft Copilot, OpenClaw, Open WebUI, AnythingLLM, and Home Assistant — with pros, cons, and known gaps." />
+    <link rel="canonical" href="https://quasynvo.github.io/Quasnooze/compare/" />
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="../style.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Skip to main content</a>
+    <div class="sky" aria-hidden="true"></div>
+    <header class="site-header">
+      <div class="nav-inner">
+        <a class="wordmark" href="../"><img src="../assets/quasynvo-logo.png" width="36" height="36" alt="Quasynvo logo" /><span>Quasnooze<small>BY QUASYNVO</small></span></a>
+        <nav class="nav-links" aria-label="Main navigation">
+          <a class="nav-link" href="../">Home</a>
+          <a class="nav-link" href="../use-cases/">Use Cases</a>
+          <a class="nav-link" href="../developers/">Developers</a>
+          <a class="nav-link" href="../trust/">Trust</a>
+          <a class="nav-link" href="../roadmap/">Roadmap</a>
+        </nav>
+        <div class="nav-actions">
+          <button type="button" class="icon-btn" id="themeToggle" aria-pressed="false" aria-label="Switch theme">☀</button>
+          <a class="btn btn-sm btn-primary" href="../#setup">Get Quasnooze</a>
+        </div>
+      </div>
+    </header>
+
+    <main id="main-content" class="container">
+      <section class="sub-hero">
+        <div class="breadcrumb"><a href="../">Home</a> / Compare</div>
+        <h1>Compare trade-offs, <em>not hype.</em></h1>
+        <p class="lead">
+          Research snapshot dated 2026-12-26 from <code>docs/COMPETITIVE-FRONTIER.md</code>.
+          No fabricated scores or superiority badges — every product below lists real advantages and honest limitations.
+        </p>
+      </section>
+
+      <section class="section-tight">
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Criterion</th>
+                <th>Quasnooze</th>
+                <th>ChatGPT</th>
+                <th>Microsoft Copilot</th>
+                <th>OpenClaw</th>
+                <th>Open WebUI</th>
+                <th>AnythingLLM</th>
+                <th>Home Assistant Assist</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td><strong>Local execution</strong></td><td>Default (Ollama + Node.js)</td><td>Cloud-only</td><td>Cloud-first (local announced)</td><td>Configurable gateways</td><td>Connects to Ollama/OpenAI</td><td>Ollama, LM Studio, or cloud</td><td>Local Wyoming + Ollama</td></tr>
+              <tr><td><strong>Offline operation</strong></td><td>Deterministic tools + local model</td><td>No</td><td>Limited / pending</td><td>Depends on gateway</td><td>Yes (with local backend)</td><td>Yes (with local model)</td><td>Yes (smart-home pipeline)</td></tr>
+              <tr><td><strong>Permission controls</strong></td><td>Explicit risk tiers &amp; approvals</td><td>Vendor account controls</td><td>M365 tenant policies</td><td>Gateway-level</td><td>Role/admin permissions</td><td>Workspace permissions</td><td>HA entity/user controls</td></tr>
+              <tr><td><strong>Action verification</strong></td><td>Built-in read-back SDK &amp; receipts</td><td>Not exposed as local read-back</td><td>Not exposed as local read-back</td><td>Varies by skill</td><td>Chat UI focused</td><td>Agent output focused</td><td>Device state feedback</td></tr>
+              <tr><td><strong>File recovery</strong></td><td>SHA-256 preview &amp; undo ledger</td><td>Not local FS undo</td><td>OneDrive versioning</td><td>Depends on skill</td><td>Not primary focus</td><td>Not primary focus</td><td>N/A (smart home)</td></tr>
+              <tr><td><strong>Document privacy</strong></td><td>On-device retrieval, 0 upload</td><td>Uploaded to cloud</td><td>M365 cloud boundary</td><td>Depends on provider</td><td>Local/self-hosted</td><td>Local RAG (opt-out telemetry)</td><td>Local files</td></tr>
+              <tr><td><strong>Model flexibility</strong></td><td>Ollama + optional cloud</td><td>OpenAI models</td><td>Microsoft/partner models</td><td>Multi-gateway</td><td>Broad OpenAI-compatible</td><td>Broad local + cloud</td><td>Ollama + voice backends</td></tr>
+              <tr><td><strong>Hardware reqs</strong></td><td>Node 22+; 4–12+ GB RAM</td><td>Browser/app only</td><td>Browser/Windows</td><td>Gateway host</td><td>Docker/Python or desktop</td><td>Desktop/Docker</td><td>Pi / Mini PC / Linux</td></tr>
+              <tr><td><strong>Installation</strong></td><td>Git checkout (unsigned beta)</td><td>Signed apps / web</td><td>Preinstalled / M365</td><td>Gateway setup</td><td>Docker / signed desktop</td><td>Signed desktop / Docker</td><td>HA OS / Docker</td></tr>
+              <tr><td><strong>Cost</strong></td><td>Free (MIT); APIs optional</td><td>Free tier; paid plans</td><td>Free tier; paid plans</td><td>Open source</td><td>Free (branding clause &gt;50)</td><td>Free MIT; paid Pro/Cloud</td><td>Open source</td></tr>
+              <tr><td><strong>Open source</strong></td><td>Yes (MIT)</td><td>No</td><td>No</td><td>Yes</td><td>Open WebUI License</td><td>Yes (MIT)</td><td>Yes</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="section section-divider">
+        <div class="grid-2">
+          <article class="card" id="chatgpt">
+            <h3>Quasnooze vs ChatGPT</h3>
+            <p class="muted"><strong>ChatGPT leads:</strong> Best-in-class conversational voice latency, frontier cloud reasoning, zero local setup.</p>
+            <p class="muted"><strong>Quasnooze fits better when:</strong> Data must stay on-device, offline tools matter, or you want independent read-back receipts on local actions.</p>
+          </article>
+          <article class="card" id="copilot">
+            <h3>Quasnooze vs Microsoft Copilot</h3>
+            <p class="muted"><strong>Copilot leads:</strong> Native Windows/Microsoft 365 integration and enterprise IT deployment.</p>
+            <p class="muted"><strong>Quasnooze fits better when:</strong> You want open-source MIT transparency, model freedom, and local-only verification without a cloud account.</p>
+          </article>
+          <article class="card" id="openclaw">
+            <h3>Quasnooze vs OpenClaw</h3>
+            <p class="muted"><strong>OpenClaw leads:</strong> Broad chat-channel integrations and active Home Assistant bridges.</p>
+            <p class="muted"><strong>Quasnooze fits better when:</strong> You prioritize reversible Windows file organization, structured permissions, and a zero-dep verification SDK.</p>
+          </article>
+          <article class="card" id="open-webui">
+            <h3>Quasnooze vs Open WebUI</h3>
+            <p class="muted"><strong>Open WebUI leads:</strong> Polished multi-user web RAG UI, Docker deployment, and mature household/team management.</p>
+            <p class="muted"><strong>Quasnooze fits better when:</strong> You want deterministic offline desktop actions, fast-path routing, and read-back verification instead of primarily chat.</p>
+          </article>
+          <article class="card" id="anythingllm">
+            <h3>Quasnooze vs AnythingLLM</h3>
+            <p class="muted"><strong>AnythingLLM leads:</strong> Signed desktop installers, built-in model downloader, no-code agent builder, and strong RAG workspace UX.</p>
+            <p class="muted"><strong>Quasnooze fits better when:</strong> You require strict zero-telemetry-by-default (allowlist preview, <code>willSend: false</code>) and SHA-256 file undo.</p>
+          </article>
+          <article class="card" id="home-assistant">
+            <h3>Quasnooze vs Home Assistant Assist</h3>
+            <p class="muted"><strong>Home Assistant leads:</strong> Fully local smart-home voice pipeline (Wyoming Whisper + Piper + openWakeWord) for home automation.</p>
+            <p class="muted"><strong>Quasnooze fits better when:</strong> Your workflows focus on personal documents, desktop tasks, files, and developer verification rather than IoT devices.</p>
+          </article>
+        </div>
+        <p class="muted" style="margin-top:20px;font-size:13.5px">
+          Note: No external competitor has been hands-on benchmarked on identical hardware inside this sandbox. Full source notes live in
+          <a href="https://github.com/Quasynvo/Quasnooze/blob/main/docs/COMPETITIVE-FRONTIER.md" style="color:var(--cyan);text-decoration:underline">docs/COMPETITIVE-FRONTIER.md ↗</a>.
+        </p>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container">
+        <div class="footer-bottom" style="margin-top:0;border-top:0;padding-top:0">
+          <a href="../">← Back to Quasnooze home</a>
+          <button type="button" class="btn btn-sm btn-ghost" id="motion" aria-pressed="false">Reduce motion</button>
+        </div>
+      </div>
+    </footer>
+    <script type="module" src="../subpage.js"></script>
+  </body>
+</html>

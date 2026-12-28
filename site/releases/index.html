@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Releases &amp; Milestones — Quasnooze</title>
+    <meta name="description" content="Honest engineering milestone history and release readiness status for Quasnooze." />
+    <link rel="canonical" href="https://quasynvo.github.io/Quasnooze/releases/" />
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="../style.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Skip to main content</a>
+    <div class="sky" aria-hidden="true"></div>
+    <header class="site-header">
+      <div class="nav-inner">
+        <a class="wordmark" href="../"><img src="../assets/quasynvo-logo.png" width="36" height="36" alt="Quasynvo logo" /><span>Quasnooze<small>BY QUASYNVO</small></span></a>
+        <nav class="nav-links" aria-label="Main navigation">
+          <a class="nav-link" href="../">Home</a>
+          <a class="nav-link" href="../docs/">Docs</a>
+          <a class="nav-link" href="../roadmap/">Roadmap</a>
+          <a class="nav-link" href="../trust/">Trust</a>
+          <a class="nav-link" href="../community/">Community</a>
+        </nav>
+        <div class="nav-actions">
+          <button type="button" class="icon-btn" id="themeToggle" aria-pressed="false" aria-label="Switch theme">☀</button>
+          <a class="btn btn-sm btn-primary" href="../#setup">Get Quasnooze</a>
+        </div>
+      </div>
+    </header>
+
+    <main id="main-content" class="container">
+      <section class="sub-hero">
+        <div class="breadcrumb"><a href="../">Home</a> / Releases</div>
+        <h1>Shipping in the open, <em>with honest labels.</em></h1>
+        <p class="lead">
+          Current maturity: <span class="pill pill-warn">ENGINEERING_PREVIEW</span> · <code>v1.0.0</code> source checkout.
+          The npm publish pipeline is prepared and gated, and signed Windows installers remain pending — no release tag is claimed before verification.
+        </p>
+      </section>
+
+      <section class="section-tight">
+        <div class="grid-3" style="margin-bottom:24px">
+          <div class="card"><span class="pill pill-cyan">Source</span><h3 style="margin:10px 0 6px">Git checkout (main)</h3><p class="muted" style="font-size:13.6px">Recommended way to run Quasnooze today. Node.js 22+ required.</p></div>
+          <div class="card"><span class="pill pill-warn">Prepared</span><h3 style="margin:10px 0 6px">npm package</h3><p class="muted" style="font-size:13.6px">Provenance workflow, publish gate &amp; tarball smokes merged (#381). Release tag not yet pushed.</p></div>
+          <div class="card"><span class="pill pill-warn">Pending</span><h3 style="margin:10px 0 6px">Signed Windows installer</h3><p class="muted" style="font-size:13.6px">Beta packaging templates exist (#338); code signing &amp; hardware mic acceptance remain pending.</p></div>
+        </div>
+
+        <h2 style="font-size:1.65rem;margin-bottom:14px">Recent merged engineering milestones</h2>
+        <div id="releasesList" style="display:grid;gap:10px">
+          <a class="card" href="https://github.com/Quasynvo/Quasnooze/pull/386" style="display:flex;justify-content:space-between;align-items:center;gap:12px">
+            <div><strong>Redesign Quasnooze Living Intelligence product website with live verifier playground</strong><div class="muted" style="font-size:12.5px">Merged 2026-12-28</div></div>
+            <span class="pill pill-ok tabular">#386</span>
+          </a>
+        </div>
+        <div class="cta-row">
+          <a class="btn btn-sm" href="https://github.com/Quasynvo/Quasnooze/releases">GitHub Releases ↗</a>
+          <a class="btn btn-sm btn-ghost" href="https://github.com/Quasynvo/Quasnooze/blob/main/docs/RELEASING.md">docs/RELEASING.md ↗</a>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container">
+        <div class="footer-bottom" style="margin-top:0;border-top:0;padding-top:0">
+          <a href="../">← Back to Quasnooze home</a>
+          <button type="button" class="btn btn-sm btn-ghost" id="motion" aria-pressed="false">Reduce motion</button>
+        </div>
+      </div>
+    </footer>
+    <script type="module" src="../subpage.js"></script>
+  </body>
+</html>
