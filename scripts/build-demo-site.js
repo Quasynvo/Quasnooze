@@ -54,6 +54,8 @@ const ASSETS = [
   "favicon.svg",
   "favicon-32.png",
   "apple-touch-icon.png",
+  "verify-core.js",
+  "verify.js",
   "visualizer.css",
   "visualizer-demo.js",
   "visualizer.js",
@@ -100,6 +102,17 @@ const PAGES = [
     note: "STATIC PREVIEW · SYNTHETIC MOTION BY DEFAULT",
     detail:
       "The microphone stays off until you enable it, and samples never leave this page. Analysis is not transcription.",
+  },
+  {
+    from: "verify.html",
+    to: "verify.html",
+    preview: false,
+    title: "Quasnooze — interactive verification playground",
+    description:
+      "Replay 20 fault-injection cases and 4 clean baselines live through Quasnooze's zero-dependency read-back verification SDK core in your browser.",
+    note: "INTERACTIVE VERIFICATION · ZERO NETWORK REQUESTS",
+    detail:
+      "Runs the real verify-core.js SDK locally in your browser with synthetic read-back adapters. No model or external calls.",
   },
 ];
 

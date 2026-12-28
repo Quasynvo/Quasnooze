@@ -58,3 +58,18 @@ export function recommendOllamaModel({ totalMemBytes = 0, freeDiskBytes = null }
   };
 }
 
+/**
+ * Format a download-size estimate strictly for the model the user actually
+ * selected. Never displays a machine recommendation's download size for an
+ * unrelated custom model tag (issue #353).
+ */
+export function formatModelDownloadEstimate(selectedModel, recommended) {
+  const chosen = String(selectedModel || "").trim().toLowerCase();
+  const recModel = String(recommended?.model || "").trim().toLowerCase();
+  const gb = Number(recommended?.approxDownloadGb);
+  if (chosen && recModel && chosen === recModel && Number.isFinite(gb) && gb > 0) {
+    return `~${gb} GB`;
+  }
+  return "size unknown";
+}
+
