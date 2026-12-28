@@ -120,7 +120,7 @@ Use the [web panel or CLI](#surfaces-and-cli), the Windows companion, or connect
 The project’s verifier caught **20 of 20 injected faults** in its test fixtures. Run `node --test test/verify.test.js` to inspect those cases without downloading a model. These results describe the included examples. They do not estimate success on unfamiliar tasks.
 
 <details>
-<summary><strong>Benchmark results, sample sizes and reproduction commands</strong></summary>
+<summary><strong>Recorded benchmarks, sample sizes and reproduction commands</strong></summary>
 
 <img src="assets/results.svg" width="100%" alt="Bar chart of measured results: fast-path routing 31 of 31, conversation bench 60 of 60, verified execution 20 of 20, retrieval Recall@5 100%, speech command accuracy 100% clean, 75% accented, 66.7% noisy, 70.0% numbers-and-names (synthetic text, no microphone)" />
 
@@ -134,7 +134,7 @@ The project’s verifier caught **20 of 20 injected faults** in its test fixture
 | Retrieval — Recall@1 / Recall@5 · MRR@5 | **0.93 / 1.00 · 1.00** | 7 answerable + 3 no-answer queries | `node scripts/evaluate-retrieval.js` |
 | Speech command accuracy — clean / accented / noisy / numbers-&-names | **100% / 75.0% / 66.7% / 70.0%** | 48 synthetic text utterances | `npm run speech` |
 | Physical-microphone acceptance — Windows host | **withheld — not yet run on hardware** | 0 spoken trials | `npm run speech:hardware` |
-| Full regression suite | **1589/1589 passed** | 149 test files, `30 s | `node --test --test-concurrency=4` |
+| Full regression suite | **1589/1589 passed** | 149 test files, ~30 s | `node --test --test-concurrency=4` |
 
 [Methods and recorded results](docs/RESULTS.md) · [Conversation fixtures](docs/CONVERSATION-BENCH.md)
 
