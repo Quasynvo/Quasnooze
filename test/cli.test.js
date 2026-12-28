@@ -4,7 +4,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -117,5 +117,38 @@ test('seeded package excludes nested secrets/state and extracted CLI works offli
       env: { ...process.env, LLM_PROVIDER: 'mock', PINCH_DATA: join(fixture, 'state'), PINCH_WORKSPACE: fixture, PINCH_KEY: '' },
     });
     assert.ok(answer.stdout.trim().length > 0);
+
+    // The two headline commands must work from the extracted tarball exactly
+    // as an npm-installed user runs them: `quasnooze verify` (the 20-fault
+    // proof, no model) and the standalone verifier MCP server over stdio.
+    const proof = await execute(process.execPath, [packedBin, 'verify'], { timeout: 15_000 });
+    assert.match(proof.stdout, /20\/20 correct/);
+
+    const mcpBin = join(extracted, 'package', 'bin', 'verify-mcp.js');
+    const mcpReplies = await new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, [mcpBin], { timeout: 10_000 });
+      let buffer = '';
+      const lines = [];
+      child.stdout.setEncoding('utf8');
+      child.stdout.on('data', (chunk) => {
+        buffer += chunk;
+        let idx;
+        while ((idx = buffer.indexOf('\n')) >= 0) {
+          const line = buffer.slice(0, idx).trim();
+          buffer = buffer.slice(idx + 1);
+          if (line) lines.push(JSON.parse(line));
+        }
+      });
+      child.on('error', reject);
+      child.on('close', () => resolve(lines));
+      child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }) + '\n');
+      child.stdin.write(JSON.stringify({
+        jsonrpc: '2.0', id: 2, method: 'tools/call',
+        params: { name: 'verify_calculation', arguments: { expression: '2+2', reportedOutput: '5' } },
+      }) + '\n');
+      child.stdin.end();
+    });
+    assert.equal(mcpReplies.find((r) => r.id === 1)?.result?.serverInfo?.name, 'quasnooze-verifier');
+    assert.equal(mcpReplies.find((r) => r.id === 2)?.result?.structuredContent?.status, 'contradicted');
   } finally { rmSync(fixture, { recursive: true, force: true }); }
 });

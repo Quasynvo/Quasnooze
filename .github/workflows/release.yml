@@ -70,6 +70,11 @@ jobs:
     needs: verify
     if: ${{ vars.NPM_PUBLISH == 'on' }}
     runs-on: ubuntu-latest
+    # id-token: write is required for npm provenance (--provenance below);
+    # it is scoped to this job only. See docs/RELEASING.md.
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -80,7 +85,16 @@ jobs:
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
 
+      - name: Tag must match package.json version
+        run: |
+          PKG_VERSION=$(node -p "JSON.parse(require('node:fs').readFileSync('package.json','utf8')).version")
+          if [ "$GITHUB_REF_NAME" != "v$PKG_VERSION" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $PKG_VERSION (expected v$PKG_VERSION). Bump the version or retag — refusing to publish a mismatched release."
+            exit 1
+          fi
+          echo "Tag matches package.json version $PKG_VERSION."
+
       - name: "Publish to npm (opt-in: set the NPM_PUBLISH variable and NPM_TOKEN secret)"
-        run: npm publish --access public
+        run: npm publish --access public --provenance
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
