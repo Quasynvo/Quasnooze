@@ -9,7 +9,8 @@ and it does that inside a hand-recorded program.
 Here it is per action, in a conversation, with the result carried into the reply.
 
 ```bash
-node --test test/verify.test.js
+node --test test/verify.test.js   # the fault-injection suite
+node scripts/verify-demo.js       # the same 20 verdicts as a table (or: quasnooze verify)
 ```
 
 ---
@@ -62,7 +63,7 @@ lie. The count and the verdicts are the evidence:
 | task that is in the list | `verified` |
 | task that never landed | `contradicted` |
 | task whose title was changed | `contradicted` |
-| task already marked done | `verified` |
+| only an old done task matches | `contradicted` (an already-completed task must not verify a new `add_task`) |
 | reminder that is pending | `verified` |
 | reminder that was never stored | `contradicted` |
 | reminder whose text was altered | `contradicted` |
@@ -152,3 +153,40 @@ node --test test/agent-receipts.test.js
 What this is **not**: it is not a plan executor, and it does not stop a plan when
 an action is contradicted — that belongs to the compiled-skill replay in
 `skill-01`. It checks the *answer*, not the sequencing.
+
+## 8. The standalone verifier (MCP)
+
+Everything above runs inside Quasnooze. The read-back does not have to:
+
+```bash
+quasnooze verify-mcp   # from a checkout: node bin/verify-mcp.js
+```
+
+`quasnooze verify-mcp` (`src/verifier-mcp.js`) is a zero-dependency MCP server
+over stdio. Any MCP-compatible agent can point at it and ask, after its own tool
+call, *"did that actually happen?"* — and get the same three states back:
+
+| MCP tool | Independent read-back |
+|---|---|
+| `verify_file_write` | reads the file and compares byte-for-byte; paths outside the workspace — including symlink escapes — are `contradicted` |
+| `verify_calculation` | recomputes the arithmetic expression (no `eval`) and compares |
+| `verify_task_exists` | looks up the exact title in `tasks.json` |
+| `verify_reminder` | requires a *pending* reminder with the exact text |
+| `verify_fact` | requires an active (non-superseded) fact in `memory.json` |
+| `verify_status` | lists the tools and the three-state vocabulary |
+
+```json
+{
+  "mcpServers": {
+    "quasnooze-verifier": { "command": "quasnooze", "args": ["verify-mcp"] }
+  }
+}
+```
+
+Store tools take `dataDir` (the folder containing `tasks.json` et al.), or a
+`workspaceRoot` whose `data/` folder is searched. A store that cannot be found
+or parsed is **`unverified`**, not `contradicted`: pointing the checker at the
+wrong directory proves nothing about the claim. The server only reads — it never
+writes, and a read-back that throws is `unverified`, never `verified`.
+
+Reproduce: `node --test test/verifier-mcp.test.js`.
