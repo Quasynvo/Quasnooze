@@ -7,9 +7,13 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 const { matchFastIntent } = await import("../src/fast-path.js");
 const { parseWhen } = await import("../src/timeparse.js");
+
+// Expanded labelled corpus (author-written; see the fixture's `about`).
+const corpus = JSON.parse(readFileSync(new URL("../test-fixtures/indic-fast-path-corpus.json", import.meta.url), "utf8"));
 
 const POSITIVES = [
   // clock — Tamil (Tanglish + native)
@@ -58,6 +62,13 @@ test("Tamil/Hindi deterministic phrasings route to the same allowlist", () => {
       missed.push(`${text} → ${JSON.stringify(match)} (expected ${intent} ${JSON.stringify(args)})`);
     }
   }
+  for (const item of corpus.items) {
+    if (!item.intent) continue;
+    const match = matchFastIntent(item.text);
+    if (match?.name !== item.intent || JSON.stringify(match?.args) !== JSON.stringify(item.args)) {
+      missed.push(`${item.text} → ${JSON.stringify(match)} (expected ${item.intent} ${JSON.stringify(item.args)})`);
+    }
+  }
   assert.deepEqual(missed, [], "Indic coverage regressed");
 });
 
@@ -74,6 +85,20 @@ test("canonicalised reminder times parse on the existing verified remind path", 
   assert.ok(parsedTomorrow, "tomorrow-morning canonical phrase refused");
   assert.equal(parsedTomorrow.at.getDate(), 16);
   assert.equal(parsedTomorrow.at.getHours(), 9);
+
+  // Weekday canonicalisations from the corpus must land on the right day:
+  // 2026-01-15 is a Thursday, so 2026-01-16 is Friday, 2026-01-19 Monday.
+  const weekdayCases = [
+    ["friday morning at 9", 16, 9],
+    ["this friday", 16, 9],
+    ["next monday", 19, 9],
+  ];
+  for (const [when, day, hour] of weekdayCases) {
+    const parsedWeekday = parseWhen(when, now);
+    assert.ok(parsedWeekday, `parseWhen(${JSON.stringify(when)}) refused`);
+    assert.equal(parsedWeekday.at.getDate(), day, `${when} should land on Jan ${day}`);
+    assert.equal(parsedWeekday.at.getHours(), hour, `${when} should be at ${hour}:00`);
+  }
 });
 
 const NEGATIVES = [
@@ -91,6 +116,11 @@ test("ambiguous Indic phrasings fall through instead of guessing", () => {
   for (const [text, why] of NEGATIVES) {
     const match = matchFastIntent(text);
     if (match) wrong.push(`${text} → ${match.name} (${why})`);
+  }
+  for (const item of corpus.items) {
+    if (item.intent) continue;
+    const match = matchFastIntent(item.text);
+    if (match) wrong.push(`${item.text} → ${match.name} (${item.why ?? "corpus negative"})`);
   }
   assert.deepEqual(wrong, []);
 });

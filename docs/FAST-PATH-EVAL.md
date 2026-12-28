@@ -162,3 +162,43 @@ node scripts/evaluate-fast-path-latency.js --check
 - **Latency is not the same as felt latency.** A 4 ms answer still waits for the
   microphone to stop listening and for the browser to paint. The end-to-end voice
   budget is `voice-01`'s, not this document's.
+
+## 7. Indic fast path (Tamil/Hindi, 2026-12-28)
+
+`src/indic-fast-path.js` routes the same closed allowlist for Tamil/Hindi
+turns — native script and Tanglish/Hinglish — wired into the same matcher.
+This expansion added weekday reminders ("velli kaalai 9 mani ku … remind
+pannu", "அடுத்த திங்கள் … நினைவூட்டு", "agle somvaar … remind karo"),
+spoken-word arithmetic ("rendu plus rendu evlo", "do guna teen kitna hota
+hai"; whole-expression parses only), and broader clock/list/task shapes.
+Reminder times canonicalise to English phrases the verified `remind` tool
+already parses, so no new time semantics exist. Hedged (`shayad`,
+`oru vela`) and negated (`… remind pannu venam`) phrasings are disqualified
+and fall through, like their English neighbours.
+
+Reproduce it:
+
+```bash
+node scripts/evaluate-indic-fast-path.js   # or: npm run evaluate:indic
+```
+
+Measured on this machine (2026-12-28), corpus
+[`test-fixtures/indic-fast-path-corpus.json`](../test-fixtures/indic-fast-path-corpus.json)
+— 64 labelled utterances (50 positives, 14 negatives):
+
+| | count | result |
+|---|---|---|
+| deterministic phrasings | 50 | **50 matched** (100%, exact args) |
+| neighbouring phrasings that must not match | 14 | **0 wrong routes** |
+| matcher decision (in-process) | **p50 ≈ 0.13 ms** | single run, this machine |
+
+By intent: `time_now` 15/15, `calculator` 9/9, `add_task` 5/5, `remind`
+11/11, `list_tasks` 7/7, `list_reminders` 3/3. By intended locale:
+Tamil 30/30, Hindi 20/20.
+
+The §6 caveats apply unchanged, and the fixture's `about` field says so:
+this corpus is author-written, not collected transcripts. It proves the
+rules fire as specified on the phrasings included; it does not estimate
+how often a stranger phrases "what time is it" differently in Tanglish.
+Real, consented transcripts re-labelled by someone who did not write the
+matcher remain the next step.

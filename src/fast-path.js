@@ -91,6 +91,8 @@ function disqualify(text) {
   if (/\b(?:actually no|wait no|ignore that|never\s*mind|scratch that|cancel that)\b/i.test(text)) return REJECT.MULTI_CLAUSE;
   // Speculative/hedged phrasing ("maybe", "if free") should be clarified by the model, not silently committed.
   if (/\b(?:maybe|perhaps|if\s+(?:i'?m\s+)?free)\b/i.test(text)) return REJECT.MULTI_CLAUSE;
+  // Indic hedges ("shayad", "oru vela" = maybe) get the same treatment.
+  if (/\b(?:shayad|shaayad|oru\s+vela)\b/i.test(text) || /(?:शायद)/.test(text)) return REJECT.MULTI_CLAUSE;
   // Slash commands are handled before the model; never shadow them.
   if (text.startsWith("/")) return REJECT.SLASH;
   return null;
