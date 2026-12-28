@@ -135,4 +135,45 @@ async function loadHardware() {
   }
 }
 
+async function loadCapabilities() {
+  try {
+    const res = await fetch("/api/capabilities", { headers: apiHeaders() });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    const s = data.summary;
+    setBadge($("capsBadge"), "warn", `${s.total} modules · ${s.maturity}`);
+    const lines = [
+      `maturity=${s.maturity}, productionReady=${s.productionReady}`,
+      `hardwareValidated=${s.hardwareValidatedCount}/${s.total}, defaultCloudEgress=${s.defaultCloudEgressCount}`,
+      "",
+      ...data.capabilities.map((c) => `[${c.status}] ${c.id} (${c.issue}) -> ${c.module}`),
+    ];
+    $("capsOut").textContent = lines.join("\n");
+  } catch (err) {
+    setBadge($("capsBadge"), "bad", "Error");
+    $("capsOut").textContent = err.message;
+  }
+}
+
+async function loadTelemetryPreview() {
+  try {
+    const res = await fetch("/api/telemetry/preview", { headers: apiHeaders() });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    setBadge($("telBadge"), data.willSend ? "bad" : "ok", data.willSend ? "ACTIVE" : "DISABLED — local only");
+    $("telOut").textContent = JSON.stringify({
+      willSend: data.willSend,
+      destination: data.destination,
+      byteLength: data.byteLength,
+      sha256: data.sha256,
+      payload: data.payload,
+    }, null, 2);
+  } catch (err) {
+    setBadge($("telBadge"), "bad", "Error");
+    $("telOut").textContent = err.message;
+  }
+}
+
 loadHardware();
+loadCapabilities();
+loadTelemetryPreview();

@@ -1149,10 +1149,14 @@ function readJsonFile(filePath, fallback) {
     await trustPage.locator('#localeSelect').selectOption('hi-IN');
     await trustPage.locator('#runLocaleBtn').click();
     await trustPage.locator('#localeBadge').getByText('NEGATED', { exact: true }).waitFor();
+    await trustPage.locator('#capsBadge').getByText(/modules/i).waitFor();
+    assert.match(await trustPage.locator('#capsOut').textContent(), /productionReady=false/);
+    await trustPage.locator('#telBadge').getByText('DISABLED — local only', { exact: true }).waitFor();
+    assert.match(await trustPage.locator('#telOut').textContent(), /"willSend":\s*false/);
     if (screenshotDir) await trustPage.screenshot({ path: path.join(screenshotDir, 'e2e-trust-center.png'), fullPage: false });
     await trustPage.close();
     activePage = chat;
-    passed.push('Trust Center: /trust-center.html verified all 6 live panels (hardware tier, recovery plan, cloud preview, unsigned skill, sync conflict dry-run, hi-IN negation guard)');
+    passed.push('Trust Center: /trust-center.html verified all 8 live panels (hardware tier, recovery plan, cloud preview, unsigned skill, sync conflict dry-run, hi-IN negation guard, capability registry, zero-upload telemetry preview)');
 
     assert.deepEqual(errors, [], `pageerrors: ${errors.join('; ')}`);
     await context.tracing.stop();
