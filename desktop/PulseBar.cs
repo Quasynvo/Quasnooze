@@ -327,8 +327,8 @@ public sealed class QuasnoozePulseBar : Form {
                 Show();
             }
             if (!TickTimer.Enabled) TickTimer.Start();
-        } else if (Visible) {
-            if (!TickTimer.Enabled) TickTimer.Start();
+        } else if (Visible && !TickTimer.Enabled) {
+            TickTimer.Start();
         }
     }
 
