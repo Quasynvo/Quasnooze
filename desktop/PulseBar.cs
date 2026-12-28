@@ -566,7 +566,7 @@ public sealed class QuasnoozePulseBar : Form {
         }
     }
 
-    static void PaintChip(Graphics g, Rectangle rect, string label, Color color, bool hovered, bool emphasize) {
+    void PaintChip(Graphics g, Rectangle rect, string label, Color color, bool hovered, bool emphasize) {
         int alphaBg = hovered ? 62 : (emphasize ? 34 : 18);
         int alphaBorder = hovered ? 220 : (emphasize ? 140 : 85);
         using (GraphicsPath p = CreateRoundRect(rect, 7))
