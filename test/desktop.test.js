@@ -230,6 +230,18 @@ test("native recognizer reports rejection, default-input problems and completion
   const doctor=readFileSync(new URL('../desktop/SpeechDoctor.cs', import.meta.url),'utf8');
   assert.ok(doctor.includes('QuasnoozeCompanion.LoadCaptureGrammars(rec, info.Culture)'));
   assert.ok(doctor.includes('QuasnoozeCompanion.LoadCaptureGrammars(engine, info.Culture)'));
+  const ribbon = readFileSync(new URL('../desktop/PulseBar.cs', import.meta.url), 'utf8');
+  const winScript = readFileSync(new URL('../desktop/windows.ps1', import.meta.url), 'utf8');
+  assert.ok(winScript.includes("'PulseBar.cs'"), 'windows.ps1 must compile PulseBar.cs');
+  assert.ok(ribbon.includes('WS_EX_NOACTIVATE') && ribbon.includes('WS_EX_TOOLWINDOW') && ribbon.includes('ShowWithoutActivation'),
+    'Signal Ribbon must never steal keyboard focus');
+  assert.ok(ribbon.includes('RibbonLogic.SelfTest()') || source.includes('Quasnooze.RibbonLogic.SelfTest()'));
+  assert.ok(source.includes('Quasnooze.RibbonLogic.SelfTest()'));
+  assert.ok(source.includes('PulseRibbon.SetState(') && source.includes('PulseRibbon.SetAudioLevel('));
+  assert.ok(source.includes('Phase("speaking", spoken)'));
+  // Security invariant: Allow.Visible must be set before Phase() updates the floating approval ribbon.
+  const approvalCase = source.slice(source.indexOf('case "approval":'), source.indexOf('case "reply":'));
+  assert.ok(approvalCase.indexOf('Allow.Visible') < approvalCase.indexOf('Phase("permission required"'));
   assert.ok(source.includes('if (!WantWake || Working || Quitting || CurrentPrompt != null) return;'));
   assert.ok(source.includes('if (WantWake && !Working && !Quitting && CurrentPrompt == null)'));
   assert.ok(source.includes('Window.Show(); Window.Activate();'));

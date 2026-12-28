@@ -97,6 +97,7 @@ if (-not (Test-Path $compiler)) { throw "The .NET Framework C# compiler is requi
 $assemblyPath = Join-Path ([System.IO.Path]::GetTempPath()) ('QuasnoozeCompanion-' + [guid]::NewGuid().ToString('N') + '.dll')
 $sources = @(
     (Join-Path $PSScriptRoot 'Companion.cs')
+    (Join-Path $PSScriptRoot 'PulseBar.cs')
     (Join-Path $PSScriptRoot 'ScreenOcr.cs')
     (Join-Path $PSScriptRoot 'SpeechDoctor.cs')
     (Join-Path $PSScriptRoot 'VoiceHardware.cs')

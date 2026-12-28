@@ -229,9 +229,33 @@
           </div>
 
           <div class="tab-bar" role="group" aria-label="Silent voice command previews">
+            <button type="button" class="tab-btn" data-voice-demo="armed" aria-pressed="false">Standby</button>
             <button type="button" class="tab-btn" data-voice-demo="wake" aria-pressed="true">“Hey Quasnooze”</button>
             <button type="button" class="tab-btn" data-voice-demo="time" aria-pressed="false">“What time is it?”</button>
+            <button type="button" class="tab-btn" data-voice-demo="working" aria-pressed="false">Working</button>
             <button type="button" class="tab-btn" data-voice-demo="open" aria-pressed="false">“Save meeting.txt”</button>
+          </div>
+          <div class="ribbon-stage" aria-label="Interactive preview of the Quasnooze Signal Ribbon floating desktop indicator">
+            <div class="signal-ribbon" id="signalRibbon" data-mode="listening" role="status" aria-live="polite">
+              <div class="ribbon-aperture" aria-hidden="true">
+                <span class="ribbon-arc"></span>
+                <span class="ribbon-core"></span>
+              </div>
+              <div class="ribbon-copy">
+                <div class="ribbon-title" id="ribbonTitle">LISTENING LOCALLY</div>
+                <div class="ribbon-detail" id="ribbonDetail">Hey Quasnooze — listening without stealing focus…</div>
+              </div>
+              <div class="ribbon-wave" id="ribbonWave" aria-hidden="true">
+                <span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+              </div>
+              <div class="ribbon-chips" id="ribbonChips">
+                <span class="ribbon-chip ribbon-chip-stop" id="ribbonStop" hidden>Stop</span>
+                <span class="ribbon-chip ribbon-chip-allow" id="ribbonAllow" hidden>Allow</span>
+                <span class="ribbon-chip ribbon-chip-deny" id="ribbonDeny" hidden>Deny</span>
+                <span class="ribbon-chip" id="ribbonDeck">Deck</span>
+              </div>
+            </div>
+            <p class="ribbon-caption">Original <strong>Signal Ribbon</strong> desktop overlay (<code>desktop/PulseBar.cs</code>) — docks softly at top-center, never steals focus, renders live Windows mic energy, and uses 0% CPU when muted.</p>
           </div>
           <div class="callout" id="voiceDemoOut" role="status" style="margin-top:12px">
             Listening… (silent preview) — Local System.Speech wakes on “Hey Quasnooze” on Windows when unmuted. Zero cloud fallback.

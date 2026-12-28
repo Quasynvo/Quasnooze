@@ -724,9 +724,66 @@ const CMDK_ITEMS = [
 
 // Interactive "Hey Quasnooze" silent voice simulation
 const VOICE_DEMOS = {
-  wake: { phase: "listening", status: "Listening… (silent preview)", note: "Local System.Speech wakes on 'Hey Quasnooze' on Windows when unmuted. Zero cloud fallback." },
-  time: { phase: "speaking", status: "Speaking: “It’s 9:14 AM.”", note: "4.3 ms deterministic fast path (EN / TA / HI) — skipped waking Ollama." },
-  open: { phase: "thinking", status: "Checked tier: READ / ACT", note: "Safe read-only lookups run smoothly. File writes & system commands still require explicit click approval — a spoken “yes” cannot bypass them." },
+  armed: {
+    mode: "armed",
+    phase: "idle",
+    title: "HEY QUASNOOZE · READY",
+    detail: "Compact privacy indicator while local wake is armed.",
+    status: "Standby — local wake armed",
+    note: "A slim top-center indicator confirms the mic is armed. Zero cloud streaming; hides completely when muted.",
+    stop: false,
+    allow: false,
+    deny: false,
+    deck: true,
+  },
+  wake: {
+    mode: "listening",
+    phase: "listening",
+    title: "LISTENING LOCALLY",
+    detail: "Hey Quasnooze — listening without stealing focus…",
+    status: "Listening… (silent preview)",
+    note: "Single-utterance “Hey Quasnooze, <command>” wakes locally on Windows without forcing a pause. Zero cloud fallback.",
+    stop: false,
+    allow: false,
+    deny: false,
+    deck: true,
+  },
+  working: {
+    mode: "working",
+    phase: "thinking",
+    title: "WORKING",
+    detail: "Running local tool chain with read-back check…",
+    status: "Working — Ice Blue phase scanner",
+    note: "Shows live progress and a one-click Stop button without pulling focus from your active app.",
+    stop: true,
+    allow: false,
+    deny: false,
+    deck: true,
+  },
+  time: {
+    mode: "speaking",
+    phase: "speaking",
+    title: "SPEAKING",
+    detail: "“It’s 9:14 AM.” · 4.3 ms local fast path",
+    status: "Speaking: “It’s 9:14 AM.”",
+    note: "4.3 ms deterministic fast path (EN / TA / HI) — skipped waking Ollama. Click Stop anytime for instant barge-in.",
+    stop: true,
+    allow: false,
+    deny: false,
+    deck: true,
+  },
+  open: {
+    mode: "approval",
+    phase: "thinking",
+    title: "ACTION REQUIRES APPROVAL",
+    detail: "Write meeting.txt in workspace (explicit click required)",
+    status: "Checked tier: WRITE / APPROVAL",
+    note: "File writes & risky commands require clicking Allow or Deny on the desktop ribbon — a spoken “yes” can never approve them.",
+    stop: false,
+    allow: true,
+    deny: true,
+    deck: false,
+  },
 };
 for (const btn of document.querySelectorAll("[data-voice-demo]")) {
   btn.addEventListener("click", () => {
@@ -735,6 +792,14 @@ for (const btn of document.querySelectorAll("[data-voice-demo]")) {
     const engine = $("voiceEngine");
     if (engine) engine.dataset.phase = spec.phase;
     voiceMotion?.setState(spec.phase);
+    const ribbon = $("signalRibbon");
+    if (ribbon) ribbon.dataset.mode = spec.mode;
+    if ($("ribbonTitle")) $("ribbonTitle").textContent = spec.title;
+    if ($("ribbonDetail")) $("ribbonDetail").textContent = spec.detail;
+    if ($("ribbonStop")) $("ribbonStop").hidden = !spec.stop;
+    if ($("ribbonAllow")) $("ribbonAllow").hidden = !spec.allow;
+    if ($("ribbonDeny")) $("ribbonDeny").hidden = !spec.deny;
+    if ($("ribbonDeck")) $("ribbonDeck").hidden = !spec.deck;
     if ($("phaseCopy")) $("phaseCopy").textContent = spec.status;
     if ($("voiceDemoOut")) $("voiceDemoOut").textContent = `${spec.status} — ${spec.note}`;
     for (const b of document.querySelectorAll("[data-voice-demo]")) {
