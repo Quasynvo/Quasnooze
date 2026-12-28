@@ -17,6 +17,28 @@ import os from "node:os";
 import { performance } from "node:perf_hooks";
 import { localEvalFetch, serializeEvaluationReport } from "./eval-http.js";
 
+function printHelp() {
+  console.log(`Usage: npm run benchmark:real -- [options]
+       node scripts/benchmark-real.js [options]
+
+Run the Quasnooze Ollama performance and intelligence benchmark.
+
+Options:
+  --url <url>        Ollama base URL (default: $OLLAMA_URL or http://127.0.0.1:11434)
+  --model <name>     Ollama model name (default: $OLLAMA_MODEL or qwen3:4b)
+  --fixture          Run offline fixture checks without Ollama (not real-model evidence)
+  --json             Output the report as JSON
+  --out <path>       Write the JSON report to a file
+  --timeout-ms <ms>  Per-request timeout in ms (min: 1000, default: 60000)
+  -h, --help         Show this help message and exit
+
+Examples:
+  npm run benchmark:real -- --fixture
+  npm run benchmark:real -- --fixture --json
+  npm run benchmark:real -- --model qwen3:8b
+  npm run benchmark:real -- --json --out benchmark-real.json`);
+}
+
 function parseArgs(argv) {
   const opts = {
     url: (process.env.OLLAMA_URL || "http://127.0.0.1:11434").replace(/\/+$/, ""),
@@ -25,10 +47,12 @@ function parseArgs(argv) {
     json: false,
     out: "",
     timeoutMs: 60_000,
+    help: false,
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === "--url" && argv[i + 1]) opts.url = argv[++i].replace(/\/+$/, "");
+    if (a === "--help" || a === "-h") opts.help = true;
+    else if (a === "--url" && argv[i + 1]) opts.url = argv[++i].replace(/\/+$/, "");
     else if (a === "--model" && argv[i + 1]) opts.model = argv[++i];
     else if (a === "--fixture") opts.fixture = true;
     else if (a === "--json") opts.json = true;
@@ -313,6 +337,10 @@ function fixtureReply(scenario) {
 
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
+  if (opts.help) {
+    printHelp();
+    return;
+  }
   const env = {
     commit: gitCommit(),
     timestamp: new Date().toISOString(),
