@@ -217,6 +217,49 @@
         </div>
       </section>
 
+      <!-- Voice-First System Assistant ("Hey Quasnooze") -->
+      <section id="voice-assistant" class="section section-divider">
+        <div class="container">
+          <div class="section-head">
+            <div class="section-kicker"><i></i> Voice-First Control</div>
+            <h2>Say “Hey Quasnooze.”<br />Watch it act — and prove it.</h2>
+            <p>
+              Designed for hands-free desktop help like Hey Siri or OK Google, built locally with the safety of explicit approvals and read-back verification.
+            </p>
+          </div>
+
+          <div class="tab-bar" role="group" aria-label="Silent voice command previews">
+            <button type="button" class="tab-btn" data-voice-demo="wake" aria-pressed="true">“Hey Quasnooze”</button>
+            <button type="button" class="tab-btn" data-voice-demo="time" aria-pressed="false">“What time is it?”</button>
+            <button type="button" class="tab-btn" data-voice-demo="open" aria-pressed="false">“Save meeting.txt”</button>
+          </div>
+          <div class="callout" id="voiceDemoOut" role="status" style="margin-top:12px">
+            Listening… (silent preview) — Local System.Speech wakes on “Hey Quasnooze” on Windows when unmuted. Zero cloud fallback.
+          </div>
+
+          <div class="voice-loop">
+            <div class="voice-step"><span class="mono" style="color:var(--emerald);font-size:11px">01 · WAKE</span><strong>Hey Quasnooze</strong><small>Starts muted. Opt in once via <code>npm run desktop</code>.</small></div>
+            <div class="voice-step"><span class="mono" style="color:var(--ice);font-size:11px">02 · ROUTE</span><strong>Fast or local AI</strong><small>4.3 ms EN/TA/HI fast path or local Ollama.</small></div>
+            <div class="voice-step"><span class="mono" style="color:var(--amber);font-size:11px">03 · GATE</span><strong>Risk check</strong><small>Spoken “yes” never approves risky writes.</small></div>
+            <div class="voice-step"><span class="mono" style="color:var(--ice);font-size:11px">04 · ACT</span><strong>System tools</strong><small>Files, reminders, search, undo, apps.</small></div>
+            <div class="voice-step"><span class="mono" style="color:var(--emerald);font-size:11px">05 · VERIFY</span><strong>Read-back proof</strong><small>Speaks Verified, Contradicted, or Unverified.</small></div>
+          </div>
+
+          <div class="grid-2" style="margin-top:18px">
+            <article class="card">
+              <span class="pill pill-ok">SHIPPED TODAY</span>
+              <h3 style="margin-top:10px">Real local Windows wake phrase</h3>
+              <p><code>desktop/Companion.cs</code> runs local <code>System.Speech</code> wake-word listening for <strong>“Hey Quasnooze”</strong> with zero silent cloud fallback, mute-on-start privacy, EN/TA/HI text fast path, 36 registered capabilities, and read-back verification.</p>
+            </article>
+            <article class="card">
+              <span class="pill pill-warn">ROADMAP · HONEST LIMITS</span>
+              <h3 style="margin-top:10px">Closing the gap to Jarvis / Copilot / OpenClaw</h3>
+              <p>Next milestones: real-microphone hardware acceptance (<code>docs/VOICE-HARDWARE-V1.md</code>, currently withheld), local neural STT (Whisper/Sherpa) for noisy &amp; Indian-language speech, macOS/Linux wake-word daemon, and supervised GUI automation.</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
       <!-- 04 · Signature WOW: Scroll-Driven Exploded 6-Layer AI Architecture -->
       <section id="architecture" class="section section-divider arch-scroll-track">
         <div class="arch-sticky">
@@ -451,37 +494,37 @@
 
             <div class="flow-panel">
               <svg class="flow-svg" viewBox="0 0 620 260" role="img" aria-label="Interactive data flow boundary diagram">
-                <rect x="12" y="16" width="320" height="228" rx="14" fill="rgba(77,255,181,0.05)" stroke="rgba(77,255,181,0.34)" stroke-dasharray="5 4" />
-                <text x="28" y="40" fill="#4dffb5" font-size="11" font-family="monospace" font-weight="700">ON YOUR COMPUTER (LOCAL)</text>
+                <rect x="12" y="16" width="320" height="228" rx="14" class="svg-local-zone" stroke-dasharray="5 4" />
+                <text x="28" y="40" class="svg-label-local" font-size="11" font-family="monospace" font-weight="700">ON YOUR COMPUTER (LOCAL)</text>
 
-                <rect x="380" y="16" width="228" height="228" rx="14" fill="rgba(255,255,255,0.02)" stroke="rgba(255,255,255,0.14)" stroke-dasharray="5 4" id="extBoundary" />
-                <text x="396" y="40" fill="#8b94a3" font-size="11" font-family="monospace" font-weight="700" id="extBoundaryLabel">EXTERNAL (OFF)</text>
+                <rect x="380" y="16" width="228" height="228" rx="14" class="svg-ext-zone" stroke-dasharray="5 4" id="extBoundary" />
+                <text x="396" y="40" class="svg-label-muted" font-size="11" font-family="monospace" font-weight="700" id="extBoundaryLabel">EXTERNAL (OFF)</text>
 
-                <rect x="34" y="96" width="120" height="68" rx="10" fill="#141619" stroke="#4dffb5" />
-                <text x="94" y="126" text-anchor="middle" fill="#f3f5f7" font-size="13" font-weight="600">Quasnooze</text>
-                <text x="94" y="146" text-anchor="middle" fill="#8b94a3" font-size="10.5" font-family="monospace">Control Room</text>
+                <rect x="34" y="96" width="120" height="68" rx="10" class="svg-node is-local" />
+                <text x="94" y="126" text-anchor="middle" class="svg-label" font-size="13" font-weight="600">Quasnooze</text>
+                <text x="94" y="146" text-anchor="middle" class="svg-label-muted" font-size="10.5" font-family="monospace">Control Room</text>
 
-                <rect x="196" y="64" width="114" height="48" rx="9" fill="#141619" stroke="rgba(77,255,181,0.45)" />
-                <text x="253" y="92" text-anchor="middle" fill="#f3f5f7" font-size="12">Ollama + RAG</text>
+                <rect x="196" y="64" width="114" height="48" rx="9" class="svg-node is-local" />
+                <text x="253" y="92" text-anchor="middle" class="svg-label" font-size="12">Ollama + RAG</text>
 
-                <rect x="196" y="148" width="114" height="48" rx="9" fill="#141619" stroke="rgba(77,255,181,0.45)" />
-                <text x="253" y="176" text-anchor="middle" fill="#f3f5f7" font-size="12">Files &amp; Voice</text>
+                <rect x="196" y="148" width="114" height="48" rx="9" class="svg-node is-local" />
+                <text x="253" y="176" text-anchor="middle" class="svg-label" font-size="12">Files &amp; Voice</text>
 
                 <line x1="154" y1="118" x2="196" y2="88" stroke="#4dffb5" stroke-width="2" />
                 <line x1="154" y1="142" x2="196" y2="172" stroke="#4dffb5" stroke-width="2" id="lineVoice" opacity="0.5" />
 
-                <rect x="404" y="60" width="180" height="44" rx="9" fill="#141619" stroke="rgba(255,255,255,0.12)" id="nodeCloud" />
-                <text x="494" y="86" text-anchor="middle" fill="#8b94a3" font-size="12" id="textCloud">Cloud Model API</text>
+                <rect x="404" y="60" width="180" height="44" rx="9" class="svg-node" id="nodeCloud" />
+                <text x="494" y="86" text-anchor="middle" class="svg-label-muted" font-size="12" id="textCloud">Cloud Model API</text>
 
-                <rect x="404" y="114" width="180" height="44" rx="9" fill="#141619" stroke="rgba(255,255,255,0.12)" id="nodeSearch" />
-                <text x="494" y="140" text-anchor="middle" fill="#8b94a3" font-size="12" id="textSearch">Web Search</text>
+                <rect x="404" y="114" width="180" height="44" rx="9" class="svg-node" id="nodeSearch" />
+                <text x="494" y="140" text-anchor="middle" class="svg-label-muted" font-size="12" id="textSearch">Web Search</text>
 
-                <rect x="404" y="168" width="180" height="44" rx="9" fill="#141619" stroke="rgba(255,255,255,0.12)" id="nodeMsg" />
-                <text x="494" y="194" text-anchor="middle" fill="#8b94a3" font-size="12" id="textMsg">Messaging Apps</text>
+                <rect x="404" y="168" width="180" height="44" rx="9" class="svg-node" id="nodeMsg" />
+                <text x="494" y="194" text-anchor="middle" class="svg-label-muted" font-size="12" id="textMsg">Messaging Apps</text>
 
-                <line x1="310" y1="88" x2="404" y2="82" stroke="#f5b971" stroke-width="2" stroke-dasharray="4 4" id="lineCloud" opacity="0.12" />
-                <line x1="310" y1="128" x2="404" y2="136" stroke="#f5b971" stroke-width="2" stroke-dasharray="4 4" id="lineSearch" opacity="0.12" />
-                <line x1="310" y1="168" x2="404" y2="190" stroke="#f5b971" stroke-width="2" stroke-dasharray="4 4" id="lineMsg" opacity="0.12" />
+                <line x1="310" y1="88" x2="404" y2="82" stroke="#f5b971" stroke-width="2" stroke-dasharray="4 4" id="lineCloud" opacity="0.14" />
+                <line x1="310" y1="128" x2="404" y2="136" stroke="#f5b971" stroke-width="2" stroke-dasharray="4 4" id="lineSearch" opacity="0.14" />
+                <line x1="310" y1="168" x2="404" y2="190" stroke="#f5b971" stroke-width="2" stroke-dasharray="4 4" id="lineMsg" opacity="0.14" />
               </svg>
 
               <div class="callout" style="margin:0" id="privacySummary" role="status">
@@ -755,6 +798,7 @@
       </div>
     </div>
 
+    <div class="cr-toast" id="crToast" role="status" aria-live="polite"></div>
     <script type="module" src="app.js"></script>
   </body>
 </html>

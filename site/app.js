@@ -26,10 +26,64 @@ function clear(node) {
   while (node.firstChild) node.removeChild(node.firstChild);
 }
 
-// ── Motion state & Voice Engine indicator ─────────────────────────────
+// ── Motion state, Architecture refs & Voice Engine indicator ──────────
+// Declare architecture state BEFORE initSiteChrome() because initSiteChrome
+// invokes onMotionChange synchronously during initialization.
+const archSection = $("architecture");
+const archCards = [...document.querySelectorAll("[data-layer-card]")];
+const archRows = [...document.querySelectorAll("[data-layer]")];
+const archToggleBtn = $("archToggleBtn");
+const archProgressLabel = $("archProgressLabel");
+let archAssembled = false;
+let archActiveLayer = 0;
+
 let reducedMotion =
   document.body.classList.contains("reduce-motion") ||
   window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+function applyArchitectureState(explodeFactor, activeIdx) {
+  archActiveLayer = activeIdx;
+  const maxStep = reducedMotion ? 0 : 44;
+  for (const card of archCards) {
+    const idx = Number(card.dataset.layerCard);
+    const depth = (5 - idx - 2.5) * maxStep * explodeFactor;
+    card.style.setProperty("--layer-offset", `${depth.toFixed(1)}px`);
+    card.classList.toggle("is-active", idx === activeIdx);
+    card.style.opacity =
+      explodeFactor < 0.15 ? (idx === 0 ? "1" : "0.28") : idx === activeIdx ? "1" : "0.78";
+  }
+  for (const row of archRows) {
+    row.classList.toggle("is-active", Number(row.dataset.layer) === activeIdx);
+  }
+  if (archProgressLabel) {
+    const label = archAssembled ? "Assembled" : "Exploded";
+    archProgressLabel.textContent = `${label} · Layer 0${activeIdx + 1} / 06`;
+  }
+  if (archToggleBtn) {
+    archToggleBtn.textContent = archAssembled ? "Explode layers" : "Assemble layers";
+  }
+}
+
+function updateArchitecture() {
+  if (!archSection) return;
+  if (archAssembled) {
+    applyArchitectureState(0, archActiveLayer);
+    return;
+  }
+  if (reducedMotion || window.innerWidth < 1024) {
+    applyArchitectureState(0.68, archActiveLayer);
+    return;
+  }
+  const rect = archSection.getBoundingClientRect();
+  const scrollable = Math.max(1, archSection.offsetHeight - window.innerHeight);
+  const progress = Math.min(1, Math.max(0, -rect.top / scrollable));
+  const explode =
+    progress < 0.86
+      ? 0.35 + 0.65 * Math.sin(Math.min(1, progress / 0.72) * (Math.PI / 2))
+      : 0.35 + 0.65 * Math.max(0, 1 - (progress - 0.86) / 0.14);
+  const idx = Math.min(5, Math.floor(progress * 6));
+  applyArchitectureState(explode, idx);
+}
 
 const demoSignal = createDemoSignal();
 let activePhase = "idle";
@@ -37,6 +91,15 @@ const canvas = $("voiceCanvas");
 const voiceMotion = canvas
   ? createVisualizer(canvas, { signalProvider: () => demoSignal(activePhase) })
   : null;
+
+function showToast(message) {
+  const toast = $("crToast");
+  if (!toast) return;
+  toast.textContent = message;
+  toast.classList.add("is-visible");
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => toast.classList.remove("is-visible"), 2400);
+}
 
 initSiteChrome({
   onMotionChange: (reduced) => {
@@ -247,57 +310,7 @@ for (const btn of document.querySelectorAll("[data-file]")) {
 }
 renderWorkflow("save");
 
-// ── 04 · Signature WOW: Scroll-Driven Exploded 6-Layer Architecture ───
-const archSection = $("architecture");
-const archCards = [...document.querySelectorAll("[data-layer-card]")];
-const archRows = [...document.querySelectorAll("[data-layer]")];
-const archToggleBtn = $("archToggleBtn");
-const archProgressLabel = $("archProgressLabel");
-let archAssembled = false;
-let archActiveLayer = 0;
-
-function applyArchitectureState(explodeFactor, activeIdx) {
-  archActiveLayer = activeIdx;
-  const maxStep = reducedMotion ? 0 : 44;
-  for (const card of archCards) {
-    const idx = Number(card.dataset.layerCard);
-    // Layer 01 sits on top visually; layer 06 underneath
-    const depth = (5 - idx - 2.5) * maxStep * explodeFactor;
-    card.style.setProperty("--layer-offset", `${depth.toFixed(1)}px`);
-    card.classList.toggle("is-active", idx === activeIdx);
-    card.style.opacity = explodeFactor < 0.15 ? (idx === 0 ? "1" : "0.28") : idx === activeIdx ? "1" : "0.78";
-  }
-  for (const row of archRows) {
-    row.classList.toggle("is-active", Number(row.dataset.layer) === activeIdx);
-  }
-  if (archProgressLabel) {
-    const label = archAssembled ? "Assembled" : "Exploded";
-    archProgressLabel.textContent = `${label} · Layer 0${activeIdx + 1} / 06`;
-  }
-  if (archToggleBtn) {
-    archToggleBtn.textContent = archAssembled ? "Explode layers" : "Assemble layers";
-  }
-}
-
-function updateArchitecture() {
-  if (!archSection) return;
-  if (archAssembled) {
-    applyArchitectureState(0, archActiveLayer);
-    return;
-  }
-  if (reducedMotion || window.innerWidth < 1024) {
-    applyArchitectureState(0.68, archActiveLayer);
-    return;
-  }
-  const rect = archSection.getBoundingClientRect();
-  const scrollable = Math.max(1, archSection.offsetHeight - window.innerHeight);
-  const progress = Math.min(1, Math.max(0, -rect.top / scrollable));
-  // Smoothly explode (0 -> 1) then gently settle/reassemble near end
-  const explode = progress < 0.86 ? 0.35 + 0.65 * Math.sin(Math.min(1, progress / 0.72) * (Math.PI / 2)) : 0.35 + 0.65 * Math.max(0, 1 - (progress - 0.86) / 0.14);
-  const idx = Math.min(5, Math.floor(progress * 6));
-  applyArchitectureState(explode, idx);
-}
-
+// ── 04 · Signature WOW: Architecture Scroll & Layer Controls ──────────
 let archRaf = 0;
 window.addEventListener(
   "scroll",
@@ -472,19 +485,22 @@ $("shareCaseBtn")?.addEventListener("click", async () => {
 // ── 07 · Experience 03: Follow Your Data SVG Toggles ──────────────────
 const privacyState = { cloud: false, search: false, messaging: false, voice: false };
 
-function setNode(lineId, nodeId, textId, active, color) {
+function setNode(lineId, nodeId, textId, active) {
   const line = $(lineId);
   const node = $(nodeId);
   const text = $(textId);
-  if (line) line.setAttribute("opacity", active ? "1" : "0.12");
-  if (node) node.setAttribute("stroke", active ? color : "rgba(255,255,255,0.12)");
-  if (text) text.setAttribute("fill", active ? "#f3f5f7" : "#8b94a3");
+  if (line) {
+    line.setAttribute("opacity", active ? "1" : "0.14");
+    line.classList.toggle("is-active", active);
+  }
+  if (node) node.classList.toggle("is-active", active);
+  if (text) text.classList.toggle("is-active", active);
 }
 
 function updatePrivacy() {
-  setNode("lineCloud", "nodeCloud", "textCloud", privacyState.cloud, "#f5b971");
-  setNode("lineSearch", "nodeSearch", "textSearch", privacyState.search, "#f5b971");
-  setNode("lineMsg", "nodeMsg", "textMsg", privacyState.messaging, "#f5b971");
+  setNode("lineCloud", "nodeCloud", "textCloud", privacyState.cloud);
+  setNode("lineSearch", "nodeSearch", "textSearch", privacyState.search);
+  setNode("lineMsg", "nodeMsg", "textMsg", privacyState.messaging);
   if ($("lineVoice")) $("lineVoice").setAttribute("opacity", privacyState.voice ? "1" : "0.45");
 
   const egress = [];
@@ -494,10 +510,10 @@ function updatePrivacy() {
 
   if ($("extBoundaryLabel")) {
     $("extBoundaryLabel").textContent = egress.length ? "EXTERNAL (OPTED IN)" : "EXTERNAL (OFF)";
-    $("extBoundaryLabel").setAttribute("fill", egress.length ? "#f5b971" : "#8b94a3");
+    $("extBoundaryLabel").classList.toggle("is-active", egress.length > 0);
   }
   if ($("extBoundary")) {
-    $("extBoundary").setAttribute("stroke", egress.length ? "rgba(245,185,113,0.48)" : "rgba(255,255,255,0.14)");
+    $("extBoundary").classList.toggle("is-active", egress.length > 0);
   }
   if ($("privacySummary")) {
     $("privacySummary").textContent = egress.length
@@ -643,22 +659,29 @@ async function hydrateSiteData() {
     if (s && $("suiteSummary")) {
       $("suiteSummary").textContent = `Regression suite: ${s.pass}/${s.tests} passing (${s.files} files).`;
     }
-    const repo = data.repo;
-    if (repo) {
-      if ($("statStars") && repo.stars != null) $("statStars").textContent = String(repo.stars);
-      if ($("statForks") && repo.forks != null) $("statForks").textContent = String(repo.forks);
-      if ($("statIssues") && repo.openIssues != null) $("statIssues").textContent = String(repo.openIssues);
-      if ($("statContribs") && repo.contributors != null) $("statContribs").textContent = String(repo.contributors);
-    }
-    const prs = data.recentPrs || repo?.recentPrs || [];
-    const list = $("recentPrs");
-    if (list && prs.length) {
-      clear(list);
-      for (const pr of prs.slice(0, 4)) {
-        const row = el("a", { class: "pr-row", href: pr.url || `https://github.com/Quasynvo/Quasnooze/pull/${pr.number}` });
-        row.append(el("span", {}, pr.title));
-        row.append(el("span", { class: "mono", style: "color:var(--emerald);flex-shrink:0" }, `#${pr.number}`));
-        list.append(row);
+    const comm = data.community;
+    if (comm) {
+      if ($("statStars") && comm.stars != null) $("statStars").textContent = String(comm.stars);
+      if ($("statForks") && comm.forks != null) $("statForks").textContent = String(comm.forks);
+      if ($("statIssues") && comm.openIssues != null) $("statIssues").textContent = String(comm.openIssues);
+      if ($("statContribs") && Array.isArray(comm.contributors)) {
+        $("statContribs").textContent = String(comm.contributors.length);
+      }
+      const prs = Array.isArray(comm.recentPrs) ? comm.recentPrs : [];
+      const list = $("recentPrs");
+      if (list && prs.length) {
+        clear(list);
+        for (const pr of prs.slice(0, 4)) {
+          const row = el("a", {
+            class: "pr-row",
+            href: pr.url || `https://github.com/Quasynvo/Quasnooze/pull/${pr.number}`,
+          });
+          row.append(el("span", {}, pr.title));
+          row.append(
+            el("span", { class: "mono", style: "color:var(--emerald);flex-shrink:0" }, `#${pr.number}`)
+          );
+          list.append(row);
+        }
       }
     }
   } catch {
@@ -670,6 +693,7 @@ void hydrateSiteData();
 // ── Functional Ctrl + K Command Palette ───────────────────────────────
 const CMDK_ITEMS = [
   { label: "Jump to Interactive Workspace", hint: "#workspace", action: () => (location.hash = "#workspace") },
+  { label: "Jump to Hey Quasnooze Voice Assistant", hint: "#voice-assistant", action: () => (location.hash = "#voice-assistant") },
   { label: "Jump to Exploded Architecture", hint: "#architecture", action: () => (location.hash = "#architecture") },
   { label: "Make AI fail — Truncated write", hint: "verify-core.js", action: () => { void runFailCase("write-mismatch"); location.hash = "#verify-playground"; } },
   { label: "Make AI fail — Missing file", hint: "verify-core.js", action: () => { void runFailCase("write-missing"); location.hash = "#verify-playground"; } },
@@ -677,7 +701,18 @@ const CMDK_ITEMS = [
   { label: "Follow your data (privacy boundary)", hint: "#privacy", action: () => (location.hash = "#privacy") },
   { label: "Performance laboratory", hint: "#benchmarks", action: () => (location.hash = "#benchmarks") },
   { label: "Hardware model recommender", hint: "#hardware", action: () => (location.hash = "#hardware") },
-  { label: "Copy: npm i -g @quasynvo/quasnooze", hint: "Clipboard", action: () => navigator.clipboard?.writeText("npm i -g @quasynvo/quasnooze").catch(() => {}) },
+  {
+    label: "Copy: npm i -g @quasynvo/quasnooze",
+    hint: "Clipboard",
+    action: async () => {
+      try {
+        await navigator.clipboard.writeText("npm i -g @quasynvo/quasnooze");
+        showToast("Copied: npm i -g @quasynvo/quasnooze");
+      } catch {
+        showToast("Clipboard unavailable — copy from Quick Start.");
+      }
+    },
+  },
   { label: "Open Documentation Hub", hint: "docs/", action: () => (location.href = "docs/") },
   { label: "Open 24-Case Verifier Lab", hint: "demo/verify.html", action: () => (location.href = "demo/verify.html") },
   { label: "Open Compare Alternatives", hint: "compare/", action: () => (location.href = "compare/") },
@@ -686,6 +721,27 @@ const CMDK_ITEMS = [
   { label: "Toggle Reduce motion", hint: "Accessibility", action: () => $("motion")?.click() },
   { label: "View source on GitHub", hint: "External", action: () => window.open("https://github.com/Quasynvo/Quasnooze", "_blank", "noopener") },
 ];
+
+// Interactive "Hey Quasnooze" silent voice simulation
+const VOICE_DEMOS = {
+  wake: { phase: "listening", status: "Listening… (silent preview)", note: "Local System.Speech wakes on 'Hey Quasnooze' on Windows when unmuted. Zero cloud fallback." },
+  time: { phase: "speaking", status: "Speaking: “It’s 9:14 AM.”", note: "4.3 ms deterministic fast path (EN / TA / HI) — skipped waking Ollama." },
+  open: { phase: "thinking", status: "Checked tier: READ / ACT", note: "Safe read-only lookups run smoothly. File writes & system commands still require explicit click approval — a spoken “yes” cannot bypass them." },
+};
+for (const btn of document.querySelectorAll("[data-voice-demo]")) {
+  btn.addEventListener("click", () => {
+    const spec = VOICE_DEMOS[btn.dataset.voiceDemo] || VOICE_DEMOS.wake;
+    activePhase = spec.phase;
+    const engine = $("voiceEngine");
+    if (engine) engine.dataset.phase = spec.phase;
+    voiceMotion?.setState(spec.phase);
+    if ($("phaseCopy")) $("phaseCopy").textContent = spec.status;
+    if ($("voiceDemoOut")) $("voiceDemoOut").textContent = `${spec.status} — ${spec.note}`;
+    for (const b of document.querySelectorAll("[data-voice-demo]")) {
+      b.setAttribute("aria-pressed", String(b === btn));
+    }
+  });
+}
 
 const cmdkBackdrop = $("cmdkBackdrop");
 const cmdkInput = $("cmdkInput");

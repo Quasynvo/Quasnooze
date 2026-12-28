@@ -138,15 +138,42 @@ test("site/data/site-data.json is fresh and matches repo artifacts", () => {
   assert.match(out, /site-data: fresh/);
 });
 
-test("flagship landing page includes all required redesign sections and sitemap covers subpages", () => {
+test("flagship landing page includes all required redesign sections, CSS parity, and sitemap covers subpages", () => {
   const index = readFileSync(join(site, "index.html"), "utf8");
-  for (const id of ["verify-playground", "benchmarks", "showcase", "privacy", "setup", "hardware", "community"]) {
+  for (const id of ["workspace", "voice-assistant", "architecture", "verify-playground", "benchmarks", "showcase", "privacy", "setup", "hardware", "community"]) {
     assert.match(index, new RegExp(`id="${id}"`), `missing #${id} section`);
   }
   const sitemap = readFileSync(join(site, "sitemap.xml"), "utf8");
   for (const route of ["compare/", "use-cases/", "developers/", "trust/", "roadmap/", "docs/", "releases/", "community/", "demo/verify.html"]) {
     assert.ok(sitemap.includes(route), `sitemap missing ${route}`);
   }
+  // Ensure every class used across all 10 HTML pages exists in site/style.css.
+  const css = readFileSync(join(site, "style.css"), "utf8");
+  const missing = [];
+  for (const rel of PAGES) {
+    const html = readFileSync(join(site, rel), "utf8");
+    for (const m of html.matchAll(/class="([^"]+)"/g)) {
+      for (const c of m[1].split(/\s+/)) {
+        if (!c) continue;
+        if (!new RegExp(`\\.${c.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&")}(?![\\w-])`).test(css)) {
+          missing.push(`${rel}:.${c}`);
+        }
+      }
+    }
+  }
+  assert.deepEqual(missing, [], "HTML references CSS classes missing from site/style.css");
+
+  // Ensure site-nav.js toggles match style.css state classes and app.js reads data.community.
+  const navJs = readFileSync(join(site, "site-nav.js"), "utf8");
+  assert.match(navJs, /"is-open"/, "site-nav.js must toggle .is-open matching style.css");
+  assert.match(navJs, /"reduce-motion"/, "site-nav.js must toggle .reduce-motion matching style.css");
+  const appJs = readFileSync(join(site, "app.js"), "utf8");
+  assert.match(appJs, /data\.community/, "app.js must hydrate from data.community");
+  assert.doesNotMatch(appJs, /data\.repo\b/, "app.js must not reference nonexistent data.repo");
+  // Guard against TDZ crash: archAssembled must be declared before initSiteChrome().
+  const declIdx = appJs.indexOf("let archAssembled");
+  const initIdx = appJs.indexOf("\ninitSiteChrome({");
+  assert.ok(declIdx > -1 && initIdx > -1 && declIdx < initIdx, "architecture state must be declared before initSiteChrome() to prevent TDZ ReferenceError");
 });
 
 test("multilingual UI strings have complete key parity across English, Tamil, and Hindi", () => {

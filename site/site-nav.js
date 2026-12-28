@@ -5,27 +5,6 @@
  */
 
 export function initSiteChrome({ onMotionChange } = {}) {
-  // Announcement dismissal
-  const bar = document.getElementById("announcementBar");
-  const closeBtn = document.getElementById("announcementClose");
-  if (bar && closeBtn) {
-    try {
-      if (sessionStorage.getItem("qz-announcement-dismissed") === "1") {
-        bar.hidden = true;
-      }
-    } catch {
-      // sessionStorage unavailable
-    }
-    closeBtn.addEventListener("click", () => {
-      bar.hidden = true;
-      try {
-        sessionStorage.setItem("qz-announcement-dismissed", "1");
-      } catch {
-        // ignore
-      }
-    });
-  }
-
   // Theme toggle (dark default, light supported)
   const themeBtn = document.getElementById("themeToggle");
   const applyTheme = (theme) => {
@@ -56,14 +35,17 @@ export function initSiteChrome({ onMotionChange } = {}) {
     });
   }
 
-  // Accessible dropdown menus
+  // Accessible dropdown menus (supports both .is-open and legacy .open)
   const triggers = [...document.querySelectorAll(".nav-trigger[aria-controls]")];
   const closeAllDropdowns = (except = null) => {
     for (const btn of triggers) {
       if (btn === except) continue;
       btn.setAttribute("aria-expanded", "false");
       const menu = document.getElementById(btn.getAttribute("aria-controls"));
-      if (menu) menu.classList.remove("open");
+      if (menu) {
+        menu.classList.remove("is-open", "open");
+        menu.parentElement?.classList.remove("is-open");
+      }
     }
   };
   for (const btn of triggers) {
@@ -73,7 +55,11 @@ export function initSiteChrome({ onMotionChange } = {}) {
       const willOpen = btn.getAttribute("aria-expanded") !== "true";
       closeAllDropdowns(btn);
       btn.setAttribute("aria-expanded", String(willOpen));
-      if (menu) menu.classList.toggle("open", willOpen);
+      if (menu) {
+        menu.classList.toggle("is-open", willOpen);
+        menu.classList.toggle("open", willOpen);
+        menu.parentElement?.classList.toggle("is-open", willOpen);
+      }
     });
   }
   document.addEventListener("click", () => closeAllDropdowns());
@@ -82,8 +68,8 @@ export function initSiteChrome({ onMotionChange } = {}) {
       closeAllDropdowns();
       const drawer = document.getElementById("mobileDrawer");
       const mobileToggle = document.getElementById("mobileToggle");
-      if (drawer && drawer.classList.contains("open")) {
-        drawer.classList.remove("open");
+      if (drawer && (drawer.classList.contains("is-open") || drawer.classList.contains("open"))) {
+        drawer.classList.remove("is-open", "open");
         if (mobileToggle) mobileToggle.setAttribute("aria-expanded", "false");
       }
     }
@@ -94,13 +80,14 @@ export function initSiteChrome({ onMotionChange } = {}) {
   const mobileDrawer = document.getElementById("mobileDrawer");
   if (mobileToggle && mobileDrawer) {
     mobileToggle.addEventListener("click", () => {
-      const willOpen = !mobileDrawer.classList.contains("open");
+      const willOpen = !(mobileDrawer.classList.contains("is-open") || mobileDrawer.classList.contains("open"));
+      mobileDrawer.classList.toggle("is-open", willOpen);
       mobileDrawer.classList.toggle("open", willOpen);
       mobileToggle.setAttribute("aria-expanded", String(willOpen));
     });
     for (const a of mobileDrawer.querySelectorAll("a")) {
       a.addEventListener("click", () => {
-        mobileDrawer.classList.remove("open");
+        mobileDrawer.classList.remove("is-open", "open");
         mobileToggle.setAttribute("aria-expanded", "false");
       });
     }
@@ -110,6 +97,7 @@ export function initSiteChrome({ onMotionChange } = {}) {
   const motionPref = window.matchMedia("(prefers-reduced-motion: reduce)");
   const motionBtn = document.getElementById("motion");
   const setReduced = (reduced) => {
+    document.body.classList.toggle("reduce-motion", reduced);
     document.body.classList.toggle("reduced", reduced);
     if (motionBtn) {
       motionBtn.setAttribute("aria-pressed", String(reduced));
@@ -117,10 +105,24 @@ export function initSiteChrome({ onMotionChange } = {}) {
     }
     if (typeof onMotionChange === "function") onMotionChange(reduced);
   };
-  setReduced(motionPref.matches);
+  let savedMotion = motionPref.matches;
+  try {
+    const stored = localStorage.getItem("qz-reduce-motion");
+    if (stored === "1") savedMotion = true;
+    else if (stored === "0") savedMotion = false;
+  } catch {
+    // ignore
+  }
+  setReduced(savedMotion);
   if (motionBtn) {
     motionBtn.addEventListener("click", () => {
-      setReduced(!document.body.classList.contains("reduced"));
+      const next = !document.body.classList.contains("reduce-motion");
+      setReduced(next);
+      try {
+        localStorage.setItem("qz-reduce-motion", next ? "1" : "0");
+      } catch {
+        // ignore
+      }
     });
   }
   motionPref.addEventListener?.("change", (e) => setReduced(e.matches));
