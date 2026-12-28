@@ -225,7 +225,10 @@ public static class RibbonLogic {
         if (AccentFor(RibbonMode.Approval) != Amber) throw new InvalidOperationException("Approval accent must be Amber");
         if (AccentFor(RibbonMode.Alert) != Coral) throw new InvalidOperationException("Alert accent must be Coral");
 
-        if (NormalizeAudio(-5) != 0f || NormalizeAudio(140) != 1f || NormalizeAudio(50) != 0.5f) {
+        const float audioNormEpsilon = 1e-6f;
+        if (Math.Abs(NormalizeAudio(-5) - 0f) > audioNormEpsilon ||
+            Math.Abs(NormalizeAudio(140) - 1f) > audioNormEpsilon ||
+            Math.Abs(NormalizeAudio(50) - 0.5f) > audioNormEpsilon) {
             throw new InvalidOperationException("Audio normalization clamp regression");
         }
         if (ClampText("hello   \n world", 20) != "hello world") throw new InvalidOperationException("Clamp whitespace regression");
