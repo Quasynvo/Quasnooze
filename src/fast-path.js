@@ -83,6 +83,10 @@ function disqualify(text) {
   if (/[.?!]\s+\S/.test(text)) return REJECT.MULTI_CLAUSE;
   // "X and then Y" is a plan. Plans are the agent's job, not a regex's.
   if (/\b(?:and then|then also|after that|also add|plus also)\b/i.test(text)) return REJECT.MULTI_CLAUSE;
+  // Self-corrections or retractions must go to the model rather than committing the retracted text.
+  if (/\b(?:actually no|wait no|ignore that|never\s*mind|scratch that|cancel that)\b/i.test(text)) return REJECT.MULTI_CLAUSE;
+  // Speculative/hedged phrasing ("maybe", "if free") should be clarified by the model, not silently committed.
+  if (/\b(?:maybe|perhaps|if\s+(?:i'?m\s+)?free)\b/i.test(text)) return REJECT.MULTI_CLAUSE;
   // Slash commands are handled before the model; never shadow them.
   if (text.startsWith("/")) return REJECT.SLASH;
   return null;

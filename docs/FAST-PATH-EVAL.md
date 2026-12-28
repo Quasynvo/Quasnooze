@@ -119,6 +119,34 @@ fast path calls.
 
 ---
 
+## 6. Synthetic near-miss holdout (`#345`) & latency/interruption traces (`#344`)
+
+> **Provenance notice:** [`test-fixtures/fast-path-holdout-v1.json`](../test-fixtures/fast-path-holdout-v1.json)
+> (SHA-256 `98932bd2d67405d5957f40866a1d04bddde5ea35374a5975d309aa1599ad6727`) is a
+> **synthetic engineering near-miss set** — it is **not** volunteered human phrasing
+> and must not be reported as an independent user benchmark. Physical microphone
+> and speaker latency remain tracked separately in `#340`.
+
+Reproduce:
+
+```bash
+node scripts/evaluate-fast-path-holdout.js --check --expect-sha256 98932bd2d67405d5957f40866a1d04bddde5ea35374a5975d309aa1599ad6727
+node scripts/evaluate-fast-path-latency.js --check
+```
+
+**Findings on 2026-12-28 (Linux x64, Node `v22.22.3`, 2 CPUs):**
+
+- **Before adding self-correction & hedge disqualifiers to `src/fast-path.js`:**
+  `2/15` false actions (`h-m5` self-retraction routed to `remember`; `h-k5` hedged task routed to `add_task`), `0/10` wrong intents, `1/10` fallback (`"tell me the current time"`).
+- **After adding general self-correction & hedge guards in `disqualify()` (`src/fast-path.js`):**
+  `0/15` false actions, `0/10` wrong intents, `1/10` fallback (kept honestly as fallback rather than tuning regexes to chase synthetic recall).
+  Per-intent: `time_now` `1/1` precision / `1/2` recall (`1` fallback, `0` false actions); `calculator` `2/2` / `2/2`; `remember` `2/2` / `2/2`; `add_task` `2/2` / `2/2`; `remind` `2/2` / `2/2`.
+- **Deterministic in-process latency trace (`hardwareEvidence: false`, NO mic/speaker/LLM):**
+  - Cold (`n = 5`): `p50 = 0.011 ms`, `p95 = 0.6971 ms`
+  - Warm (`n = 50`): `p50 = 0.0044 ms`, `p95 = 0.0251 ms` (`< 400 ms` target: **PASS** for deterministic in-process path only)
+  - Interruption safety traces: **4/4 passed** (partial transcripts trigger zero side effects & corrections supersede; stop playback ≠ cancel action; pre-write interrupt = 0 writes; post-write interrupt = 1 write / idempotent).
+
+
 ## 6. What would make this report wrong
 
 - **The corpus is mine.** 59 utterances I wrote, labelled by me, evaluating a
