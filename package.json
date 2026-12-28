@@ -39,6 +39,7 @@
     "evaluate:ai": "node scripts/evaluate-ai.js",
     "evaluate:coverage": "node scripts/evaluate-coverage.js",
     "evaluate:indic": "node scripts/evaluate-indic-fast-path.js",
+    "indic:corpus": "node scripts/indic-corpus.js",
     "evaluate:acceptance": "node scripts/evaluate-acceptance.js",
     "validate:product": "node scripts/validate-product.js",
     "validate:windows": "node scripts/validate-windows.js",

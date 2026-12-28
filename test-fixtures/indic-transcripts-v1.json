@@ -1,0 +1,4 @@
+{
+  "about": "Consented Tamil/Hindi transcripts imported on the contributor's own machine via scripts/indic-corpus.js. Records here are real user phrasings (with consent), unlike the author-written indic-fast-path-corpus.json. Sensitive-looking records (long digit runs, credential words) are excluded at import unless explicitly opted in. Do not add records obtained any other way.",
+  "items": []
+}
