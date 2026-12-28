@@ -83,7 +83,7 @@ Open the printed panel URL, normally http://localhost:7777. Try the packing list
 - **Ollama unreachable?** Start the Ollama app or run `ollama serve` in another terminal. Run `ollama list` to check installed models, then repeat `npm run doctor`.
 - **Prefer another model?** See [local servers and optional cloud providers](docs/PROVIDERS.md).
 - **Windows voice** starts muted with `npm run desktop`. See [microphone setup](#voice-and-microphone-setup).
-- **Distribution** — use the source checkout above. The [Windows alpha](installer/windows/ALPHA-NOTICE.txt) is unsigned. The package name in `package.json` alone does not confirm a published npm release; see [releasing](docs/RELEASING.md) for the publish checklist and current status.
+- **Distribution** — `@quasynvo/quasnooze` is published on npm (v1.0.0+): `npm i -g @quasynvo/quasnooze`, then `quasnooze verify` runs the fault-injection proof with no model needed — or use the source checkout above. The [Windows alpha](installer/windows/ALPHA-NOTICE.txt) is unsigned; see [releasing](docs/RELEASING.md) for how releases are published.
 - **Upgrading?** See [saved data and migration](docs/USER-STATE.md) and [compatibility with earlier names](docs/REBRANDING.md).
 
 </details>
