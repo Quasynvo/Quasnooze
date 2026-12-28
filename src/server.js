@@ -33,7 +33,8 @@ import { createServer } from "node:http";
 import { timingSafeEqual, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join, normalize, extname, resolve, sep } from "node:path";
-import { networkInterfaces } from "node:os";
+import { cpus, networkInterfaces, totalmem } from "node:os";
+import { resolveHardwareProfile } from "./hardware-profile.js";
 import { monitorEventLoopDelay } from "node:perf_hooks";
 import { extract, putAttachment, takeAttachments, MAX_BYTES } from "./attachments.js";
 import { config } from "./config.js";
@@ -512,6 +513,7 @@ async function handleApi(req, res, url) {
       // are misconfigured or unused, and the setting should be questioned.
       autoApprovedTurns: turnStats().autoTotal ?? 0,
       contextWindow: { tokens: ctxWindow.numCtx, reserveForReply: ctxWindow.numPredict },
+      hardwareProfile: resolveHardwareProfile({ totalMemBytes: totalmem(), cpuCount: cpus().length }),
       uptimeSeconds: Math.round((Date.now() - started) / 1000),
       workspace: config.workspaceRoots,
     });
