@@ -70,8 +70,12 @@ jobs:
     needs: verify
     if: ${{ vars.NPM_PUBLISH == 'on' }}
     runs-on: ubuntu-latest
-    # id-token: write is required for npm provenance (--provenance below);
-    # it is scoped to this job only. See docs/RELEASING.md.
+    # Trusted publishing (OIDC): npm exchanges this job's GitHub OIDC token
+    # for a short-lived publish credential — no NPM_TOKEN secret is involved.
+    # The trusted publisher is configured on npmjs.com for
+    # @quasynvo/quasnooze (GitHub Actions, Quasynvo/Quasnooze, release.yml).
+    # id-token: write is required for that exchange and for provenance
+    # (--provenance below); it is scoped to this job only. See docs/RELEASING.md.
     permissions:
       contents: read
       id-token: write
@@ -94,7 +98,9 @@ jobs:
           fi
           echo "Tag matches package.json version $PKG_VERSION."
 
-      - name: "Publish to npm (opt-in: set the NPM_PUBLISH variable and NPM_TOKEN secret)"
+      # No NODE_AUTH_TOKEN: with trusted publishing configured, the npm CLI
+      # exchanges the OIDC token automatically (setup-node's registry-url
+      # above provides the registry config). Sending a long-lived token
+      # here would bypass trusted publishing and stage instead of publish.
+      - name: "Publish to npm (trusted publishing via OIDC; NPM_PUBLISH variable gates this job)"
         run: npm publish --access public --provenance
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

@@ -84,10 +84,11 @@ npm start         # launch web UI (http://localhost:7777) & channels
 | 6–11 GB (default) | `qwen3:4b` | ~2.6 GB |
 | 12+ GB | `qwen3:8b` | ~5.2 GB |
 
-- **Native Windows voice?** Use `npm run desktop` (starts muted). See [Voice setup](#voice-and-microphone-setup).
-- **Other providers?** See [local servers and optional cloud APIs](docs/PROVIDERS.md).
-- **Distribution status:** Use the Git checkout above. The [Windows alpha](installer/windows/ALPHA-NOTICE.txt) is unsigned, and npm publishing is prepared but not yet tagged — see [docs/RELEASING.md](docs/RELEASING.md).
-- **Upgrading from Pinch?** Old names and saved state stay compatible — see [docs/REBRANDING.md](docs/REBRANDING.md).
+- **Ollama unreachable?** Start the Ollama app or run `ollama serve` in another terminal. Run `ollama list` to check installed models, then repeat `npm run doctor`.
+- **Prefer another model?** See [local servers and optional cloud providers](docs/PROVIDERS.md).
+- **Windows voice** starts muted with `npm run desktop`. See [microphone setup](#voice-and-microphone-setup).
+- **Distribution** — `@quasynvo/quasnooze` is published on npm (v1.0.0+): `npm i -g @quasynvo/quasnooze`, then `quasnooze verify` runs the fault-injection proof with no model needed — or use the source checkout above. The [Windows alpha](installer/windows/ALPHA-NOTICE.txt) is unsigned; see [releasing](docs/RELEASING.md) for how releases are published.
+- **Upgrading?** See [saved data and migration](docs/USER-STATE.md) and [compatibility with earlier names](docs/REBRANDING.md).
 
 </details>
 
