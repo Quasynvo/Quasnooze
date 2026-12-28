@@ -71,11 +71,8 @@ $("runRecoveryBtn").onclick = async () => {
     const data = await postJson("/api/recovery-plan", { receipts });
     lastRecoveryPlan = data;
     setBadge($("recoveryBadge"), data.outcome === "COMPLETED" ? "ok" : "warn", data.outcome);
-    $("recoveryOut").textContent = data.summary || JSON.stringify({
-      outcome: data.outcome,
-      undoableCount: data.undoableCount,
-      failedStep: data.failedStep,
-    }, null, 2);
+    const actionLines = (data.recommendedActions || []).map((a) => `- ${a.label}${a.requiresFreshApproval ? " (requires fresh approval)" : ""}`);
+    $("recoveryOut").textContent = [data.summary || data.outcome, ...actionLines].filter(Boolean).join("\n");
     const bar = $("recoveryActions");
     if (bar) {
       bar.hidden = false;
