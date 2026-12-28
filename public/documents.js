@@ -210,6 +210,7 @@ function renderHits(hits, metaText) {
     if (h.hasConflictingVersions) {
       const vb = document.createElement("span");
       vb.className = "badge warn";
+      vb.setAttribute("aria-label", "Conflicting numeric values across versions");
       vb.textContent = "Conflicting version";
       head.append(vb);
     } else if (h.versionSiblings?.length) {
@@ -217,6 +218,20 @@ function renderHits(hits, metaText) {
       vb.className = h.isLatestVersion ? "badge ok" : "badge";
       vb.textContent = h.isLatestVersion ? "Latest version" : "Older version";
       head.append(vb);
+    }
+    if (h.explicitVersion !== null && h.explicitVersion !== undefined) {
+      const ev = document.createElement("span");
+      ev.className = "badge";
+      ev.setAttribute("aria-label", `Explicit version ${h.explicitVersion}`);
+      ev.textContent = `v${h.explicitVersion}`;
+      head.append(ev);
+    }
+    if (h.hasFinalLabel) {
+      const fl = document.createElement("span");
+      fl.className = "badge warn";
+      fl.setAttribute("aria-label", "Filename contains final label; check modified date before assuming newest");
+      fl.textContent = '"final" label — verify date';
+      head.append(fl);
     }
     if (h.injectionWarnings?.length) {
       const ib = document.createElement("span");
@@ -275,8 +290,16 @@ async function runAsk(e) {
     if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
 
     $("answerBox").hidden = false;
-    $("answerBadge").className = data.grounded ? "badge ok" : "badge warn";
-    $("answerBadge").textContent = data.grounded ? "Grounded · Verified citations" : "Insufficient evidence";
+    const evState = data.evidenceState || (data.grounded ? "SUPPORTED" : "INSUFFICIENT_EVIDENCE");
+    const evLabels = {
+      SUPPORTED: { cls: "badge ok", text: "SUPPORTED · Verified citations", aria: "Evidence state: Supported with verified citations" },
+      CONFLICTING: { cls: "badge warn", text: "CONFLICTING · Check versions", aria: "Evidence state: Conflicting values across document versions" },
+      INSUFFICIENT_EVIDENCE: { cls: "badge warn", text: "INSUFFICIENT_EVIDENCE", aria: "Evidence state: Insufficient local evidence" },
+    };
+    const evMeta = evLabels[evState] || { cls: "badge warn", text: String(evState), aria: `Evidence state: ${evState}` };
+    $("answerBadge").className = evMeta.cls;
+    $("answerBadge").setAttribute("aria-label", evMeta.aria);
+    $("answerBadge").textContent = evMeta.text;
     $("answerTiming").textContent = `${data.searchMs} ms`;
     $("answerText").textContent = data.answer;
 
@@ -362,7 +385,18 @@ async function runCompare() {
     const numEl = $("compareNumbers");
     if (data.numberChanges && (data.numberChanges.leftAmounts.length || data.numberChanges.rightAmounts.length)) {
       numEl.hidden = false;
-      numEl.textContent = `Amounts left: [${data.numberChanges.leftAmounts.join(", ") || "none"}] · right: [${data.numberChanges.rightAmounts.join(", ") || "none"}]`;
+      const parts = [
+        `Amounts left: [${data.numberChanges.leftAmounts.join(", ") || "none"}] · right: [${data.numberChanges.rightAmounts.join(", ") || "none"}]`,
+      ];
+      if (data.numberChanges.currencyMismatch) {
+        parts.push("⚠ Mixed currencies detected — amounts were NOT combined or subtracted.");
+      } else if (Array.isArray(data.numberChanges.numericDeltas) && data.numberChanges.numericDeltas.length) {
+        const deltaText = data.numberChanges.numericDeltas
+          .map((d) => `${d.left} → ${d.right} (${d.delta >= 0 ? "+" : ""}${d.delta} ${d.currency})`)
+          .join("; ");
+        parts.push(`Delta: ${deltaText}`);
+      }
+      numEl.textContent = parts.join(" · ");
     } else {
       numEl.hidden = true;
     }

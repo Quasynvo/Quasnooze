@@ -463,9 +463,19 @@ async function serveStatic(req, res, pathname) {
   res.end(body);
 }
 
-export function lanAddresses() {
+export function lanAddresses({ getInterfaces = networkInterfaces } = {}) {
+  let ifaces;
+  try {
+    ifaces = getInterfaces() || {};
+  } catch {
+    // Restricted environments (containers, hardened sandboxes) can deny
+    // network interface enumeration (e.g. UV_EACCES / ENOENT / EPERM).
+    // Omit discovered LAN addresses rather than failing loopback requests
+    // or broadening the allowlist.
+    return [];
+  }
   const out = [];
-  for (const [name, addrs] of Object.entries(networkInterfaces())) {
+  for (const [name, addrs] of Object.entries(ifaces)) {
     for (const addr of addrs || []) {
       if (addr.family === "IPv4" && !addr.internal) out.push({ name, address: addr.address });
     }
