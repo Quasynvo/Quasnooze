@@ -39,6 +39,9 @@ ${c.coral("✦ quasnooze")} — local, private, yours
   ${c.bold("quasnooze demo")}            60-second verified win — no model, no keys, no network
   ${c.bold("quasnooze verify")}          run the 20 fault-injection proof (Verified / Contradicted / Unverified)
   ${c.bold("quasnooze verify-mcp")}      standalone verifier MCP server for any agent (stdio)
+  ${c.bold("quasnooze capabilities")}    list implemented local modules and honest readiness status (--json)
+  ${c.bold("quasnooze sync-bundle")}     export, inspect, or preview-merge encrypted local sync bundles
+  ${c.bold("quasnooze verify-packaging")} verify Homebrew & WinGet templates against package.json
   ${c.bold("quasnooze migrate-state")}   preview legacy state copy (--apply, --encrypt, --decrypt, --recover)
   ${c.bold("quasnooze setup")}           guided setup — brain, Telegram, Discord, Slack, WhatsApp, voice
   ${c.bold("quasnooze desktop")}         Windows resident assistant; microphone starts muted
@@ -84,6 +87,15 @@ switch (command) {
     break;
   case "verify-mcp":
     run("bin/verify-mcp.js", rest);
+    break;
+  case "capabilities":
+    run("scripts/capabilities.js", rest);
+    break;
+  case "sync-bundle":
+    run("scripts/sync-bundle.js", rest);
+    break;
+  case "verify-packaging":
+    run("scripts/verify-packaging.js", rest);
     break;
   case "support-bundle":
     run("scripts/support-bundle.js", rest);
