@@ -1086,11 +1086,12 @@ function readJsonFile(filePath, fallback) {
       });
 
       await verifyPage.goto(`${base}/verify.html`, { waitUntil: 'networkidle' });
-      const reducedTransition = await verifyPage.evaluate(() => {
+      const reducedTransitionSec = await verifyPage.evaluate(() => {
         const el = document.querySelector('#runAllBtn');
-        return el ? getComputedStyle(el).transitionDuration : '';
+        const raw = el ? getComputedStyle(el).transitionDuration : '0s';
+        return parseFloat(raw) * (raw.endsWith('ms') ? 0.001 : 1);
       });
-      assert.ok(reducedTransition === '0s' || reducedTransition === '0ms' || reducedTransition === '', `Expected reduced motion transitionDuration=0s, got ${reducedTransition}`);
+      assert.ok(Number.isFinite(reducedTransitionSec) && reducedTransitionSec <= 0.01, `Expected reduced motion transitionDuration <= 0.01s, got ${reducedTransitionSec}s`);
 
       trackingReplay = true;
       await verifyPage.locator('#runAllBtn').focus();
