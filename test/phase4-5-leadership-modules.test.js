@@ -194,9 +194,11 @@ test("#369: encrypted sync bundle round-trips, strips pending approvals, rejects
   // Wrong passphrase fails closed
   assert.throws(() => inspectSyncBundle({ bundleText: bundle, passphrase: "wrong-passphrase-123" }), /authentication failed/i);
 
-  // 1-char tamper in ciphertext fails closed
+  // 1-bit tamper in decoded ciphertext bytes fails closed deterministically
   const parsed = JSON.parse(bundle);
-  parsed.ciphertext = parsed.ciphertext.slice(0, -2) + (parsed.ciphertext.endsWith("A=") ? "B=" : "A=");
+  const ct = Buffer.from(parsed.ciphertext, "base64");
+  ct[0] ^= 0x01;
+  parsed.ciphertext = ct.toString("base64");
   assert.throws(() => inspectSyncBundle({ bundleText: JSON.stringify(parsed), passphrase }), /authentication failed/i);
 
   // Dry-run conflict preview never overwrites silently
