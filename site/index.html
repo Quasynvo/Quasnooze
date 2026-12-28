@@ -1,14 +1,14 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Quasnooze by Quasynvo — Intelligence, in your orbit.</title>
+    <title>Quasnooze — AI that checks its work. You stay in control.</title>
     <meta
       name="description"
-      content="Meet Quasnooze, a local-first personal AI assistant with the Fluid Motion Voice Engine. Everyday help, visible permissions and opt-in Windows voice."
+      content="Quasnooze by Quasynvo is an open-source, local-first personal AI assistant that asks permission, runs useful actions, and independently verifies every result."
     />
-    <meta name="color-scheme" content="dark" />
+    <meta name="color-scheme" content="dark light" />
     <meta name="robots" content="index, follow, max-image-preview:large" />
     <link rel="canonical" href="https://quasynvo.github.io/Quasnooze/" />
     <link rel="icon" href="favicon.svg" type="image/svg+xml" />
@@ -16,11 +16,11 @@
     <meta property="og:type" content="website" />
     <meta
       property="og:title"
-      content="Quasnooze — Intelligence, in your orbit."
+      content="Quasnooze — AI that checks its work. You stay in control."
     />
     <meta
       property="og:description"
-      content="Your everyday tools. A responsive voice signal. Your permission, first."
+      content="Local-first personal AI for everyday tasks, documents, and verified computer actions. No cloud account required."
     />
     <meta property="og:url" content="https://quasynvo.github.io/Quasnooze/" />
     <meta
@@ -45,7 +45,7 @@
         "applicationCategory": "ProductivityApplication",
         "operatingSystem": "Windows, macOS, Linux",
         "runtimePlatform": "Node.js 22 or newer",
-        "description": "A local-first personal AI assistant with optional native Windows voice and explicit tool approvals.",
+        "description": "A local-first personal AI assistant with independent read-back verification, explicit tool permissions, and optional native Windows voice.",
         "url": "https://quasynvo.github.io/Quasnooze/",
         "codeRepository": "https://github.com/Quasynvo/Quasnooze",
         "license": "https://github.com/Quasynvo/Quasnooze/blob/main/LICENSE",
@@ -59,319 +59,656 @@
     </script>
   </head>
   <body>
+    <a class="skip-link" href="#main-content">Skip to main content</a>
     <div class="sky" aria-hidden="true"></div>
-    <header class="nav">
-      <a class="wordmark" href="#"
-        ><img
-          src="assets/quasynvo-logo.png"
-          width="40"
-          height="40"
-          alt="Quasynvo logo"
-        /><span>Quasnooze<small>BY QUASYNVO</small></span></a
-      >
-      <nav aria-label="Main navigation">
-        <a href="#capabilities">What it does</a><a href="#how">How it works</a
-        ><a href="#start">Get started</a><a href="demo/">Live preview</a>
-      </nav>
-      <a class="github" href="https://github.com/Quasynvo/Quasnooze"
-        >View on GitHub ↗</a
-      >
-    </header>
-    <main>
-      <section class="hero">
-        <div class="hero-copy">
-          <p class="eyebrow"><i></i> A LITTLE COSMIC. A LOT MORE PERSONAL.</p>
-          <h1>Intelligence,<br />in your <em>orbit.</em></h1>
-          <p class="lead">
-            Meet Quasnooze. Your local-first assistant for everyday questions,
-            tangled ideas and getting things done—with you in control.
-          </p>
-          <div class="cta">
-            <a class="primary" href="demo/"
-              >Try the preview in your browser <span>↗</span></a
-            ><a class="secondary" href="#start">Get started ↓</a>
-          </div>
-          <div class="truth">
-            <span>Local by default</span><span>Open source</span
-            ><span>Permission-first</span>
-          </div>
-          <p class="hero-note">
-            A calm personality. Not an artificial delay.
-            <a href="demo/">Open the scripted preview ↗</a> — no install, no
-            model, no microphone.
-          </p>
-        </div>
-        <div class="voice-engine" data-phase="idle" id="voiceEngine">
-          <div class="visualizer is-static">
-            <canvas id="voiceCanvas" width="600" height="600" aria-hidden="true"></canvas>
-            <img class="visualizer-fallback" src="assets/voice-engine.svg" alt="">
-          </div>
-          <div class="floating-label label-a">FLUID MOTION / VOICE ENGINE</div>
-          <div class="floating-label label-b">LOCAL-FIRST / HUMAN-IN-CONTROL</div>
-          <div class="state-card">
-            <div><span class="status-dot"></span><strong id="phaseTitle">Here, with you.</strong></div>
-            <p id="phaseCopy" role="status">A quiet presence. No microphone is active on this website.</p>
-            <div class="state-buttons" role="group" aria-label="Silent visualizer motion states">
-              <button data-phase="idle" aria-pressed="true">Idle</button><button data-phase="listening" aria-pressed="false">Listening</button><button data-phase="thinking" aria-pressed="false">Processing</button><button data-phase="speaking" aria-pressed="false">Speaking</button><button data-phase="error" aria-pressed="false">Interrupted</button>
-            </div>
-            <small>SILENT SYNTHETIC PREVIEW · NO LIVE AI, AUDIO OR TOOLS</small>
-          </div>
-        </div>
-      </section>
-      <section class="intro-strip">
-        <p>Not another assistant<br />that hides what it’s doing.</p>
-        <div>
-          Quasnooze brings everyday assistance, local reasoning and visible
-          action boundaries into one place. Its motion reflects state. Its permissions
-          stay visible.
-        </div>
-      </section>
-      <section id="capabilities" class="section">
-        <div class="section-heading">
-          <div>
-            <p class="eyebrow">YOUR DAY, A LITTLE LESS TANGLED</p>
-            <h2>Useful comes first.<br />The starlight is a bonus.</h2>
-          </div>
-          <p>
-            Start with what exists. Understand what needs permission. See what
-            still needs testing.
-          </p>
-        </div>
-        <div class="feature-tabs" aria-label="Capability categories">
-          <button aria-pressed="true" data-category="everyday">
-            Everyday help</button
-          ><button aria-pressed="false" data-category="knowledge">
-            Ideas &amp; documents</button
-          ><button aria-pressed="false" data-category="tools">
-            Tools &amp; control
-          </button>
-        </div>
-        <div class="features" id="featureGrid">
-          <article>
-            <span>01 / EVERYDAY</span>
-            <h3>A small question.<br />A simpler next step.</h3>
-            <p>
-              Ask questions, draft a message, make a plan or set a reminder.
-              Local reasoning uses your configured model; sleeping/offline hosts
-              have reminder limitations.
-            </p>
-          </article>
-          <article>
-            <span>02 / RESIDENT WINDOWS</span>
-            <h3>Nearby.<br />Not always listening.</h3>
-            <p>
-              Native tray/widget, a talk hotkey and opt-in local voice. The
-              microphone starts muted. Real hardware acceptance remains pending.
-            </p>
-          </article>
-          <article>
-            <span>03 / SUPPORTED ACTIONS</span>
-            <h3>Less clicking.<br />More clarity.</h3>
-            <p>
-              Time, system status, bounded file lookup and allowlisted app
-              launches. Supported simple resident actions can skip model
-              inference.
-            </p>
-          </article>
-        </div>
-        <a
-          class="text-link"
-          href="https://github.com/Quasynvo/Quasnooze/blob/main/docs/CAPABILITIES.json"
-          >Read the actual capability inventory ↗</a
-        >
-      </section>
-      <section id="how" class="section how">
-        <div>
-          <p class="eyebrow">NO MYSTERY BETWEEN ASK AND ACTION</p>
-          <h2>One request.<br />Visible boundaries.</h2>
-          <p class="muted">
-            An animation never grants permission. A failed tool call never
-            becomes a success story.
-          </p>
-        </div>
-        <ol class="flow">
-          <li>
-            <span>01</span>
-            <div>
-              <h3>You ask.</h3>
-              <p>
-                Use the Windows voice host, web or a configured messaging
-                channel.
-              </p>
-            </div>
-          </li>
-          <li>
-            <span>02</span>
-            <div>
-              <h3>Quasnooze finds the right path.</h3>
-              <p>
-                A supported local action—or the configured model when reasoning
-                is needed.
-              </p>
-            </div>
-          </li>
-          <li>
-            <span>03</span>
-            <div>
-              <h3>You stay in control.</h3>
-              <p>
-                Policy checks and required approvals come before sensitive
-                actions.
-              </p>
-            </div>
-          </li>
-          <li>
-            <span>04</span>
-            <div>
-              <h3>You see what happened.</h3>
-              <p>
-                Results, sources, failures and uncertainty—not invented
-                progress.
-              </p>
-            </div>
-          </li>
-        </ol>
-      </section>
-      <section class="privacy section">
-        <p class="eyebrow">YOUR WORLD IS NOT A BACKGROUND PROCESS</p>
-        <h2>Local-first.<br />Not limitation-free.</h2>
-        <div class="privacy-grid">
-          <p>
-            <strong>Microphone off until you opt in.</strong> Native Windows
-            voice stays with the Windows host. Optional browser speech can involve
-            its vendor; this static website never captures audio.
-          </p>
-          <p>
-            <strong>Personal state stays with your install.</strong> Local
-            storage is not automatically encrypted. Optional cloud providers,
-            network tools and messaging channels have their own data boundaries.
-          </p>
-          <p>
-            <strong>Tools have real power.</strong> Approvals and workspace
-            policies help, but plugins run with process privileges. Quasnooze is
-            not an OS sandbox or unrestricted desktop-control agent.
-          </p>
-        </div>
-        <a
-          class="text-link"
-          href="https://github.com/Quasynvo/Quasnooze/blob/main/docs/AUDIT.md"
-          >Read the security review and known limits ↗</a
-        >
-      </section>
-      <section id="start" class="section start">
-        <div>
-          <p class="eyebrow">A NEW ORBIT STARTS HERE</p>
-          <h2>Your machine.<br />Your assistant.</h2>
-          <p class="muted">
-            Node.js 22+. Ollama for real local reasoning. Windows 10/11 for the
-            native Windows host. Use the Git checkout until an npm release is
-            published and verified.
-          </p>
-          <a
-            class="text-link"
-            href="https://github.com/Quasynvo/Quasnooze#start-in-three-steps"
-            >Open the complete setup guide ↗</a
-          >
-        </div>
-        <div class="terminal">
-          <div class="terminal-head">
-            <span><i></i><i></i><i></i></span
-            ><span>CHECKOUT → SETUP → START</span
-            ><button id="copy" aria-label="Copy checkout and setup commands">
-              Copy
+
+    <!-- Dismissible genuine release/status bar -->
+    <div class="announcement" id="announcementBar" role="region" aria-label="Latest engineering status">
+      <div class="announcement-inner">
+        <span class="announcement-badge">ENGINEERING PREVIEW</span>
+        <span id="announcementText">v1.0.0 source · 1,664/1,664 tests passing · Trust Center live panels merged (#384)</span>
+        <a href="https://github.com/Quasynvo/Quasnooze/pull/384">Latest PR ↗</a>
+        <button type="button" class="announcement-close" id="announcementClose" aria-label="Dismiss announcement">×</button>
+      </div>
+    </div>
+
+    <!-- Section 1: Floating translucent navigation -->
+    <header class="site-header">
+      <div class="nav-inner">
+        <a class="wordmark" href="./">
+          <img src="assets/quasynvo-logo.png" width="38" height="38" alt="Quasynvo logo" />
+          <span>Quasnooze<small>BY QUASYNVO</small></span>
+        </a>
+
+        <nav class="nav-links" aria-label="Main navigation">
+          <div class="nav-item">
+            <button type="button" class="nav-trigger" aria-expanded="false" aria-controls="menu-product">
+              Product <span class="nav-chevron" aria-hidden="true">▾</span>
             </button>
+            <div class="nav-dropdown" id="menu-product">
+              <a href="#verify-playground"><strong>Verified Actions</strong><span>Interactive read-back fault playground</span></a>
+              <a href="#showcase"><strong>Interactive Showcase</strong><span>Docs, files, memory, voice &amp; permissions</span></a>
+              <a href="#benchmarks"><strong>Benchmarks &amp; Evidence</strong><span>Reproducible metrics &amp; honest limits</span></a>
+              <a href="use-cases/"><strong>Use Cases</strong><span>Students, developers, professionals &amp; daily life</span></a>
+            </div>
           </div>
-          <pre><code id="commands">git clone https://github.com/Quasynvo/Quasnooze.git
-cd Quasnooze
-npm run demo     # look first: canned brain, no model, no keys
-npm run setup
-npm run doctor
-npm run brain
-npm run desktop</code></pre>
-          <p>
-            On Linux/macOS, or for web/channels without a native Windows host, use
-            <code>npm start</code> instead of <code>npm run desktop</code>.
-          </p>
-          <p id="copyStatus" role="status"></p>
+
+          <div class="nav-item">
+            <button type="button" class="nav-trigger" aria-expanded="false" aria-controls="menu-dev">
+              Developers <span class="nav-chevron" aria-hidden="true">▾</span>
+            </button>
+            <div class="nav-dropdown" id="menu-dev">
+              <a href="developers/"><strong>SDK, MCP &amp; CLI</strong><span>Portable verify-core.js &amp; stdio verifier MCP</span></a>
+              <a href="demo/verify.html"><strong>24-Case Verifier Lab</strong><span>Run all 20 faults + 4 clean baselines live</span></a>
+              <a href="demo/"><strong>Browser Preview</strong><span>Scripted UI preview — zero install</span></a>
+              <a href="roadmap/"><strong>Capability Roadmap</strong><span>36 tracked capabilities &amp; maturity status</span></a>
+            </div>
+          </div>
+
+          <a class="nav-link" href="compare/">Compare</a>
+          <a class="nav-link" href="trust/">Trust</a>
+          <a class="nav-link" href="#community">Community</a>
+        </nav>
+
+        <div class="nav-actions">
+          <button type="button" class="icon-btn" id="themeToggle" aria-pressed="false" aria-label="Switch to light theme">☀</button>
+          <a class="btn btn-sm btn-ghost hide-sm" href="https://github.com/Quasynvo/Quasnooze">GitHub ↗</a>
+          <a class="btn btn-sm btn-primary" href="#setup">Get Quasnooze</a>
+          <button type="button" class="icon-btn mobile-toggle" id="mobileToggle" aria-expanded="false" aria-controls="mobileDrawer" aria-label="Open menu">☰</button>
+        </div>
+      </div>
+
+      <div class="mobile-drawer" id="mobileDrawer" aria-label="Mobile navigation">
+        <div class="mobile-drawer-group">
+          <span class="group-label">Product</span>
+          <a href="#verify-playground">Verification Playground</a>
+          <a href="#benchmarks">Performance &amp; Evidence</a>
+          <a href="#showcase">Interactive Showcase</a>
+          <a href="#privacy">Privacy Diagram</a>
+          <a href="#hardware">Hardware Advisor</a>
+        </div>
+        <div class="mobile-drawer-group">
+          <span class="group-label">Explore</span>
+          <a href="demo/">Browser Preview</a>
+          <a href="demo/verify.html">24-Case Verifier Lab</a>
+          <a href="compare/">Product Comparisons</a>
+          <a href="use-cases/">Use Cases</a>
+          <a href="developers/">Developers &amp; SDK</a>
+          <a href="trust/">Trust &amp; Security</a>
+          <a href="roadmap/">Roadmap</a>
+        </div>
+      </div>
+    </header>
+
+    <main id="main-content" tabindex="-1">
+      <!-- Section 2: Extraordinary Hero -->
+      <section class="hero">
+        <div class="container">
+          <div class="hero-grid">
+            <div>
+              <p class="eyebrow"><i></i> Local-first · Open source · Verified execution</p>
+              <h1>AI that checks its work.<br /><em>You stay in control.</em></h1>
+              <p class="lead">
+                Your private, local-first AI assistant for everyday tasks, documents,
+                and computer actions. Review sensitive changes, verify results with
+                independent read-back, and keep your data under your control.
+              </p>
+              <div class="cta-row">
+                <a class="btn btn-primary" href="#verify-playground">Try interactive demo →</a>
+                <a class="btn" href="#setup">Run locally</a>
+                <a class="btn btn-ghost" href="https://github.com/Quasynvo/Quasnooze">GitHub ↗</a>
+              </div>
+              <div class="truth-row" aria-label="Core guarantees">
+                <span>Open source (MIT)</span>
+                <span>Local-first by default</span>
+                <span>No cloud account required</span>
+              </div>
+              <p class="hero-note">
+                Want to explore the full UI right now?
+                <a href="demo/">Open the scripted browser preview ↗</a> — no install, no model, no microphone.
+              </p>
+            </div>
+
+            <!-- Living Intelligence Core -->
+            <div class="core-stage voice-engine" data-phase="idle" id="voiceEngine">
+              <div class="core-top">
+                <span>LIVING INTELLIGENCE CORE</span>
+                <span class="pill pill-ok">LOCAL BOUNDARY</span>
+              </div>
+              <div class="core-orbit-wrap">
+                <div class="orbit-ring r1" aria-hidden="true"></div>
+                <div class="orbit-ring r2" aria-hidden="true"></div>
+                <div class="visualizer is-static">
+                  <canvas id="voiceCanvas" width="600" height="600" aria-hidden="true"></canvas>
+                  <img class="visualizer-fallback" src="assets/voice-engine.svg" alt="Fluid Motion interference ribbons around a luminous core" />
+                </div>
+                <button type="button" class="orbit-node n-req" data-node="request" aria-pressed="false"><span class="orbit-dot"></span>Request</button>
+                <button type="button" class="orbit-node n-doc" data-node="documents" aria-pressed="false"><span class="orbit-dot"></span>Documents</button>
+                <button type="button" class="orbit-node n-model" data-node="model" aria-pressed="false"><span class="orbit-dot"></span>Model</button>
+                <button type="button" class="orbit-node n-mem" data-node="memory" aria-pressed="false"><span class="orbit-dot"></span>Memory</button>
+                <button type="button" class="orbit-node n-perm" data-node="permission" aria-pressed="false"><span class="orbit-dot"></span>Permission</button>
+                <button type="button" class="orbit-node n-verify" data-node="verify" aria-pressed="false"><span class="orbit-dot"></span>Verifier</button>
+              </div>
+              <div class="state-card">
+                <div class="state-card-head">
+                  <span class="status-dot" aria-hidden="true"></span>
+                  <strong id="phaseTitle">Here, with you.</strong>
+                </div>
+                <p id="phaseCopy" role="status">Quiet local presence. No microphone or model is active on this website.</p>
+                <div class="state-buttons" role="group" aria-label="Silent visualizer motion states">
+                  <button type="button" data-phase="idle" aria-pressed="true">Idle</button>
+                  <button type="button" data-phase="listening" aria-pressed="false">Listening</button>
+                  <button type="button" data-phase="thinking" aria-pressed="false">Processing</button>
+                  <button type="button" data-phase="speaking" aria-pressed="false">Speaking</button>
+                  <button type="button" data-phase="approval" aria-pressed="false">Approval</button>
+                  <button type="button" data-phase="error" aria-pressed="false">Caught</button>
+                </div>
+                <small>SILENT SYNTHETIC PREVIEW · ZERO AUDIO, MODEL OR NETWORK CALLS</small>
+              </div>
+            </div>
+          </div>
+
+          <!-- Interactive 6-step execution journey -->
+          <div class="journey-strip" id="journeyStrip" aria-label="Interactive execution journey"></div>
+          <div class="journey-detail" id="journeyDetail" role="status" aria-live="polite">
+            <span>Select any step above to inspect how Quasnooze turns a request into a verified result.</span>
+            <span class="pill pill-cyan">Zero hidden side effects</span>
+          </div>
         </div>
       </section>
-      <section class="section faq">
-        <div>
-          <p class="eyebrow">A FEW THINGS, CLEARLY</p>
-          <h2>Before we<br />leave orbit.</h2>
+
+      <!-- Section 3: Signature Interactive Verification Playground -->
+      <section id="verify-playground" class="section section-divider">
+        <div class="container">
+          <div class="section-head">
+            <div>
+              <p class="eyebrow"><i></i> Signature experience · Live verifier engine</p>
+              <h2>What happens when AI<br /><em>gets it wrong?</em></h2>
+            </div>
+            <p>
+              Most assistants take a tool’s “success” string at face value.
+              Click <strong>Introduce failure</strong> below to watch the real
+              <code>verify-core.js</code> SDK catch a silent mistake via independent read-back.
+            </p>
+          </div>
+
+          <div class="playground-shell">
+            <div class="playground-bar">
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+                <span class="pill pill-cyan">REAL SDK: public/verify-core.js</span>
+                <span class="muted" style="font-size:13px">Synthetic in-memory snapshots · Zero files written</span>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button type="button" class="btn btn-sm btn-primary" id="btnRunExample">Run example</button>
+                <button type="button" class="btn btn-sm" id="btnInjectFailure">Introduce failure</button>
+                <button type="button" class="btn btn-sm" id="btnInspectEvidence">Inspect evidence</button>
+                <button type="button" class="btn btn-sm btn-ghost" id="btnResetPlayground">Reset</button>
+              </div>
+            </div>
+
+            <div class="playground-body">
+              <div>
+                <div class="muted" style="font-family:var(--font-mono);font-size:11px;text-transform:uppercase;letter-spacing:0.08em;margin-bottom:8px">8 Scenarios</div>
+                <div class="scenario-list" id="scenarioList" role="group" aria-label="Verification scenarios"></div>
+                <a class="text-link" href="demo/verify.html">Open the full 24-case verifier lab ↗</a>
+              </div>
+
+              <div class="playground-stage">
+                <div class="prompt-bubble">
+                  <div>
+                    <span class="k">User request</span>
+                    <strong id="playgroundRequest">Save my meeting notes as meeting.txt.</strong>
+                  </div>
+                  <span class="pill pill-violet">Read-back enforced</span>
+                </div>
+                <div id="playgroundStatus" class="sr-only" role="status" aria-live="polite"></div>
+                <div class="trace-table" id="playgroundTrace"></div>
+                <pre class="evidence-box" id="playgroundEvidence"></pre>
+              </div>
+            </div>
+          </div>
         </div>
-        <div>
-          <details>
-            <summary>Is this a hosted AI service?</summary>
+      </section>
+
+      <!-- Section 4: Performance & Evidence -->
+      <section id="benchmarks" class="section section-divider">
+        <div class="container">
+          <div class="section-head">
+            <div>
+              <p class="eyebrow"><i></i> Reproducible benchmarks</p>
+              <h2>See the results.<br /><em>Reproduce them yourself.</em></h2>
+            </div>
             <p>
-              No. This is the static project website. You run Quasnooze on your
-              machine. Neither the motion controls nor the preview states call a
-              model, microphone or tool here.
+              Every number below comes straight from versioned repository fixtures
+              and includes sample size, measurement date, dataset, reproduce command,
+              and known limitations. Synthetic benches are never presented as real-user outcomes.
             </p>
+          </div>
+
+          <div class="kpi-strip">
+            <div class="kpi-card">
+              <div class="k">Fast-path routing</div>
+              <div class="v tabular">31/31</div>
+              <div class="n">0/28 negative misroutes</div>
+            </div>
+            <div class="kpi-card">
+              <div class="k">Faults detected</div>
+              <div class="v tabular">20/20</div>
+              <div class="n">0 silent wrong-successes</div>
+            </div>
+            <div class="kpi-card">
+              <div class="k">Fast-path median</div>
+              <div class="v tabular">4.3 ms</div>
+              <div class="n">p95 7.9 ms (n=50 turns)</div>
+            </div>
+            <div class="kpi-card">
+              <div class="k">Retrieval Recall@5</div>
+              <div class="v tabular">100%</div>
+              <div class="n">7 answerable · 3/3 empty</div>
+            </div>
+            <div class="kpi-card">
+              <div class="k">Regression suite</div>
+              <div class="v tabular" id="kpiSuite">1664/1664</div>
+              <div class="n" id="kpiSuiteSub">170 test files · 2026-12-28</div>
+            </div>
+          </div>
+
+          <div class="tab-bar" role="group" aria-label="Benchmark categories">
+            <button type="button" class="tab-btn" data-bench="execution" aria-pressed="true">Execution</button>
+            <button type="button" class="tab-btn" data-bench="reasoning" aria-pressed="false">Reasoning</button>
+            <button type="button" class="tab-btn" data-bench="retrieval" aria-pressed="false">Document retrieval</button>
+            <button type="button" class="tab-btn" data-bench="voice" aria-pressed="false">Voice</button>
+            <button type="button" class="tab-btn" data-bench="privacy" aria-pressed="false">Privacy</button>
+            <button type="button" class="tab-btn" data-bench="hardware" aria-pressed="false">Hardware performance</button>
+          </div>
+
+          <div class="bench-panel" id="benchPanel"></div>
+
+          <details style="margin-top:16px">
+            <summary>Where Quasnooze loses today (kept visible on purpose)</summary>
+            <ul>
+              <li><strong>Numbers-and-names speech routing: 70%</strong> on synthetic transcripts — acoustically wrong digits (e.g., 15 vs 50) require confirmation read-back.</li>
+              <li><strong>Physical Windows voice hardware acceptance: NOT RUN</strong> — every real-mic percentage is withheld until captured on physical hardware.</li>
+              <li><strong>Voice latency &amp; turn-taking:</strong> ~1.5 s+ to first sound with silence-only endpointing, trailing full-duplex research systems (~200 ms).</li>
+              <li><strong>Packaging:</strong> unsigned Windows beta installer and manual Ollama setup today; npm publish pipeline prepared, release tag pending.</li>
+            </ul>
+            <p><a href="https://github.com/Quasynvo/Quasnooze/blob/main/docs/RESULTS.md">Read the full docs/RESULTS.md report ↗</a></p>
           </details>
-          <details>
-            <summary>Is the visualizer analyzing my microphone?</summary>
+        </div>
+      </section>
+
+      <!-- Section 5: Interactive Product Showcase -->
+      <section id="showcase" class="section section-divider">
+        <div class="container">
+          <div class="section-head">
+            <div>
+              <p class="eyebrow"><i></i> Everyday workspace</p>
+              <h2>One assistant.<br /><em>Many everyday possibilities.</em></h2>
+            </div>
             <p>
-              Not on this website. These are silent, synthetic Canvas 2D previews.
-              The self-hosted engine can analyze opt-in microphone input locally;
-              native speech needs the Windows host. No preview grants permission.
+              Explore 8 real capability surfaces with interactive sample controls.
+              No files are uploaded and no microphone is requested on this page.
             </p>
-          </details>
-          <details>
-            <summary>What happened to Pinch?</summary>
+          </div>
+
+          <div class="tab-bar" role="group" aria-label="Product capability showcase">
+            <button type="button" class="tab-btn" data-showcase="conversation" aria-pressed="true">Conversation</button>
+            <button type="button" class="tab-btn" data-showcase="documents" aria-pressed="false">Documents</button>
+            <button type="button" class="tab-btn" data-showcase="files" aria-pressed="false">File management</button>
+            <button type="button" class="tab-btn" data-showcase="memory" aria-pressed="false">Memory</button>
+            <button type="button" class="tab-btn" data-showcase="voice" aria-pressed="false">Voice</button>
+            <button type="button" class="tab-btn" data-showcase="dev" aria-pressed="false">Developer tools</button>
+            <button type="button" class="tab-btn" data-showcase="productivity" aria-pressed="false">Productivity</button>
+            <button type="button" class="tab-btn" data-showcase="permissions" aria-pressed="false">Permissions</button>
+          </div>
+
+          <div class="showcase-window">
+            <div class="showcase-chrome">
+              <span class="window-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="mono muted" style="font-size:11.5px">quasnooze-preview · local synthetic sandbox</span>
+              <a class="pill pill-cyan" href="demo/">Full UI preview ↗</a>
+            </div>
+            <div class="showcase-body" id="showcaseBody"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section 6: Privacy Visualization -->
+      <section id="privacy" class="section section-divider">
+        <div class="container">
+          <div class="section-head">
+            <div>
+              <p class="eyebrow"><i></i> Data boundary diagram</p>
+              <h2>Know where your<br /><em>data goes.</em></h2>
+            </div>
             <p>
-              Same project, new identity: Quasnooze by Quasynvo. Old
-              CLI/configuration aliases and saved data remain supported.
-              Historical research retains the old name.
-              <a
-                href="https://github.com/Quasynvo/Quasnooze/blob/main/docs/REBRANDING.md"
-                >Read the migration guide.</a
-              >
+              Toggle illustrative settings to inspect which flows stay strictly
+              on your device and which optional integrations can leave it.
             </p>
-          </details>
-          <details>
-            <summary>Can I help build it?</summary>
+          </div>
+
+          <div class="privacy-layout">
+            <div class="toggle-list">
+              <div class="toggle-row">
+                <div><strong>Local Ollama</strong><small>Default reasoning model on your machine</small></div>
+                <button type="button" class="switch" role="switch" aria-checked="true" data-privacy-toggle="ollama" aria-label="Toggle Local Ollama"></button>
+              </div>
+              <div class="toggle-row">
+                <div><strong>Local document search</strong><small>On-device retrieval with coverage gating</small></div>
+                <button type="button" class="switch" role="switch" aria-checked="true" data-privacy-toggle="docs" aria-label="Toggle Local document search"></button>
+              </div>
+              <div class="toggle-row">
+                <div><strong>Cloud reasoning (optional)</strong><small>Prompts leave device to your chosen API</small></div>
+                <button type="button" class="switch egress" role="switch" aria-checked="false" data-privacy-toggle="cloud" aria-label="Toggle Cloud reasoning"></button>
+              </div>
+              <div class="toggle-row">
+                <div><strong>Web search (optional)</strong><small>Queries sent to external search endpoint</small></div>
+                <button type="button" class="switch egress" role="switch" aria-checked="false" data-privacy-toggle="search" aria-label="Toggle Web search"></button>
+              </div>
+              <div class="toggle-row">
+                <div><strong>Messaging channels (optional)</strong><small>Telegram, Discord, Slack, Matrix, WhatsApp</small></div>
+                <button type="button" class="switch egress" role="switch" aria-checked="false" data-privacy-toggle="messaging" aria-label="Toggle Messaging channels"></button>
+              </div>
+              <div class="toggle-row">
+                <div><strong>Browser speech (optional)</strong><small>Web Speech API may involve browser vendor</small></div>
+                <button type="button" class="switch egress" role="switch" aria-checked="false" data-privacy-toggle="browserSpeech" aria-label="Toggle Browser speech"></button>
+              </div>
+            </div>
+
+            <div class="privacy-diagram">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px">
+                <strong style="font-size:14.5px">Live boundary map</strong>
+                <span class="pill pill-ok" id="privacyBadge">On-device only — 0 external paths enabled</span>
+              </div>
+              <svg viewBox="0 0 640 330" role="img" aria-label="Diagram comparing on-device data flows against optional external services">
+                <rect x="14" y="18" width="352" height="294" rx="22" fill="rgba(82,229,164,0.06)" stroke="#52e5a4" stroke-opacity="0.5" stroke-width="1.5" />
+                <text x="34" y="46" fill="#52e5a4" font-size="11" font-family="ui-monospace, monospace" font-weight="700">YOUR DEVICE (LOCAL BOUNDARY)</text>
+                <rect x="38" y="118" width="136" height="92" rx="16" fill="#141e35" stroke="#54e5ff" stroke-width="1.6" />
+                <text x="106" y="158" text-anchor="middle" fill="#f5f7ff" font-size="15" font-weight="700">Quasnooze</text>
+                <text x="106" y="178" text-anchor="middle" fill="#93a3c2" font-size="11">Permissions + Verifier</text>
+                <rect x="218" y="82" width="126" height="58" rx="12" fill="#141e35" stroke="#54e5ff" stroke-opacity="0.7" />
+                <text x="281" y="108" text-anchor="middle" fill="#f5f7ff" font-size="12.5" font-weight="600">Ollama Model</text>
+                <text x="281" y="125" text-anchor="middle" fill="#93a3c2" font-size="10">localhost only</text>
+                <rect x="218" y="184" width="126" height="58" rx="12" fill="#141e35" stroke="#54e5ff" stroke-opacity="0.7" />
+                <text x="281" y="210" text-anchor="middle" fill="#f5f7ff" font-size="12.5" font-weight="600">Local Docs</text>
+                <text x="281" y="227" text-anchor="middle" fill="#93a3c2" font-size="10">no cloud upload</text>
+                <path id="pathOllama" d="M 174 148 C 194 148, 198 111, 218 111" fill="none" stroke="#52e5a4" stroke-width="3" />
+                <path id="pathDocs" d="M 174 178 C 194 178, 198 213, 218 213" fill="none" stroke="#52e5a4" stroke-width="3" />
+                <line x1="398" y1="22" x2="398" y2="308" stroke="#ffbf69" stroke-opacity="0.4" stroke-dasharray="6 6" stroke-width="1.5" />
+                <text x="418" y="46" fill="#ffbf69" font-size="11" font-family="ui-monospace, monospace" font-weight="700">OPTIONAL EXTERNAL</text>
+                <rect x="434" y="64" width="182" height="46" rx="12" fill="#141e35" stroke="#ffbf69" stroke-opacity="0.6" />
+                <text x="525" y="92" text-anchor="middle" fill="#f5f7ff" font-size="12" font-weight="600">Cloud LLM Provider</text>
+                <rect x="434" y="124" width="182" height="46" rx="12" fill="#141e35" stroke="#ffbf69" stroke-opacity="0.6" />
+                <text x="525" y="152" text-anchor="middle" fill="#f5f7ff" font-size="12" font-weight="600">Web Search API</text>
+                <rect x="434" y="184" width="182" height="46" rx="12" fill="#141e35" stroke="#ffbf69" stroke-opacity="0.6" />
+                <text x="525" y="212" text-anchor="middle" fill="#f5f7ff" font-size="12" font-weight="600">Messaging Channels</text>
+                <rect x="434" y="244" width="182" height="46" rx="12" fill="#141e35" stroke="#ffbf69" stroke-opacity="0.6" />
+                <text x="525" y="272" text-anchor="middle" fill="#f5f7ff" font-size="12" font-weight="600">Browser Speech Vendor</text>
+                <path id="pathCloud" d="M 344 100 C 392 100, 392 87, 434 87" fill="none" stroke="#ffbf69" stroke-width="1.5" stroke-opacity="0.14" />
+                <path id="pathSearch" d="M 344 134 C 390 134, 392 147, 434 147" fill="none" stroke="#ffbf69" stroke-width="1.5" stroke-opacity="0.14" />
+                <path id="pathMessaging" d="M 344 188 C 390 188, 392 207, 434 207" fill="none" stroke="#ffbf69" stroke-width="1.5" stroke-opacity="0.14" />
+                <path id="pathBrowserSpeech" d="M 344 220 C 390 220, 392 267, 434 267" fill="none" stroke="#ffbf69" stroke-width="1.5" stroke-opacity="0.14" />
+              </svg>
+              <p class="muted" id="privacySummary" style="margin:12px 0 0;font-size:13.5px" role="status"></p>
+              <a class="text-link" href="trust/">Open the full Trust &amp; Security overview ↗</a>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section 7: Choose Your Setup -->
+      <section id="setup" class="section section-divider">
+        <div class="container">
+          <div class="section-head">
+            <div>
+              <p class="eyebrow"><i></i> Installation wizard</p>
+              <h2>Run Quasnooze<br /><em>your way.</em></h2>
+            </div>
             <p>
-              Yes. Pick an evidence-backed open contributor task, coordinate
-              ownership, add tests and submit a small PR. Independent review and
-              human merges remain required.
-              <a
-                href="https://github.com/Quasynvo/Quasnooze/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22"
-                >Find a task.</a
-              >
+              Only real, verified paths are linked. Use the Git checkout today
+              until a signed installer and npm release tag are published and verified.
             </p>
-          </details>
-          <details>
-            <summary>What has not been verified?</summary>
+          </div>
+
+          <div class="setup-matrix">
+            <div class="setup-card"><span class="pill pill-cyan">Zero install</span><h3>Browser preview</h3><p>Best for first-time visitors evaluating the UI &amp; verifier safely.</p><a class="text-link" href="demo/">Try preview ↗</a></div>
+            <div class="setup-card"><span class="pill pill-ok">Local-first</span><h3>Local install</h3><p>Privacy-conscious users running Node.js 22+ and Ollama.</p><a class="text-link" href="#install-wizard">Install commands ↓</a></div>
+            <div class="setup-card"><span class="pill pill-violet">Windows 10/11</span><h3>Windows desktop</h3><p>Native tray, hotkey &amp; opt-in voice host (hardware tests pending).</p><a class="text-link" href="https://github.com/Quasynvo/Quasnooze/blob/main/docs/DESKTOP.md">Desktop guide ↗</a></div>
+            <div class="setup-card"><span class="pill">Source</span><h3>Developer setup</h3><p>Contributors building skills, adapters, or MCP verifiers.</p><a class="text-link" href="developers/">Developer docs ↗</a></div>
+            <div class="setup-card"><span class="pill pill-warn">Planned</span><h3>Self-hosted teams</h3><p>Non-widening team policy engine in source; multi-user auth pending.</p><a class="text-link" href="roadmap/">View roadmap ↗</a></div>
+          </div>
+
+          <div id="install-wizard">
+            <div class="tab-bar" role="group" aria-label="Operating system">
+              <button type="button" class="tab-btn" data-install-os="windows" aria-pressed="true">Windows</button>
+              <button type="button" class="tab-btn" data-install-os="macos" aria-pressed="false">macOS</button>
+              <button type="button" class="tab-btn" data-install-os="linux" aria-pressed="false">Linux</button>
+            </div>
+            <div class="terminal">
+              <div class="terminal-head">
+                <span id="installOsLabel">WINDOWS 10/11 · POWERSHELL</span>
+                <button type="button" class="btn btn-sm" data-copy-target="installCommands" data-copy-status="installCopyStatus">Copy commands</button>
+              </div>
+              <pre><code id="installCommands"></code></pre>
+              <div class="terminal-foot" id="installNote"></div>
+            </div>
+            <p class="muted" id="installCopyStatus" role="status" style="font-size:13px;margin:8px 0 0"></p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section 8: Personalized Hardware Recommendation -->
+      <section id="hardware" class="section section-divider">
+        <div class="container">
+          <div class="section-head">
+            <div>
+              <p class="eyebrow"><i></i> Local model advisor</p>
+              <h2>Will Quasnooze run on<br /><em>my computer?</em></h2>
+            </div>
             <p>
-              Physical Windows microphone/wake-word/startup and accessibility
-              behavior still need acceptance testing. No cross-product
-              speed/security superiority, trademark clearance or npm
-              availability is claimed.
+              Uses the exact RAM and disk thresholds from <code>src/model-choice.js</code>.
+              Computed locally in your browser — zero device fingerprinting, zero data sent.
             </p>
-          </details>
+          </div>
+
+          <div class="advisor-grid">
+            <div class="card">
+              <div class="form-grid">
+                <div class="field">
+                  <label for="advOs">Operating system</label>
+                  <select id="advOs">
+                    <option value="windows">Windows 10/11</option>
+                    <option value="macos">macOS</option>
+                    <option value="linux">Linux</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="advRam">Installed RAM (GB)</label>
+                  <input id="advRam" type="number" min="2" max="256" value="8" />
+                </div>
+                <div class="field">
+                  <label for="advDisk">Free storage (GB)</label>
+                  <input id="advDisk" type="number" min="1" max="4000" value="25" />
+                </div>
+                <div class="field">
+                  <label for="advGpu">GPU availability</label>
+                  <select id="advGpu">
+                    <option value="integrated">Integrated GPU</option>
+                    <option value="dedicated">Dedicated GPU</option>
+                    <option value="none">CPU only</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="advLang">Preferred language</label>
+                  <select id="advLang">
+                    <option value="en">English</option>
+                    <option value="ta">Tamil (தமிழ்)</option>
+                    <option value="hi">Hindi (हिन्दी)</option>
+                    <option value="mixed">Mixed / Multilingual</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="advTask">Intended tasks</label>
+                  <select id="advTask">
+                    <option value="everyday">Everyday tasks &amp; reminders</option>
+                    <option value="documents">Documents &amp; notes</option>
+                    <option value="coding">Coding &amp; developer tools</option>
+                  </select>
+                </div>
+                <div class="field full">
+                  <label for="advOffline">Privacy mode</label>
+                  <select id="advOffline">
+                    <option value="offline">Strictly offline / local-only</option>
+                    <option value="hybrid">Allow optional cloud escalation</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div class="card" id="advisorOutput" aria-live="polite"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section 9: Fair Product Comparisons preview -->
+      <section class="section section-divider">
+        <div class="container">
+          <div class="section-head">
+            <div>
+              <p class="eyebrow"><i></i> Honest positioning</p>
+              <h2>Compare trade-offs,<br /><em>not hype.</em></h2>
+            </div>
+            <p>
+              Fair side-by-side comparisons against ChatGPT, Microsoft Copilot,
+              OpenClaw, Open WebUI, AnythingLLM, and Home Assistant — including
+              every area where alternatives currently lead.
+            </p>
+          </div>
+          <div class="grid-3">
+            <a class="card" href="compare/#chatgpt"><h3>Quasnooze vs ChatGPT</h3><p class="muted" style="font-size:13.5px">Cloud voice polish vs local-only execution, offline mode &amp; read-back verification.</p></a>
+            <a class="card" href="compare/#copilot"><h3>Quasnooze vs Copilot</h3><p class="muted" style="font-size:13.5px">Deep Microsoft 365 integration vs open-source MIT transparency &amp; action receipts.</p></a>
+            <a class="card" href="compare/#open-webui"><h3>Quasnooze vs Open WebUI</h3><p class="muted" style="font-size:13.5px">Multi-user Docker RAG UI vs deterministic desktop tools &amp; reversible file plans.</p></a>
+          </div>
+          <a class="text-link" href="compare/">View all 6 comparisons &amp; full 11-criteria matrix ↗</a>
+        </div>
+      </section>
+
+      <!-- Section 10: Open-Source Community -->
+      <section id="community" class="section section-divider">
+        <div class="container">
+          <div class="section-head">
+            <div>
+              <p class="eyebrow"><i></i> Open-source community</p>
+              <h2>Built in the open.<br /><em>Improved together.</em></h2>
+            </div>
+            <p id="statUpdated">Snapshot updated 2026-12-28 from repository metadata (zero visitor tracking calls).</p>
+          </div>
+
+          <div class="grid-4" style="margin-bottom:22px">
+            <div class="kpi-card"><div class="k">GitHub stars</div><div class="v tabular" id="statStars">12</div><div class="n">Quasynvo/Quasnooze</div></div>
+            <div class="kpi-card"><div class="k">Forks</div><div class="v tabular" id="statForks">16</div><div class="n">Open MIT license</div></div>
+            <div class="kpi-card"><div class="k">Open issues</div><div class="v tabular" id="statIssues">47</div><div class="n">Tracked transparently</div></div>
+            <div class="kpi-card"><div class="k">Maturity</div><div class="v" style="font-size:1.15rem">PREVIEW</div><div class="n">productionReady: false</div></div>
+          </div>
+
+          <div class="grid-2" style="align-items:start">
+            <div>
+              <h3 style="margin-bottom:12px">Contributors</h3>
+              <div class="contributor-grid" id="contributorGrid"></div>
+              <div class="cta-row">
+                <a class="btn btn-primary btn-sm" href="https://github.com/Quasynvo/Quasnooze">Star on GitHub ↗</a>
+                <a class="btn btn-sm" href="https://github.com/Quasynvo/Quasnooze/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22">Beginner issues ↗</a>
+                <a class="btn btn-sm btn-ghost" href="https://github.com/Quasynvo/Quasnooze/discussions">Discussions ↗</a>
+              </div>
+            </div>
+            <div>
+              <h3 style="margin-bottom:12px">Recently merged contributions</h3>
+              <div id="recentPrList" style="display:grid;gap:10px"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- FAQ -->
+      <section class="section section-divider">
+        <div class="container">
+          <div class="faq-grid">
+            <div>
+              <p class="eyebrow"><i></i> Clear answers</p>
+              <h2>Before you<br /><em>run it.</em></h2>
+            </div>
+            <div>
+              <details>
+                <summary>Is this website a hosted AI service?</summary>
+                <p>No. This is a static product website hosted on GitHub Pages. Neither the verifier playground nor the voice previews call a remote model, microphone, or third-party tracker.</p>
+              </details>
+              <details>
+                <summary>Does the verification playground use real code?</summary>
+                <p>Yes. It imports the exact zero-dependency ES module <code>public/verify-core.js</code> directly in your browser and runs it against synthetic in-memory snapshots so no real files are modified.</p>
+              </details>
+              <details>
+                <summary>What happened to Pinch?</summary>
+                <p>Same project, evolved identity: Quasnooze by Quasynvo. Historical references and CLI aliases remain documented in <a href="https://github.com/Quasynvo/Quasnooze/blob/main/docs/REBRANDING.md">docs/REBRANDING.md</a>.</p>
+              </details>
+              <details>
+                <summary>What has NOT been verified yet?</summary>
+                <p>Physical Windows microphone, wake-word false-accept rate, screen-reader/reduced-motion hardware passes, signed Windows installer distribution, and live npm release publishing.</p>
+              </details>
+            </div>
+          </div>
         </div>
       </section>
     </main>
-    <footer>
-      <a class="wordmark" href="https://github.com/Quasynvo"
-        ><img
-          src="assets/quasynvo-logo.png"
-          width="32"
-          height="32"
-          alt="Quasynvo logo"
-        /><span>Quasynvo<small>INTELLIGENCE, IN YOUR ORBIT.</small></span></a
-      >
-      <div>
-        <a href="https://github.com/Quasynvo/Quasnooze">Source ↗</a
-        ><a href="https://github.com/Quasynvo/Quasnooze/blob/main/SECURITY.md"
-          >Security ↗</a
-        ><a href="https://github.com/Quasynvo/Quasnooze/blob/main/LICENSE"
-          >MIT license ↗</a
-        >
+
+    <!-- Multi-column Footer -->
+    <footer class="site-footer">
+      <div class="container">
+        <div class="footer-grid">
+          <div>
+            <a class="wordmark" href="https://github.com/Quasynvo">
+              <img src="assets/quasynvo-logo.png" width="32" height="32" alt="Quasynvo logo" />
+              <span>Quasnooze<small>AI THAT CHECKS ITS WORK.</small></span>
+            </a>
+            <p class="muted" style="font-size:13.2px;margin:12px 0 0;max-width:34ch">
+              Local-first personal AI by Quasynvo. MIT licensed, zero mandatory trackers, independent verification built in.
+            </p>
+          </div>
+          <div class="footer-col">
+            <h4>Product</h4>
+            <a href="demo/">Interactive Preview</a>
+            <a href="demo/verify.html">24-Case Verifier Lab</a>
+            <a href="use-cases/">Use Cases</a>
+            <a href="#hardware">Hardware Advisor</a>
+          </div>
+          <div class="footer-col">
+            <h4>Evidence</h4>
+            <a href="#benchmarks">Benchmarks</a>
+            <a href="compare/">Comparisons</a>
+            <a href="trust/">Trust &amp; Security</a>
+            <a href="roadmap/">Capability Roadmap</a>
+          </div>
+          <div class="footer-col">
+            <h4>Developers</h4>
+            <a href="developers/">SDK, MCP &amp; CLI</a>
+            <a href="https://github.com/Quasynvo/Quasnooze/blob/main/docs/RESULTS.md">Results Report ↗</a>
+            <a href="https://github.com/Quasynvo/Quasnooze/blob/main/docs/AUDIT.md">Security Audit ↗</a>
+            <a href="https://github.com/Quasynvo/Quasnooze/blob/main/docs/RELEASING.md">Releasing ↗</a>
+          </div>
+          <div class="footer-col">
+            <h4>Community</h4>
+            <a href="https://github.com/Quasynvo/Quasnooze">GitHub Source ↗</a>
+            <a href="https://github.com/Quasynvo/Quasnooze/issues">Open Issues ↗</a>
+            <a href="https://github.com/Quasynvo/Quasnooze/blob/main/SECURITY.md">Security Policy ↗</a>
+            <a href="https://github.com/Quasynvo/Quasnooze/blob/main/LICENSE">MIT License ↗</a>
+          </div>
+        </div>
+        <div class="footer-bottom">
+          <span>© 2026 Quasynvo · Maturity: ENGINEERING_PREVIEW (productionReady: false)</span>
+          <button type="button" class="btn btn-sm btn-ghost" id="motion" aria-pressed="false">Reduce motion</button>
+        </div>
       </div>
-      <button id="motion" aria-pressed="false">Reduce motion</button>
     </footer>
+
     <script type="module" src="app.js"></script>
   </body>
 </html>

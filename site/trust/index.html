@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Trust &amp; Security — Quasnooze Privacy Center</title>
+    <meta name="description" content="Understand Quasnooze's local-first boundaries, zero-upload telemetry contract, permission model, maturity level, and known limitations." />
+    <link rel="canonical" href="https://quasynvo.github.io/Quasnooze/trust/" />
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="../style.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Skip to main content</a>
+    <div class="sky" aria-hidden="true"></div>
+    <header class="site-header">
+      <div class="nav-inner">
+        <a class="wordmark" href="../"><img src="../assets/quasynvo-logo.png" width="36" height="36" alt="Quasynvo logo" /><span>Quasnooze<small>BY QUASYNVO</small></span></a>
+        <nav class="nav-links" aria-label="Main navigation">
+          <a class="nav-link" href="../">Home</a>
+          <a class="nav-link" href="../compare/">Compare</a>
+          <a class="nav-link" href="../use-cases/">Use Cases</a>
+          <a class="nav-link" href="../developers/">Developers</a>
+          <a class="nav-link" href="../roadmap/">Roadmap</a>
+        </nav>
+        <div class="nav-actions">
+          <button type="button" class="icon-btn" id="themeToggle" aria-pressed="false" aria-label="Switch theme">☀</button>
+          <a class="btn btn-sm btn-primary" href="../#setup">Get Quasnooze</a>
+        </div>
+      </div>
+    </header>
+
+    <main id="main-content" class="container">
+      <section class="sub-hero">
+        <div class="breadcrumb"><a href="../">Home</a> / Trust &amp; Security</div>
+        <h1>Privacy by architecture, <em>honesty by policy.</em></h1>
+        <p class="lead">Overall maturity: <span class="pill pill-warn">ENGINEERING_PREVIEW</span> · <code>productionReady: false</code>. Trust comes from verifiable limits, not blanket safety claims.</p>
+      </section>
+
+      <section class="section-tight">
+        <div class="grid-3">
+          <article class="card">
+            <span class="pill pill-ok">Zero egress default</span>
+            <h3 style="margin:10px 0 8px">Telemetry allowlist preview</h3>
+            <p class="muted" style="font-size:13.8px"><code>src/telemetry-preview.js</code> enforces an explicit allowlist and stays disabled (<code>willSend: false</code>). The self-hosted Trust Center exposes live Panels 7 &amp; 8 via Chromium E2E.</p>
+          </article>
+          <article class="card">
+            <span class="pill pill-cyan">Non-widening policy</span>
+            <h3 style="margin:10px 0 8px">Team &amp; approval boundaries</h3>
+            <p class="muted" style="font-size:13.8px"><code>src/control/team-policy.js</code> allows organizations to tighten permissions without silently widening user-level safety gates.</p>
+          </article>
+          <article class="card">
+            <span class="pill pill-warn">Known limits</span>
+            <h3 style="margin:10px 0 8px">What Quasnooze is NOT</h3>
+            <p class="muted" style="font-size:13.8px">Local storage is not automatically encrypted. JavaScript plugins run with process privileges — Quasnooze is not an OS-level sandbox or unrestricted desktop agent.</p>
+          </article>
+        </div>
+
+        <div class="card" style="margin-top:20px">
+          <h3>Primary verification &amp; security documents</h3>
+          <div class="cta-row" style="margin-top:14px">
+            <a class="btn btn-sm" href="https://github.com/Quasynvo/Quasnooze/blob/main/SECURITY.md">SECURITY.md ↗</a>
+            <a class="btn btn-sm" href="https://github.com/Quasynvo/Quasnooze/blob/main/docs/AUDIT.md">docs/AUDIT.md ↗</a>
+            <a class="btn btn-sm" href="https://github.com/Quasynvo/Quasnooze/blob/main/docs/TRUST-ASSURANCE.md">docs/TRUST-ASSURANCE.md ↗</a>
+            <a class="btn btn-sm" href="https://github.com/Quasynvo/Quasnooze/blob/main/docs/TELEMETRY-RFC.md">docs/TELEMETRY-RFC.md ↗</a>
+            <a class="btn btn-sm" href="https://github.com/Quasynvo/Quasnooze/blob/main/docs/TEAM-POLICY-RFC.md">docs/TEAM-POLICY-RFC.md ↗</a>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container">
+        <div class="footer-bottom" style="margin-top:0;border-top:0;padding-top:0">
+          <a href="../">← Back to Quasnooze home</a>
+          <button type="button" class="btn btn-sm btn-ghost" id="motion" aria-pressed="false">Reduce motion</button>
+        </div>
+      </div>
+    </footer>
+    <script type="module" src="../subpage.js"></script>
+  </body>
+</html>

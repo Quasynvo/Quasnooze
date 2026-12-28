@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Roadmap &amp; Capabilities — Quasnooze</title>
+    <meta name="description" content="Transparent capability inventory and maturity status generated directly from docs/CAPABILITIES.json." />
+    <link rel="canonical" href="https://quasynvo.github.io/Quasnooze/roadmap/" />
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="../style.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Skip to main content</a>
+    <div class="sky" aria-hidden="true"></div>
+    <header class="site-header">
+      <div class="nav-inner">
+        <a class="wordmark" href="../"><img src="../assets/quasynvo-logo.png" width="36" height="36" alt="Quasynvo logo" /><span>Quasnooze<small>BY QUASYNVO</small></span></a>
+        <nav class="nav-links" aria-label="Main navigation">
+          <a class="nav-link" href="../">Home</a>
+          <a class="nav-link" href="../compare/">Compare</a>
+          <a class="nav-link" href="../use-cases/">Use Cases</a>
+          <a class="nav-link" href="../developers/">Developers</a>
+          <a class="nav-link" href="../trust/">Trust</a>
+        </nav>
+        <div class="nav-actions">
+          <button type="button" class="icon-btn" id="themeToggle" aria-pressed="false" aria-label="Switch theme">☀</button>
+          <a class="btn btn-sm btn-primary" href="../#setup">Get Quasnooze</a>
+        </div>
+      </div>
+    </header>
+
+    <main id="main-content" class="container">
+      <section class="sub-hero">
+        <div class="breadcrumb"><a href="../">Home</a> / Roadmap</div>
+        <h1>Every capability, <em>honestly tracked.</em></h1>
+        <p class="lead" id="roadmapCounts">Generated directly from <code>docs/CAPABILITIES.json</code> (36 tracked capabilities: 32 shipped · 3 partial · 1 missing).</p>
+      </section>
+
+      <section class="section-tight">
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Capability</th>
+                <th>Status</th>
+                <th>Policy</th>
+                <th>Note</th>
+              </tr>
+            </thead>
+            <tbody id="roadmapTableBody">
+              <tr><td><strong>Runs a local model with no cloud account</strong><div class="mono muted" style="font-size:11.5px">local-model</div></td><td><span class="pill pill-ok">HAVE</span></td><td>settled</td><td class="muted">Hydrates full list from site-data.json over HTTP.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="muted" style="margin-top:16px;font-size:13.5px">
+          View raw source: <a href="https://github.com/Quasynvo/Quasnooze/blob/main/docs/CAPABILITIES.json" style="color:var(--cyan);text-decoration:underline">docs/CAPABILITIES.json ↗</a> ·
+          Release readiness: <a href="https://github.com/Quasynvo/Quasnooze/blob/main/docs/RELEASING.md" style="color:var(--cyan);text-decoration:underline">docs/RELEASING.md ↗</a>
+        </p>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container">
+        <div class="footer-bottom" style="margin-top:0;border-top:0;padding-top:0">
+          <a href="../">← Back to Quasnooze home</a>
+          <button type="button" class="btn btn-sm btn-ghost" id="motion" aria-pressed="false">Reduce motion</button>
+        </div>
+      </div>
+    </footer>
+    <script type="module" src="../subpage.js"></script>
+  </body>
+</html>

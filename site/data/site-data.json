@@ -1,0 +1,414 @@
+{
+  "schemaVersion": 1,
+  "generatedFrom": {
+    "baseline": "test-fixtures/bench/v1/baseline.json",
+    "capabilities": "docs/CAPABILITIES.json",
+    "package": "package.json",
+    "snapshot": "site/data/repo-snapshot.json"
+  },
+  "measuredDate": "2026-12-28",
+  "package": {
+    "name": "@quasynvo/quasnooze",
+    "version": "1.0.0",
+    "license": "MIT",
+    "engines": ">=22"
+  },
+  "maturity": {
+    "stage": "ENGINEERING_PREVIEW",
+    "productionReady": false,
+    "hardwareAcceptance": "not run"
+  },
+  "benchmarks": {
+    "suite": {
+      "tests": 1664,
+      "pass": 1664,
+      "fail": 0,
+      "files": 170
+    },
+    "fastPath": {
+      "corpus": 59,
+      "matched": 31,
+      "positives": 31,
+      "negatives": 28,
+      "wrong_routes": 0,
+      "medianLatencyMs": 4.3,
+      "p95LatencyMs": 7.9,
+      "latencySamples": 50
+    },
+    "verification": {
+      "injectedFaults": 20,
+      "detectedFaults": 20,
+      "silentWrongSuccesses": 0,
+      "readBackMedianMs": 0.28,
+      "readBackP95Ms": 0.69,
+      "readBackSamples": 100
+    },
+    "conversation": {
+      "passed": 60,
+      "gated": 60,
+      "turns": 60,
+      "live": 16,
+      "recorded": 44
+    },
+    "retrieval": {
+      "answerable": 7,
+      "no_answer": 3,
+      "no_answer_empty": 3,
+      "false_positives": 0,
+      "recall_at_1": 0.9285714285714286,
+      "recall_at_5": 1,
+      "mrr_at_5": 1
+    },
+    "speech": {
+      "utterances": 48,
+      "overall_accuracy": 0.7917,
+      "wer": 0.0974,
+      "clean": 1,
+      "accented": 0.75,
+      "noisy": 0.6667,
+      "numbers_names": 0.7
+    }
+  },
+  "capabilities": {
+    "updated": "2026-12-13",
+    "total": 36,
+    "counts": {
+      "have": 32,
+      "partial": 3,
+      "missing": 1
+    },
+    "items": [
+      {
+        "id": "local-model",
+        "name": "Runs a local model with no cloud account",
+        "status": "have",
+        "policy": "settled",
+        "note": "The identity of the product. Everything else is optional on top."
+      },
+      {
+        "id": "cloud-model-optional",
+        "name": "Optional cloud model when the user configures one",
+        "status": "have",
+        "policy": "settled",
+        "note": "LLM_PROVIDER names a preset; unknown names fall back to local Ollama, never to a cloud."
+      },
+      {
+        "id": "model-switching",
+        "name": "Switch between models without editing a file",
+        "status": "have",
+        "policy": "in-scope",
+        "note": "Memory-only global override, reset on restart; never rewrites .env. Bare /model names select installed Ollama models; cloud requires explicit openai/<name> and preconfigured endpoint/key. In-flight turns retain their initial selection. Cloud model identifiers are passed to the configured API, not verified by a cloud listing or generation probe."
+      },
+      {
+        "id": "streaming",
+        "name": "Streams the reply as it is generated",
+        "status": "have",
+        "policy": "settled",
+        "note": ""
+      },
+      {
+        "id": "shell-and-files",
+        "name": "Executes commands and edits files, with approval",
+        "status": "have",
+        "policy": "settled",
+        "note": ""
+      },
+      {
+        "id": "file-actions-undo",
+        "name": "Move, rename and trash files with an undo journal",
+        "status": "have",
+        "policy": "in-scope",
+        "note": "Nothing in the file actions can unlink: trash is a rename into .quasnooze-trash, overwrite trashes the old destination first, and undo restores the original path."
+      },
+      {
+        "id": "risk-tiers",
+        "name": "Read-only commands run without a prompt; anything that changes state still asks",
+        "status": "have",
+        "policy": "in-scope",
+        "note": "Not a denylist and not a permission prompt you click through blind. A command is 'read' only if argv[0] is on a fixed list of readers, no character in it can chain or redirect, and every path argument resolves inside the workspace. git diff/show are excluded because they can execute repo code (textconv). Anything unrecognised falls to 'act', which asks — so the failure mode is a prompt, not a run."
+      },
+      {
+        "id": "chat-channels",
+        "name": "Reachable from the chat apps a person already uses",
+        "status": "have",
+        "policy": "in-scope",
+        "note": ""
+      },
+      {
+        "id": "voice",
+        "name": "Talk to it and have it read replies back",
+        "status": "have",
+        "policy": "in-scope",
+        "note": "Web dictation uses browser SpeechRecognition, which may send microphone audio to the browser vendor; the Windows companion keeps recognition and TTS on the device with System.Speech. Web spoken replies are opt-in per device, use only voices with localService=true, and need no WHISPER_URL, server TTS endpoint or cloud account. Telegram voice notes still need WHISPER_URL; chat channels get text, not audio replies. Long replies are capped and chunked; devices with no installed local voice stay silent rather than using a network voice. See docs/VOICE.md. Fluid Motion at /visualizer.html analyzes opt-in microphone input locally but does not transcribe it. Conversation/deck visuals consume existing state; native speaking has no output FFT and is labelled decorative. See docs/VISUALIZER.md."
+      },
+      {
+        "id": "screen-grounding",
+        "name": "Finds and clicks a named Windows screen element with fresh approval",
+        "status": "have",
+        "policy": "in-scope",
+        "note": "UI Automation works without a vision model. OCR is a local fallback only when accessibility finds no match; its capture is never saved or uploaded and no vision provider is called. Clicks name the current element/window, reject model coordinates and replay, and report unverified outcomes. Physical Windows UIA/OCR/click and assistive-technology behavior remain manual checks."
+      },
+      {
+        "id": "memory",
+        "name": "Remembers facts between conversations",
+        "status": "have",
+        "policy": "in-scope",
+        "note": ""
+      },
+      {
+        "id": "reminders",
+        "name": "Schedules things and reminds you",
+        "status": "have",
+        "policy": "in-scope",
+        "note": ""
+      },
+      {
+        "id": "web-search",
+        "name": "Looks things up on the web",
+        "status": "have",
+        "policy": "in-scope",
+        "note": ""
+      },
+      {
+        "id": "citations",
+        "name": "Shows where an answer came from",
+        "status": "have",
+        "policy": "in-scope",
+        "note": "Validated, not decorative. Every citation is checked against the list of things the turn actually fetched, and a citation that names nothing becomes a visible guard flag rather than a dead link. Sources come from web search, files read, and attachments — not from the model's memory. What this does NOT do: verify that a source supports the sentence it is attached to. That is a semantic judgement, and a code-level check that claims to make it would be lying."
+      },
+      {
+        "id": "file-upload",
+        "name": "Accepts screenshots, documents and files",
+        "status": "have",
+        "policy": "in-scope",
+        "note": "Text, PDF, DOCX and images. No OCR for scanned PDFs, no .doc/.xls, nothing written to disk — attachments live in memory for one message."
+      },
+      {
+        "id": "image-understanding",
+        "name": "Understands images with a vision model",
+        "status": "have",
+        "policy": "in-scope",
+        "note": "Local image turns use an installed VISION_MODEL or an Ollama model that reports vision support; the route is turn-scoped, loopback-only, and never falls back to a cloud provider. Without a verified local vision model, Quasnooze explains that it did not send the image. A cloud provider receives an image only when the owner already selected it."
+      },
+      {
+        "id": "rag-documents",
+        "name": "Indexes your documents and answers from them",
+        "status": "have",
+        "policy": "in-scope",
+        "note": "Offline BM25 retrieval for text/Markdown/RST/CSV and best-effort PDF/DOCX extraction. No embeddings, semantic matching, OCR or persistent vector store. Explicit folder; bounded scans report partial coverage."
+      },
+      {
+        "id": "mcp",
+        "name": "Plugs into MCP servers for third-party tools",
+        "status": "have",
+        "policy": "in-scope",
+        "note": "stdio transport only, and every tool from an untrusted server goes through the approval gate. No HTTP/SSE transport, no server-side resources or prompts, no OAuth."
+      },
+      {
+        "id": "voice-macros",
+        "name": "Owner-written voice shortcuts that run an approved tool chain",
+        "status": "have",
+        "policy": "in-scope",
+        "note": "Data-only QUASNOOZE_MACROS chains with literal arguments. preapproved:true never waives destructive, fresh-consent or third-party steps; unattended turns cannot run macros. Exact matches avoid model inference and are recorded in transcript and telemetry without exposing phrases or arguments."
+      },
+      {
+        "id": "plugin-api",
+        "name": "A documented way to add tools without editing core files",
+        "status": "have",
+        "policy": "in-scope",
+        "note": "Five extension paths: owner-reviewed local JavaScript modules (QUASNOOZE_TOOLS_DIR; not sandboxed), a JSON manifest for a command you already run (src/custom-tools.js), an MCP server for someone else's tools (src/mcp.js), literal voice/tool chains (src/macros.js), and a built-in for contributors. Manifest and third-party tools are always behind the approval gate — there is no trusted-server opt-out, because the arguments come from the model rather than from code you can read first."
+      },
+      {
+        "id": "scheduled-agents",
+        "name": "An agent that runs a task on a schedule without you",
+        "status": "have",
+        "policy": "in-scope",
+        "note": "No catch-up: a schedule missed while the machine was asleep runs once, late, not N times. Interval cadences are measured from the last run, daily/weekly resolve in the owner's timezone, minimum interval 5 minutes, at most 20 schedules. An unattended turn can never approve anything — dangerous tools are refused and the refusal is in the transcript — and it cannot create further schedules, so a loop cannot spawn loops. QUASNOOZE_SCHEDULED_RUNS=0 stops all of it."
+      },
+      {
+        "id": "conversation-search",
+        "name": "Searches saved conversations across sessions",
+        "status": "have",
+        "policy": "in-scope",
+        "note": "Searches retained user/assistant text only, not deleted turns, tool output or system prompts. Sessions retain at most 200 messages; files over 2 MiB or unreadable/malformed files are skipped. No external dependency or persistent search index. All saved sessions share the existing single-owner trust boundary."
+      },
+      {
+        "id": "export",
+        "name": "Exports your conversations and data",
+        "status": "have",
+        "policy": "in-scope",
+        "note": "A single versioned document: profile, memory, reminders, schedules and every session, with counts. Written 0600. .env is never included and telemetry is opt-in, because an export is the one file most likely to be copied to a USB stick or a chat window."
+      },
+      {
+        "id": "cost-accounting",
+        "name": "Tells you what your turns cost, locally priced",
+        "status": "have",
+        "policy": "in-scope",
+        "note": "Local model turns report 'free (runs on your hardware)' rather than $0.00, because they are not the same claim. Telemetry records total tokens without an input/output split, so the number is reported as a range rather than pretending to a precision the data does not have."
+      },
+      {
+        "id": "prompt-library",
+        "name": "Saved prompts and personas you can reuse",
+        "status": "have",
+        "policy": "in-scope",
+        "note": "Named local style/instruction presets selected per session. Presets are subordinate user-role preferences, not system-prompt replacements; tool approvals and honesty checks remain independent. No live-model tone-quality benchmark is claimed."
+      },
+      {
+        "id": "themes",
+        "name": "Customisable interface",
+        "status": "partial",
+        "policy": "in-scope",
+        "note": "Dark Fluid Motion is the current product identity. A light theme is a separate question."
+      },
+      {
+        "id": "mobile-app",
+        "name": "A native phone app",
+        "status": "partial",
+        "policy": "settled",
+        "note": "A PWA that installs from the browser. Cheaper than an app and enough for one person."
+      },
+      {
+        "id": "multi-user",
+        "name": "Separate accounts and permissions for several people",
+        "status": "missing",
+        "policy": "out-of-scope",
+        "note": "Deliberately out of scope: one person, one laptop. Not a gap to close, a boundary to keep."
+      },
+      {
+        "id": "observability",
+        "name": "A local record of what each turn did",
+        "status": "partial",
+        "policy": "settled",
+        "note": "Local only, never transmitted, and it records timings and counts — not message text. No dashboards and no distributed tracing: this is a file you can `tail`, not an observability platform."
+      },
+      {
+        "id": "deterministic-fast-path",
+        "name": "Answers deterministic requests without a model",
+        "status": "have",
+        "policy": "in-scope",
+        "note": "Five sentence shapes (clock, arithmetic, remember, task, reminder). Anything ambiguous falls through to the model; QUASNOOZE_FAST_PATH=off restores the old path exactly."
+      },
+      {
+        "id": "verified-execution",
+        "name": "Reads the result of an action back from the system of record",
+        "status": "have",
+        "policy": "in-scope",
+        "note": "A tool's return value is a claim. File writes, arithmetic, tasks, reminders and facts are read back; everything else is honestly unverified rather than green. It does not prevent an action and does not stop a plan."
+      },
+      {
+        "id": "local-ticket-tracker",
+        "name": "Keeps per-repository tickets as local Markdown files",
+        "status": "have",
+        "policy": "in-scope",
+        "note": "Off by default and offline only: it reads and drafts Markdown in one owner-approved directory per repository and contacts no remote tracker. Every draft is approval-gated and never overwrites. Remote GitHub/GitLab adapters are a separate roadmap item."
+      },
+      {
+        "id": "owner-kill-switch",
+        "name": "Owner can freeze every tool without restarting",
+        "status": "have",
+        "policy": "in-scope",
+        "note": "The model cannot arm or disarm the latch. Cloud, MCP and shell all stop at the same gate."
+      },
+      {
+        "id": "control-plane",
+        "name": "Local control plane: identity, gateway, durable HITL, A2A envelopes, ACL retrieval",
+        "status": "have",
+        "policy": "in-scope",
+        "note": "Local only, zero new dependencies. Complements risk tiers and in-memory approvals; does not replace them. Cloud backends remain opt-in."
+      },
+      {
+        "id": "talk-only-hotpath",
+        "name": "Everyday questions skip tool schemas and use overlapping memory",
+        "status": "have",
+        "policy": "in-scope",
+        "note": "Does not replace the social greeting route or the deterministic fast path. False talk is treated as the expensive error; unmatched utterances keep tools."
+      },
+      {
+        "id": "instruction-skills",
+        "name": "Owner-approved instruction-only task notes, scoped to a task and loaded as data",
+        "status": "have",
+        "policy": "settled",
+        "note": "Data, not authority: a skill cannot grant a tool, widen a permission or change the system prompt; off while QUASNOOZE_SKILLS_DIR is empty."
+      }
+    ]
+  },
+  "community": {
+    "fetchedAt": "2026-12-28",
+    "repo": "Quasynvo/Quasnooze",
+    "url": "https://github.com/Quasynvo/Quasnooze",
+    "stars": 12,
+    "forks": 16,
+    "openIssues": 47,
+    "license": "MIT",
+    "contributors": [
+      {
+        "login": "RANJITHROSAN17",
+        "contributions": 476
+      },
+      {
+        "login": "kaitoayohama1",
+        "contributions": 91
+      },
+      {
+        "login": "KaitoAoyoma",
+        "contributions": 13
+      },
+      {
+        "login": "Vamsi-2581",
+        "contributions": 10
+      },
+      {
+        "login": "AndreIsraelAO",
+        "contributions": 5
+      },
+      {
+        "login": "Faizan-Ahmed07",
+        "contributions": 2
+      },
+      {
+        "login": "theworker02",
+        "contributions": 2
+      },
+      {
+        "login": "PayalChaurasia",
+        "contributions": 2
+      },
+      {
+        "login": "anaydev29",
+        "contributions": 1
+      }
+    ],
+    "recentPrs": [
+      {
+        "number": 384,
+        "title": "Trust Center live Capability Inventory & Telemetry Preview panels with Chromium E2E",
+        "mergedAt": "2026-12-28"
+      },
+      {
+        "number": 385,
+        "title": "Consented-transcript intake for the Indic fast-path corpus",
+        "mergedAt": "2026-12-28"
+      },
+      {
+        "number": 382,
+        "title": "README verify GIF & expanded Tamil/Hindi fast-path corpus",
+        "mergedAt": "2026-12-28"
+      },
+      {
+        "number": 383,
+        "title": "CLI commands for capabilities/sync-bundle/verify-packaging & zero-egress API routes",
+        "mergedAt": "2026-12-28"
+      },
+      {
+        "number": 380,
+        "title": "Verified OS vocabulary, native voice host contracts, packaging templates & capability registry",
+        "mergedAt": "2026-12-28"
+      },
+      {
+        "number": 381,
+        "title": "First npm publish prep — provenance, tag sync, publish gate & tarball smokes",
+        "mergedAt": "2026-12-28"
+      }
+    ]
+  }
+}

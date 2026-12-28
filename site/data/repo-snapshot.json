@@ -1,0 +1,31 @@
+{
+  "fetchedAt": "2026-12-28",
+  "repo": "Quasynvo/Quasnooze",
+  "url": "https://github.com/Quasynvo/Quasnooze",
+  "stars": 12,
+  "forks": 16,
+  "openIssues": 47,
+  "license": "MIT",
+  "defaultBranch": "main",
+  "maturity": "ENGINEERING_PREVIEW",
+  "productionReady": false,
+  "contributors": [
+    { "login": "RANJITHROSAN17", "contributions": 476 },
+    { "login": "kaitoayohama1", "contributions": 91 },
+    { "login": "KaitoAoyoma", "contributions": 13 },
+    { "login": "Vamsi-2581", "contributions": 10 },
+    { "login": "AndreIsraelAO", "contributions": 5 },
+    { "login": "Faizan-Ahmed07", "contributions": 2 },
+    { "login": "theworker02", "contributions": 2 },
+    { "login": "PayalChaurasia", "contributions": 2 },
+    { "login": "anaydev29", "contributions": 1 }
+  ],
+  "recentPrs": [
+    { "number": 384, "title": "Trust Center live Capability Inventory & Telemetry Preview panels with Chromium E2E", "mergedAt": "2026-12-28" },
+    { "number": 385, "title": "Consented-transcript intake for the Indic fast-path corpus", "mergedAt": "2026-12-28" },
+    { "number": 382, "title": "README verify GIF & expanded Tamil/Hindi fast-path corpus", "mergedAt": "2026-12-28" },
+    { "number": 383, "title": "CLI commands for capabilities/sync-bundle/verify-packaging & zero-egress API routes", "mergedAt": "2026-12-28" },
+    { "number": 380, "title": "Verified OS vocabulary, native voice host contracts, packaging templates & capability registry", "mergedAt": "2026-12-28" },
+    { "number": 381, "title": "First npm publish prep — provenance, tag sync, publish gate & tarball smokes", "mergedAt": "2026-12-28" }
+  ]
+}
