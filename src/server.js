@@ -34,8 +34,9 @@ import { timingSafeEqual, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join, normalize, extname, resolve, sep } from "node:path";
 import { cpus, networkInterfaces, totalmem } from "node:os";
-import { resolveHardwareProfile } from "./hardware-profile.js";
-import { buildRecoveryPlan } from "./agent/recovery-plan.js";
+import { computeAdaptiveBudget, resolveHardwareProfile } from "./hardware-profile.js";
+import { buildRecoveryPlan, formatRecoverySummary, validateRecoveryAction } from "./agent/recovery-plan.js";
+import { listVoiceProviders, SUPPORTED_VOICE_LANGUAGES } from "./voice/providers.js";
 import { buildEscalationPreview } from "./cloud-escalation.js";
 import { verifySkillManifestSignature } from "./skills/sign.js";
 import { inspectSyncBundle, previewSyncMerge } from "./sync-bundle.js";
@@ -522,6 +523,7 @@ async function handleApi(req, res, url) {
       autoApprovedTurns: turnStats().autoTotal ?? 0,
       contextWindow: { tokens: ctxWindow.numCtx, reserveForReply: ctxWindow.numPredict },
       hardwareProfile: resolveHardwareProfile({ totalMemBytes: totalmem(), cpuCount: cpus().length }),
+      adaptiveBudget: computeAdaptiveBudget({ totalMemBytes: totalmem(), cpuCount: cpus().length }),
       uptimeSeconds: Math.round((Date.now() - started) / 1000),
       workspace: config.workspaceRoots,
     });
@@ -1810,7 +1812,17 @@ async function handleApi(req, res, url) {
   /* ───────────── Trust Center & Leadership APIs (#343/#356/#365-#369) ───────────── */
 
   if (path === "/api/hardware-profile" && req.method === "GET") {
-    return json(res, 200, resolveHardwareProfile({ totalMemBytes: totalmem(), cpuCount: cpus().length }));
+    return json(res, 200, computeAdaptiveBudget({ totalMemBytes: totalmem(), cpuCount: cpus().length }));
+  }
+
+  if (path === "/api/voice/providers" && req.method === "GET") {
+    return json(res, 200, {
+      maturity: "ENGINEERING_PREVIEW",
+      hardwareVoiceVerified: false,
+      cloudEgress: false,
+      languages: SUPPORTED_VOICE_LANGUAGES,
+      providers: listVoiceProviders(),
+    });
   }
 
   if (path === "/api/capabilities" && req.method === "GET") {
@@ -1853,11 +1865,18 @@ async function handleApi(req, res, url) {
 
   if (path === "/api/recovery-plan" && req.method === "POST") {
     const body = await readBody(req, 64_000);
-    return json(res, 200, buildRecoveryPlan({
+    const plan = buildRecoveryPlan({
       receipts: Array.isArray(body?.receipts) ? body.receipts : [],
       plannedSteps: Array.isArray(body?.plannedSteps) ? body.plannedSteps : [],
       interrupted: Boolean(body?.interrupted),
-    }));
+    });
+    return json(res, 200, { ...plan, summary: formatRecoverySummary(plan) });
+  }
+
+  if (path === "/api/recovery-plan/validate" && req.method === "POST") {
+    const body = await readBody(req, 64_000);
+    const decision = validateRecoveryAction(body?.plan, body?.actionId);
+    return json(res, decision.allowed ? 200 : 409, decision);
   }
 
   if (path === "/api/cloud-escalation/preview" && req.method === "POST") {

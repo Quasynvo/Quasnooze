@@ -170,3 +170,51 @@ export function buildRecoveryPlan({ receipts = [], plannedSteps = [], interrupte
     autoRetryAllowed: false,
   };
 }
+
+/**
+ * Validate a user-initiated recovery action against a generated recoveryPlan.
+ * Always requires an explicit action ID from recommendedActions, never permits
+ * automatic retries, and refuses retrying uncertain or failed mutations.
+ */
+export function validateRecoveryAction(plan, actionId) {
+  if (!plan || typeof plan !== "object") {
+    return { allowed: false, reason: "No recovery plan is available." };
+  }
+  const id = String(actionId || "").trim();
+  const action = Array.isArray(plan.recommendedActions)
+    ? plan.recommendedActions.find((a) => a && a.id === id)
+    : null;
+  if (!action) {
+    return { allowed: false, reason: `Recovery action "${id || "unknown"}" is not offered for this run.` };
+  }
+  if (id === "dismiss") {
+    return { allowed: true, requiresFreshApproval: false, action };
+  }
+  if (id === "undo_applied") {
+    if (!Number(plan.undoableCount) || !Array.isArray(action.journalIds) || action.journalIds.length === 0) {
+      return { allowed: false, reason: "No verified undoable journal entries exist for this run." };
+    }
+    return { allowed: true, requiresFreshApproval: true, action };
+  }
+  if (id === "retry_failed_step") {
+    if (plan.interrupted || !plan.failedStep || plan.failedStep.safeToRetry !== true) {
+      return { allowed: false, reason: "This failed step is not marked safe to retry automatically or manually." };
+    }
+    return { allowed: true, requiresFreshApproval: true, action };
+  }
+  return { allowed: false, reason: `Unsupported recovery action "${id}".` };
+}
+
+/** Plain-language summary suitable for voice playback, CLI, and chat receipts. */
+export function formatRecoverySummary(plan) {
+  if (!plan || typeof plan !== "object") return "No recovery details recorded.";
+  const applied = Array.isArray(plan.appliedSteps) ? plan.appliedSteps.length : 0;
+  const skipped = Array.isArray(plan.skippedSteps) ? plan.skippedSteps.length : 0;
+  const parts = [`Outcome: ${plan.outcome || "UNKNOWN"}.`, `${applied} applied`];
+  if (plan.undoableCount > 0) parts.push(`(${plan.undoableCount} undoable)`);
+  if (plan.failedStep) {
+    parts.push(`failed at "${plan.failedStep.label}" (${plan.failedStep.safeToRetry ? "safe read/idempotent retry" : "manual review required"}): ${plan.failedStep.reason}`);
+  }
+  if (skipped > 0) parts.push(`${skipped} skipped.`);
+  return parts.join(" ").replace(/\s+/g, " ").trim();
+}

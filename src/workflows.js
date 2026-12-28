@@ -18,6 +18,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { closeSync, existsSync, fsyncSync, fstatSync, mkdirSync, openSync, readSync, unlinkSync, writeSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { isProtectedPath, isSensitiveEnvFile, isWithin } from "./path-containment.js";
+import { buildRecoveryPlan, formatRecoverySummary } from "./agent/recovery-plan.js";
 import { DAYS, parseCadence } from "./schedules.js";
 import { parseWhen, detectDstGap, formatClock } from "./timeparse.js";
 import {
@@ -1658,6 +1659,28 @@ export function createWorkflowEngine({
     exec.status = finalStatus;
     exec.verified = finalStatus === "VERIFIED";
     exec.finishedAt = new Date().toISOString();
+    if (["FAILED", "PARTIALLY_COMPLETED", "RECOVERY_REQUIRED", "CANCELLED", "COMPLETED_UNVERIFIED"].includes(finalStatus)) {
+      const receipts = (exec.stepResults || []).map((r, idx) => ({
+        stepIndex: idx,
+        tool: r.action,
+        label: r.label || r.action || `Step ${idx + 1}`,
+        ok: r.status === "completed",
+        status: r.status === "completed" ? (r.verified ? "verified" : "unverified") : r.status,
+        error: r.error || "",
+        journalId: r.status === "completed" && exec.undoBatchId ? exec.undoBatchId : null,
+      }));
+      const plannedSteps = (wf.steps || []).map((s, idx) => ({
+        stepIndex: idx,
+        tool: s.action,
+        label: s.label || s.action || `Step ${idx + 1}`,
+      }));
+      exec.recoveryPlan = buildRecoveryPlan({
+        receipts,
+        plannedSteps,
+        interrupted: finalStatus === "RECOVERY_REQUIRED",
+      });
+      exec.recoverySummary = formatRecoverySummary(exec.recoveryPlan);
+    }
     // Prune bulky resumable plan/summary blobs from terminal historical executions
     // so workflows.json stays compact during long runs; keep full checkpoint on
     // AWAITING_APPROVAL, PAUSED, RUNNING, and RECOVERY_REQUIRED states.

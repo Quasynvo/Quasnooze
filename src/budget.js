@@ -24,7 +24,9 @@
  * owner's approved constraints) survive. Truncation that keeps the caveat and
  * throws away the middle is honest; a half-kept instruction block is not.
  */
+import { cpus, totalmem } from "node:os";
 import { config } from "./config.js";
+import { computeAdaptiveBudget } from "./hardware-profile.js";
 
 /** ~3.6 chars/token is close enough for English and JSON on llama-family
  *  tokenisers, and an estimate that is 20 % wrong still beats no budget. */
@@ -43,6 +45,19 @@ export const ctx = {
 export function fixedCost(messages, tools = []) {
   const system = messages.find((m) => m.role === "system");
   return approxTokens(system?.content || "") + approxTokens(tools.length ? JSON.stringify(tools) : "");
+}
+
+/**
+ * Coordinate runtime turn budgets with detected RAM/CPU headroom without
+ * altering default config.numCtx (8192) or dropping system/tool safety prompts.
+ */
+export function resolveTurnBudget(messages = [], tools = [], {
+  totalMemBytes = totalmem(),
+  cpuCount = cpus().length,
+  env = process.env,
+} = {}) {
+  const fixed = fixedCost(messages, tools);
+  return computeAdaptiveBudget({ totalMemBytes, cpuCount, env, fixedTokens: fixed });
 }
 
 /**

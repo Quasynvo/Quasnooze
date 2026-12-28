@@ -11,7 +11,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 
-import { buildRecoveryPlan, sanitizeFailureMessage } from "../src/agent/recovery-plan.js";
+import { buildRecoveryPlan, formatRecoverySummary, sanitizeFailureMessage, validateRecoveryAction } from "../src/agent/recovery-plan.js";
 import { buildEscalationPreview, createConsentToken, sendWithEscalationConsent } from "../src/cloud-escalation.js";
 import {
   VERIFIED_SIGNED,
@@ -23,7 +23,8 @@ import {
 } from "../src/skills/sign.js";
 import { exportSyncBundle, inspectSyncBundle, previewSyncMerge } from "../src/sync-bundle.js";
 import { detectLocaleNegation, parseLocaleNumberToken, resolveLocale } from "../src/i18n/locale-pack.js";
-import { resolveHardwareProfile } from "../src/hardware-profile.js";
+import { computeAdaptiveBudget, resolveHardwareProfile } from "../src/hardware-profile.js";
+import { resolveTurnBudget } from "../src/budget.js";
 
 test("#367: buildRecoveryPlan produces honest partial recovery actions and redacts secrets/paths", () => {
   const plan = buildRecoveryPlan({
@@ -249,4 +250,60 @@ test("#365: hardware profile classifies RAM tiers without shrinking tool-schema 
   const override = resolveHardwareProfile({ totalMemBytes: 4 * 1024 ** 3, cpuCount: 2, env: { PINCH_NUM_CTX: "4096" } });
   assert.equal(override.effectiveNumCtx, 4096);
   assert.equal(override.numCtxSource, "env-override");
+});
+
+test("#365: computeAdaptiveBudget and resolveTurnBudget scale caps while preserving safety floor", () => {
+  const low = computeAdaptiveBudget({ totalMemBytes: 4 * 1024 ** 3, cpuCount: 2, env: {}, fixedTokens: 1200 });
+  const std = computeAdaptiveBudget({ totalMemBytes: 16 * 1024 ** 3, cpuCount: 4, env: {}, fixedTokens: 1200 });
+  const high = computeAdaptiveBudget({ totalMemBytes: 32 * 1024 ** 3, cpuCount: 8, env: {}, fixedTokens: 1200 });
+
+  assert.equal(low.effectiveNumCtx, 8192);
+  assert.equal(low.safetyFloorPreserved, true);
+  assert.equal(std.safetyFloorPreserved, true);
+  assert.equal(high.safetyFloorPreserved, true);
+  assert.ok(low.maxAttachmentChars < std.maxAttachmentChars);
+  assert.ok(std.maxAttachmentChars < high.maxAttachmentChars);
+  assert.ok(low.historyTokenBudget < std.historyTokenBudget);
+  assert.ok(std.historyTokenBudget < high.historyTokenBudget);
+
+  const turn = resolveTurnBudget(
+    [{ role: "system", content: "You are Quasnooze. Never approve sensitive writes automatically." }],
+    [{ type: "function", function: { name: "read_file", description: "Read local file" } }],
+    { totalMemBytes: 4 * 1024 ** 3, cpuCount: 2, env: {} },
+  );
+  assert.equal(turn.tier, "low");
+  assert.ok(turn.fixedTokens > 0);
+  assert.equal(turn.safetyFloorPreserved, true);
+});
+
+test("#367: validateRecoveryAction enforces fresh approval and refuses unsafe retries", () => {
+  const plan = buildRecoveryPlan({
+    receipts: [
+      { stepIndex: 0, tool: "move_file", ok: true, status: "verified", journalId: "j-1", label: "Move invoice.pdf" },
+      { stepIndex: 1, tool: "write_file", ok: false, error: "permission denied", label: "Write report.md" },
+    ],
+    plannedSteps: [
+      { stepIndex: 0, tool: "move_file", label: "Move invoice.pdf" },
+      { stepIndex: 1, tool: "write_file", label: "Write report.md" },
+    ],
+  });
+
+  const undo = validateRecoveryAction(plan, "undo_applied");
+  assert.equal(undo.allowed, true);
+  assert.equal(undo.requiresFreshApproval, true);
+
+  const unsafeRetry = validateRecoveryAction(plan, "retry_failed_step");
+  assert.equal(unsafeRetry.allowed, false);
+
+  const dismiss = validateRecoveryAction(plan, "dismiss");
+  assert.equal(dismiss.allowed, true);
+  assert.equal(dismiss.requiresFreshApproval, false);
+
+  const unknown = validateRecoveryAction(plan, "auto_retry_all");
+  assert.equal(unknown.allowed, false);
+
+  const summary = formatRecoverySummary(plan);
+  assert.match(summary, /1 applied/);
+  assert.match(summary, /1 undoable/);
+  assert.match(summary, /Write report\.md/);
 });

@@ -55,3 +55,33 @@ export function resolveHardwareProfile({
     recommendedDocScanLimit,
   });
 }
+
+/**
+ * Compute safe runtime turn budgets that keep low-RAM laptops responsive while
+ * never shrinking default config.numCtx below 8192 or dropping safety/tool frames.
+ */
+export function computeAdaptiveBudget({
+  totalMemBytes = 0,
+  cpuCount = 1,
+  env = process.env,
+  fixedTokens = 0,
+} = {}) {
+  const profile = resolveHardwareProfile({ totalMemBytes, cpuCount, env });
+  const maxAttachmentChars = profile.tier === "low" ? 6000 : (profile.tier === "high" ? 32000 : 16000);
+  const numPredictCap = profile.tier === "low" ? 1024 : (profile.tier === "high" ? 4096 : 2048);
+  const rawReserve = Math.min(numPredictCap, Math.floor(profile.effectiveNumCtx * 0.25));
+  const safeFixed = Math.max(0, Math.floor(Number(fixedTokens) || 0));
+  const availableForContent = Math.max(256, profile.effectiveNumCtx - rawReserve - safeFixed);
+  const historyRatio = profile.tier === "low" ? 0.55 : (profile.tier === "high" ? 0.85 : 0.72);
+  const historyTokenBudget = Math.max(256, Math.floor(availableForContent * historyRatio));
+
+  return Object.freeze({
+    ...profile,
+    maxAttachmentChars,
+    numPredictCap,
+    reservedReplyTokens: rawReserve,
+    fixedTokens: safeFixed,
+    historyTokenBudget,
+    safetyFloorPreserved: true,
+  });
+}
