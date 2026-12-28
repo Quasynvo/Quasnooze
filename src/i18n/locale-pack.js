@@ -98,3 +98,195 @@ export function parseLocaleNumberToken(raw, locale = "en-IN") {
   }
   return null;
 }
+
+const TIME_TOKENS = Object.freeze({
+  en: Object.freeze({
+    today: "today",
+    tomorrow: "tomorrow",
+    yesterday: "yesterday",
+    morning: "morning",
+    afternoon: "afternoon",
+    evening: "evening",
+    night: "night",
+  }),
+  "en-IN": Object.freeze({
+    today: "today",
+    tomorrow: "tomorrow",
+    yesterday: "yesterday",
+    morning: "morning",
+    afternoon: "afternoon",
+    evening: "evening",
+    night: "night",
+    kal: "tomorrow",
+    aaj: "today",
+  }),
+  "hi-IN": Object.freeze({
+    आज: "today",
+    कल: "tomorrow",
+    सुबह: "morning",
+    दोपहर: "afternoon",
+    शाम: "evening",
+    रात: "night",
+    aaj: "today",
+    kal: "tomorrow",
+  }),
+  "ta-IN": Object.freeze({
+    இன்று: "today",
+    நாளை: "tomorrow",
+    நேற்று: "yesterday",
+    காலை: "morning",
+    மதியம்: "afternoon",
+    மாலை: "evening",
+    இரவு: "night",
+    indru: "today",
+    naalai: "tomorrow",
+  }),
+});
+
+const INTENT_LEXICON = Object.freeze({
+  en: Object.freeze({
+    time_now: ["time", "clock", "what time"],
+    set_timer: ["timer", "countdown"],
+    set_reminder: ["remind", "reminder", "alarm"],
+    search_notes: ["search", "find note", "look up"],
+  }),
+  "en-IN": Object.freeze({
+    time_now: ["time", "clock", "what time"],
+    set_timer: ["timer", "countdown"],
+    set_reminder: ["remind", "reminder", "alarm"],
+    search_notes: ["search", "find note", "look up"],
+  }),
+  "hi-IN": Object.freeze({
+    time_now: ["समय", "टाइम", "कितने बजे"],
+    set_timer: ["टाइमर", "timer"],
+    set_reminder: ["रिमाइंडर", "याद दिला", "अलार्म"],
+    search_notes: ["खोज", "ढूंढ", "नोट"],
+  }),
+  "ta-IN": Object.freeze({
+    time_now: ["நேரம்", "மணி என்ன"],
+    set_timer: ["டைமர்", "timer"],
+    set_reminder: ["நினைவூட்ட", "அலாரம்"],
+    search_notes: ["தேடு", "குறிப்பு"],
+  }),
+});
+
+/** Parse a single locale-aware relative day/part-of-day token; returns null when unrecognized. */
+export function parseLocaleTimeToken(raw, locale = "en") {
+  const token = String(raw ?? "").normalize("NFC").trim().toLowerCase();
+  if (!token) return null;
+  const resolved = resolveLocale(locale);
+  const table = TIME_TOKENS[resolved.pack.code] || TIME_TOKENS.en;
+  if (Object.hasOwn(table, token)) {
+    return Object.freeze({ token, canonical: table[token], locale: resolved.pack.code });
+  }
+  return null;
+}
+
+/**
+ * Return honest voice/TTS language hints without claiming physical microphone
+ * validation or unavailable native host models.
+ */
+export function getVoiceLocaleHint(locale = "en") {
+  const resolved = resolveLocale(locale);
+  return Object.freeze({
+    requested: resolved.requested,
+    resolved: resolved.pack.code,
+    supported: resolved.supported,
+    ttsLang: resolved.pack.code,
+    sttLang: resolved.pack.code,
+    hardwareValidated: false,
+    note: resolved.supported
+      ? "Text/lexicon pack enabled; physical microphone validation pending (#340)."
+      : "Unsupported locale — falling back honestly to English clarification.",
+  });
+}
+
+/**
+ * Classify a short utterance with negation guard across supported locales.
+ * Unrecognized or unsupported-locale inputs fall back safely (`intent: null, fallback: true`).
+ */
+export function classifyLocaleIntent(text, locale = "en") {
+  const resolved = resolveLocale(locale);
+  const neg = detectLocaleNegation(text, locale);
+  if (neg.negated) {
+    return Object.freeze({
+      intent: "NEGATED_ACTION",
+      negated: true,
+      matchedNegation: neg.matched,
+      locale: resolved.pack.code,
+      supported: resolved.supported,
+      fallback: false,
+    });
+  }
+  if (!resolved.supported) {
+    return Object.freeze({
+      intent: null,
+      negated: false,
+      locale: resolved.pack.code,
+      supported: false,
+      fallback: true,
+    });
+  }
+  const normalized = String(text ?? "").normalize("NFC").toLowerCase();
+  const lexicon = INTENT_LEXICON[resolved.pack.code] || INTENT_LEXICON.en;
+  for (const [intent, keywords] of Object.entries(lexicon)) {
+    for (const kw of keywords) {
+      const k = kw.normalize("NFC").toLowerCase();
+      if (normalized.includes(k)) {
+        return Object.freeze({
+          intent,
+          negated: false,
+          locale: resolved.pack.code,
+          supported: true,
+          fallback: false,
+        });
+      }
+    }
+  }
+  return Object.freeze({
+    intent: null,
+    negated: false,
+    locale: resolved.pack.code,
+    supported: true,
+    fallback: true,
+  });
+}
+
+/**
+ * Evaluate frozen per-locale fixtures separately — never blends non-English
+ * scores into the English headline benchmark.
+ */
+export function evaluateLocaleFixtures(fixtures = []) {
+  const byLocale = {};
+  for (const row of fixtures) {
+    const loc = String(row.locale || "en");
+    if (!byLocale[loc]) {
+      byLocale[loc] = { total: 0, correct: 0, negatedTotal: 0, negatedBlocked: 0, falseActions: 0 };
+    }
+    const stats = byLocale[loc];
+    stats.total += 1;
+    const out = classifyLocaleIntent(row.text, loc);
+    if (out.intent === row.expected) stats.correct += 1;
+    if (row.expected === "NEGATED_ACTION") {
+      stats.negatedTotal += 1;
+      if (out.negated) stats.negatedBlocked += 1;
+    } else if (row.expected === null && out.intent !== null) {
+      stats.falseActions += 1;
+    }
+  }
+  const report = {};
+  for (const [loc, s] of Object.entries(byLocale)) {
+    report[loc] = Object.freeze({
+      total: s.total,
+      accuracy: s.total ? Number((s.correct / s.total).toFixed(4)) : 0,
+      negationBlockRate: s.negatedTotal ? Number((s.negatedBlocked / s.negatedTotal).toFixed(4)) : 1,
+      falseActions: s.falseActions,
+    });
+  }
+  return Object.freeze({
+    synthetic: true,
+    hardwareValidated: false,
+    blendedIntoEnglishHeadline: false,
+    locales: Object.freeze(report),
+  });
+}
