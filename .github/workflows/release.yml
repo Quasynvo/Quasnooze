@@ -51,20 +51,159 @@ jobs:
       - name: Panel is served
         run: curl -sf http://localhost:7777/ | grep -q "Quasnooze"
 
-  release:
+  windows-assets:
     needs: verify
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
+    timeout-minutes: 25
+    # Least privilege: builds and uploads workflow artifacts only; cannot
+    # modify the repository or publish releases.
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
-      - name: Create the GitHub release
-        run: gh release create "$GITHUB_REF_NAME" --title "Quasnooze $GITHUB_REF_NAME" --generate-notes
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "22"
+          package-manager-cache: false
+
+      - name: Tag must match package.json version
+        shell: pwsh
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          $pkgVersion = (Get-Content -LiteralPath "package.json" -Raw | ConvertFrom-Json).version
+          $expectedTag = "v$pkgVersion"
+          if ($env:TAG_NAME -ne $expectedTag) {
+            throw "Tag $env:TAG_NAME does not match package.json version $pkgVersion (expected $expectedTag)."
+          }
+          Write-Host "Tag matches package.json version $pkgVersion."
+
+      - name: Verify Inno Setup 6 availability (install if absent)
+        shell: powershell
+        run: |
+          $iscc = @(
+            (Get-Command ISCC.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue),
+            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+            "$env:ProgramFiles\Inno Setup 6\ISCC.exe"
+          ) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+          }
+          $iscc = @(
+            (Get-Command ISCC.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue),
+            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+            "$env:ProgramFiles\Inno Setup 6\ISCC.exe"
+          ) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
+          if (-not $iscc) { throw "ISCC.exe still unavailable after install." }
+          Write-Host "Found Inno Setup: $iscc"
+
+      - name: Validate native Windows companion compilation
+        shell: powershell
+        run: ./desktop/windows.ps1 -CheckOnly
+
+      - name: Build Windows installer, portable zip & SHA256SUMS.txt
+        shell: powershell
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $appVersion = $env:TAG_NAME -replace '^v', ''
+          ./scripts/build-windows-installer.ps1 -AppVersion $appVersion
+
+          $manifest = Get-Content -LiteralPath "dist\build-manifest.json" -Raw | ConvertFrom-Json
+          $installerName = [string]$manifest.installerFile
+          $installerPath = Join-Path "dist" $installerName
+          if (-not (Test-Path -LiteralPath $installerPath)) { throw "Missing installer: $installerPath" }
+
+          $portableName = "Quasnooze-Portable-$appVersion-win-x64.zip"
+          $portablePath = Join-Path "dist" $portableName
+          if (Test-Path -LiteralPath $portablePath) { Remove-Item -LiteralPath $portablePath -Force }
+          Compress-Archive -Path "build\win-stage\*" -DestinationPath $portablePath -Force
+          if (-not (Test-Path -LiteralPath $portablePath)) { throw "Missing portable zip: $portablePath" }
+
+          # Write LF-delimited ASCII SHA256SUMS.txt so Linux sha256sum -c passes cleanly.
+          $entries = @($installerName, $portableName, "build-manifest.json")
+          $lines = foreach ($name in $entries) {
+            $full = Join-Path "dist" $name
+            $hash = (Get-FileHash -LiteralPath $full -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $name"
+          }
+          $sumsText = ($lines -join "`n") + "`n"
+          [IO.File]::WriteAllText((Join-Path (Resolve-Path "dist").Path "SHA256SUMS.txt"), $sumsText, [Text.Encoding]::ASCII)
+
+          # Sanity-check every recorded digest before uploading.
+          foreach ($line in $lines) {
+            $parts = $line -split '\s+', 2
+            $actual = (Get-FileHash -LiteralPath (Join-Path "dist" $parts[1]) -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -ne $parts[0]) { throw "Checksum mismatch for $($parts[1])" }
+          }
+          Write-Host "Release assets verified:"
+          Write-Host $sumsText
+
+      - name: Upload Windows release assets artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: quasnooze-windows-release-assets
+          if-no-files-found: error
+          path: |
+            dist/Quasnooze-Setup-*.exe
+            dist/Quasnooze-Portable-*.zip
+            dist/SHA256SUMS.txt
+            dist/build-manifest.json
+          retention-days: 14
+
+  release:
+    needs: [verify, windows-assets]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Download Windows release assets from this workflow run
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          rm -rf release-assets
+          gh run download "$RUN_ID" --name quasnooze-windows-release-assets --dir release-assets
+          ls -lh release-assets
+
+      - name: Verify SHA256SUMS.txt before publishing
+        run: |
+          cd release-assets
+          sha256sum -c SHA256SUMS.txt
+
+      - name: Create or update the GitHub release with Windows assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          VERSION="${TAG_NAME#v}"
+          ASSETS=(
+            "release-assets/Quasnooze-Setup-${VERSION}-win-x64.exe"
+            "release-assets/Quasnooze-Portable-${VERSION}-win-x64.zip"
+            "release-assets/SHA256SUMS.txt"
+            "release-assets/build-manifest.json"
+          )
+          for f in "${ASSETS[@]}"; do
+            test -f "$f"
+          done
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" "${ASSETS[@]}" --clobber
+          else
+            gh release create "$TAG_NAME" "${ASSETS[@]}" \
+              --title "Quasnooze $TAG_NAME" \
+              --generate-notes \
+              --notes $'\n\n---\n### Windows Downloads (Unsigned Alpha / Engineering Preview)\n- `Quasnooze-Setup-'"${VERSION}"'-win-x64.exe` — Windows x64 installer (unsigned; Windows SmartScreen may warn)\n- `Quasnooze-Portable-'"${VERSION}"'-win-x64.zip` — Portable x64 archive (no install required)\n- `SHA256SUMS.txt` — Verify with `Get-FileHash -Algorithm SHA256` (Windows) or `sha256sum -c SHA256SUMS.txt` (Linux/macOS)\n- `build-manifest.json` — Build provenance and commit metadata\n\n> Status: `ENGINEERING_PREVIEW` (`productionReady: false`). Physical Windows microphone validation remains `not run`.'
+          fi
 
   npm:
     needs: verify
@@ -73,7 +212,8 @@ jobs:
     # Trusted publishing (OIDC): npm exchanges this job's GitHub OIDC token
     # for a short-lived publish credential — no NPM_TOKEN secret is involved.
     # The trusted publisher is configured on npmjs.com for
-    # @quasynvo/quasnooze (GitHub Actions, Quasynvo/Quasnooze, release.yml).
+    # Quasynvo/Quasnooze, workflow release.yml, environment blank, with
+    # "Allow npm publish" enabled.
     # id-token: write is required for that exchange and for provenance
     # (--provenance below); it is scoped to this job only. See docs/RELEASING.md.
     permissions:
@@ -90,10 +230,12 @@ jobs:
           package-manager-cache: false
 
       - name: Tag must match package.json version
+        env:
+          TAG_NAME: ${{ github.ref_name }}
         run: |
           PKG_VERSION=$(node -p "JSON.parse(require('node:fs').readFileSync('package.json','utf8')).version")
-          if [ "$GITHUB_REF_NAME" != "v$PKG_VERSION" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $PKG_VERSION (expected v$PKG_VERSION). Bump the version or retag — refusing to publish a mismatched release."
+          if [ "$TAG_NAME" != "v$PKG_VERSION" ]; then
+            echo "::error::Tag $TAG_NAME does not match package.json version $PKG_VERSION (expected v$PKG_VERSION). Bump the version or retag — refusing to publish a mismatched release."
             exit 1
           fi
           echo "Tag matches package.json version $PKG_VERSION."

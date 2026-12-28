@@ -71,3 +71,29 @@ the Windows companion sources, `LICENSE` and `README.md` — and no `.env`,
 the sources being packed. The seeded-pack test extracts the real tarball
 and runs `--version`, `ask`, `verify` and the verifier-MCP handshake
 offline from the extracted tree.
+
+## Windows release assets
+
+Starting after the next `v*` tag, `.github/workflows/release.yml` runs a
+least-privilege `windows-assets` job (`permissions: contents: read`) after
+`verify` passes. It builds and checksum-verifies:
+
+- `Quasnooze-Setup-<version>-win-x64.exe` — unsigned Alpha installer (SmartScreen may warn)
+- `Quasnooze-Portable-<version>-win-x64.zip` — portable Windows x64 archive
+- `SHA256SUMS.txt` — LF-delimited SHA-256 checksums for all assets
+- `build-manifest.json` — commit SHA, bundled Node version, and signing status
+
+The `release` job downloads those artifacts from the same workflow run,
+runs `sha256sum -c SHA256SUMS.txt` before uploading, and attaches them to
+the GitHub Release (using `--clobber` if the release already exists).
+
+Verify a downloaded Windows release locally:
+
+```powershell
+Get-FileHash -Algorithm SHA256 .\Quasnooze-Setup-<version>-win-x64.exe
+Get-Content .\SHA256SUMS.txt
+```
+
+```bash
+sha256sum -c SHA256SUMS.txt
+```
