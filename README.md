@@ -17,6 +17,10 @@
 
 <p align="center">⭐ <a href="https://github.com/Quasynvo/Quasnooze"><strong>Star Quasnooze</strong></a> if it's useful to you — a star helps others discover local-first AI that verifies its work.</p>
 
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Quasynvo/Quasnooze/main/assets/banner.png" width="880" alt="Quasnooze — Fluid Motion Voice Engine. Your voice. Your tools. Your permission." />
+</p>
+
 > **Engineering preview** · Node.js 22+ · MIT license
 
 ## Demo
@@ -34,6 +38,23 @@
 </p>
 
 *Scripted* terminal proof of the catch: `quasnooze verify` injects 20 dishonest-tool faults (dropped writes, corrupted sums like `2+2=5`, truncated reads) and classifies every verdict — 20/20 correct, 0 silent wrong-successes. Scripted faults, real classifier; reproduce it yourself with `quasnooze verify`.
+
+## Explore the site
+
+The project site — [quasynvo.github.io/Quasnooze](https://quasynvo.github.io/Quasnooze/) — mirrors this repo as interactive pages, with the same numbers and the same stated limits:
+
+| Page | What it covers |
+|---|---|
+| 🧭 [Use cases](https://quasynvo.github.io/Quasnooze/use-cases/) | Real local-first workflows, built from the shipped feature set |
+| ⚖️ [Compare](https://quasynvo.github.io/Quasnooze/compare/) | Evidence-backed trade-offs against other AI assistants |
+| 🛠️ [Developers](https://quasynvo.github.io/Quasnooze/developers/) | SDK, the verifier MCP server & CLI references |
+| 🔒 [Trust](https://quasynvo.github.io/Quasnooze/trust/) | Privacy by architecture — what stays local, what is/isn't encrypted, every boundary |
+| 🚀 [Releases](https://quasynvo.github.io/Quasnooze/releases/) | Milestones and shipping history, in the open |
+| 🗺️ [Roadmap](https://quasynvo.github.io/Quasnooze/roadmap/) | Every capability, its status, and what is next |
+| 🤝 [Community](https://quasynvo.github.io/Quasnooze/community/) | Contributors, open issues, and how to join in |
+| 📚 [Guides](https://quasynvo.github.io/Quasnooze/docs/) | Searchable user & developer documentation |
+
+Prefer hands-on? The [no-install browser demo](https://quasynvo.github.io/Quasnooze/demo/) and the landing page's local-model matcher need neither an account nor a microphone.
 
 ## Install (3 commands)
 
