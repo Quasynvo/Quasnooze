@@ -29,6 +29,12 @@
 
 *Silent **scripted** preview of the five voice-engine states — not a recording of live speech or tool use. A recorded demo of the full flow (request → action preview → approval → Verified result) does not exist yet; see the [shot list](docs/DEMO-SHOTLIST.md). Meanwhile try the [scripted browser preview](https://quasynvo.github.io/Quasnooze/demo/) — no install, model, or microphone needed.*
 
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Quasynvo/Quasnooze/main/assets/verify-demo.gif" width="720" alt="Scripted terminal: quasnooze verify injects 20 dishonest-tool faults and classifies each verdict — 20/20 correct, 0 silent wrong-successes" />
+</p>
+
+*Scripted* terminal proof of the catch: `quasnooze verify` injects 20 dishonest-tool faults (dropped writes, corrupted sums like `2+2=5`, truncated reads) and classifies every verdict — 20/20 correct, 0 silent wrong-successes. Scripted faults, real classifier; reproduce it yourself with `quasnooze verify`.
+
 ## Install (3 commands)
 
 Requires [Node.js 22 or newer](https://nodejs.org/).
