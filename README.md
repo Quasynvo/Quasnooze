@@ -1,25 +1,29 @@
 <a id="readme-top"></a>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/Quasynvo/Quasnooze/main/public/apple-touch-icon.png" width="96" alt="Quasnooze signal mark" />
+  <img src="https://raw.githubusercontent.com/Quasynvo/Quasnooze/main/assets/banner.png" width="100%" alt="Quasnooze — Fluid Motion Voice Engine. Your voice. Your tools. Your permission." />
 </p>
 
-<h1 align="center">Quasnooze</h1>
+<h1 align="center">Quasnooze 🌙</h1>
 
 <p align="center"><strong>The local-first AI assistant that checks its work.</strong></p>
 
 <p align="center">Quasnooze chats, remembers facts, manages tasks and reminders, and works with your files on your own machine.<br />It asks before making changes, and reads results back instead of trusting a tool's say-so.</p>
 
 <p align="center">
-  <a href="https://github.com/Quasynvo/Quasnooze"><img alt="GitHub stars" src="https://img.shields.io/github/stars/Quasynvo/Quasnooze?style=flat-square&labelColor=060810&color=54e5ff" /></a> <a href="https://github.com/Quasynvo/Quasnooze/actions/workflows/ci.yml"><img alt="CI status" src="https://github.com/Quasynvo/Quasnooze/actions/workflows/ci.yml/badge.svg" /></a> <a href="https://www.npmjs.com/package/@quasynvo/quasnooze"><img alt="npm package version" src="https://img.shields.io/npm/v/@quasynvo/quasnooze?style=flat-square&labelColor=060810&color=54e5ff" /></a>
+  <a href="https://quasynvo.github.io/Quasnooze/">Website</a> ·
+  <a href="https://quasynvo.github.io/Quasnooze/demo/">Live demo</a> ·
+  <a href="https://quasynvo.github.io/Quasnooze/docs/">Guides</a> ·
+  <a href="https://github.com/Quasynvo/Quasnooze/discussions">Discussions</a> ·
+  <a href="LICENSE">MIT</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Quasynvo/Quasnooze"><img alt="GitHub stars" src="https://img.shields.io/github/stars/Quasynvo/Quasnooze?style=flat-square&labelColor=060810&color=54e5ff" /></a> <a href="https://github.com/Quasynvo/Quasnooze/actions/workflows/ci.yml"><img alt="CI status" src="https://github.com/Quasynvo/Quasnooze/actions/workflows/ci.yml/badge.svg" /></a> <a href="https://www.npmjs.com/package/@quasynvo/quasnooze"><img alt="npm package version" src="https://img.shields.io/npm/v/@quasynvo/quasnooze?style=flat-square&labelColor=060810&color=54e5ff" /></a> <a href="https://www.npmjs.com/package/@quasynvo/quasnooze"><img alt="npm downloads" src="https://img.shields.io/npm/dm/@quasynvo/quasnooze?style=flat-square&labelColor=060810&color=54e5ff" /></a>
   <img alt="Node.js 22 or newer" src="https://img.shields.io/badge/Node.js-22%2B-9b87ff?style=flat-square&labelColor=060810" /> <img alt="No required runtime dependencies" src="https://img.shields.io/badge/runtime%20deps-none%20required-52e5a4?style=flat-square&labelColor=060810" /> <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-54e5ff?style=flat-square&labelColor=060810" /></a>
 </p>
 
 <p align="center">⭐ <a href="https://github.com/Quasynvo/Quasnooze"><strong>Star Quasnooze</strong></a> if it's useful to you — a star helps others discover local-first AI that verifies its work.</p>
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/Quasynvo/Quasnooze/main/assets/banner.png" width="880" alt="Quasnooze — Fluid Motion Voice Engine. Your voice. Your tools. Your permission." />
-</p>
 
 > **Engineering preview** · Node.js 22+ · MIT license
 
@@ -68,6 +72,8 @@ quasnooze
 
 Step 2 needs no model — look for `20/20 correct · 0 silent wrong-successes`. Run `quasnooze setup` once to choose a model. Source checkout and real-model setup: [docs/OVERVIEW.md](docs/OVERVIEW.md).
 
+**From source instead:** `git clone https://github.com/Quasynvo/Quasnooze.git && cd Quasnooze && node scripts/verify-demo.js` — zero runtime dependencies, so the checkout runs as-is; `node bin/quasnooze.js` then starts the panel.
+
 > **Demo-mode warning:** `npm run demo` from a source checkout disables the panel key. Keep it on localhost; do not expose it to a network.
 
 ## Why Quasnooze
@@ -88,11 +94,14 @@ sum reported wrong (2+2=5)       contradicted  contradicted  ✓
 
 ## Features
 
-- **Approval before changes** — anything that can change files or state shows a preview and waits for your yes. (“Save packing.txt with Passport, charger, tickets.”)
-- **Local by default** — Ollama on your own machine and local state by default; cloud providers are opt-in only. (“Remind me to call Priya in 15 minutes.”)
-- **Memory, tasks, documents** — remembers facts, tracks tasks and reminders, and searches your documents and past chats with citations. (“Find the travel policy in my documents.”)
-- **Reversible file work** — moves, renames, and trash operations are journalled, so an approved batch can be inspected and undone.
-- **Optional voice and channels** — Windows voice preview (starts muted), plus Telegram, Discord, Slack, Matrix, and WhatsApp only if you connect them.
+| | |
+|---|---|
+| 🔒 **Approval before changes** | Anything that can change files or state shows a preview and waits for your yes. (“Save packing.txt with Passport, charger, tickets.”) |
+| 🏠 **Local by default** | Ollama on your own machine and local state by default; cloud providers are opt-in only. (“Remind me to call Priya in 15 minutes.”) |
+| 💾 **Memory, tasks, documents** | Remembers facts, tracks tasks and reminders, and searches your documents and past chats with citations. (“Find the travel policy in my documents.”) |
+| ↩️ **Reversible file work** | Moves, renames, and trash operations are journalled, so an approved batch can be inspected and undone. |
+| 🔌 **Any model, MCP too** | Local (Ollama, LM Studio, llama.cpp, vLLM) or cloud providers, switchable in config; consumes third-party MCP servers with untrusted tools approval-gated, and ships a standalone verifier MCP server (`quasnooze verify-mcp`) any agent host can call. |
+| 🎙️ **Optional voice and channels** | Windows voice preview (starts muted), plus Telegram, Discord, Slack, Matrix, and WhatsApp only if you connect them. |
 
 ## How it works
 
@@ -163,6 +172,10 @@ Windows voice is a preview that starts muted and uses local System.Speech. Physi
 
 <p align="center"><sub><a href="https://github.com/Quasynvo/Quasnooze/graphs/contributors">Full contributor graph →</a> · <a href="#contributing">Contribute →</a></sub></p>
 <!-- contributors:end -->
+
+## Community
+
+Questions, setup help, ideas, and show-and-tell live in [GitHub Discussions](https://github.com/Quasynvo/Quasnooze/discussions). Reproducible bugs and concrete features go through the [issue templates](https://github.com/Quasynvo/Quasnooze/issues/new/choose); releases are announced to repo watchers and on the [site](https://quasynvo.github.io/Quasnooze/releases/).
 
 ## Contributing
 
