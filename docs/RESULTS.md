@@ -7,7 +7,7 @@
 > against their runners.
 
 Measured 5 November 2026; re-verified 29 December 2026 (full suite and every evaluator re-run). The current headline test-suite count is **1770 tests, 1770 passed, 0 failed**
-(`node --test`, ~133 s, 178 test files; the project requires Node ≥ 22 — see `package.json`).
+(`node --test`, ~133 s; `node --test --test-concurrency=4`, ~44 s; 178 test files; the project requires Node ≥ 22 — see `package.json`).
 Earlier measurements are retained below as historical evidence, not current totals.
 
 ## 1. Headline results
