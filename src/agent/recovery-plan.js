@@ -218,3 +218,133 @@ export function formatRecoverySummary(plan) {
   if (skipped > 0) parts.push(`${skipped} skipped.`);
   return parts.join(" ").replace(/\s+/g, " ").trim();
 }
+
+/**
+ * Execute a validated recovery action and produce its own verified receipts.
+ *
+ * The plan and action are validated first; nothing executes without an allowed
+ * action. Execution is delegated to injected handlers so the engine stays pure
+ * and testable: `executors[tool]` re-runs a failed step, `undoHandlers[tool]`
+ * reverses an applied step. A tool with no registered handler produces an
+ * honest `not_executable` receipt — never a false "done".
+ *
+ * @param {object} plan a recovery plan from buildRecoveryPlan
+ * @param {string} actionId one of "dismiss" | "retry_failed_step" | "undo_applied"
+ * @param {object} [deps]
+ * @param {Record<string, Function>} [deps.executors] tool -> async (step) => result
+ * @param {Record<string, Function>} [deps.undoHandlers] tool -> async (step) => result
+ * @param {Function} [deps.now] timestamp provider
+ * @returns {Promise<object>} { action, allowed, receipts, outcome, summary, verified }
+ */
+export async function executeRecoveryAction(
+  plan,
+  actionId,
+  { executors = {}, undoHandlers = {}, now = () => new Date().toISOString() } = {},
+) {
+  const decision = validateRecoveryAction(plan, actionId);
+  if (!decision.allowed) {
+    return {
+      action: null,
+      allowed: false,
+      reason: decision.reason,
+      receipts: [],
+      outcome: "REFUSED",
+      summary: decision.reason,
+      verified: false,
+    };
+  }
+  const id = String(actionId);
+  const action = decision.action;
+  const receipts = [];
+
+  if (id === "dismiss") {
+    // "Keep completed work": a verified no-op — nothing is touched.
+    receipts.push({ action: "dismiss", status: "kept", steps: [], verified: true, at: now() });
+    return { action, allowed: true, receipts, outcome: plan.outcome, summary: formatRecoverySummary(plan), verified: true };
+  }
+
+  if (id === "retry_failed_step") {
+    const step = plan.failedStep;
+    const executor = executors[step.tool];
+    if (typeof executor !== "function") {
+      receipts.push({
+        action: "retry_failed_step",
+        stepIndex: step.stepIndex,
+        tool: step.tool,
+        status: "not_executable",
+        reason: `No executor registered for tool "${step.tool}".`,
+        verified: false,
+        at: now(),
+      });
+      return {
+        action, allowed: true, receipts, outcome: "RETRY_NOT_EXECUTED",
+        summary: `Retry of "${step.label}" was not executed: no executor for "${step.tool}".`,
+        verified: false,
+      };
+    }
+    const result = await executor(step);
+    const ok = Boolean(result && result.ok !== false && result.verified !== false);
+    receipts.push({
+      action: "retry_failed_step",
+      stepIndex: step.stepIndex,
+      tool: step.tool,
+      status: ok ? "retried" : "retry_failed",
+      result,
+      verified: ok,
+      at: now(),
+    });
+    return {
+      action, allowed: true, receipts,
+      outcome: ok ? "RETRY_SUCCEEDED" : "RETRY_FAILED",
+      summary: ok ? `Retried "${step.label}" and verified the result.` : `Retry of "${step.label}" did not verify.`,
+      verified: ok,
+    };
+  }
+
+  if (id === "undo_applied") {
+    const undoable = (plan.appliedSteps || []).filter((s) => s.canUndo);
+    let allOk = true;
+    for (const step of undoable) {
+      const handler = undoHandlers[step.tool];
+      if (typeof handler !== "function") {
+        receipts.push({
+          action: "undo_applied",
+          stepIndex: step.stepIndex,
+          tool: step.tool,
+          status: "not_executable",
+          reason: `No undo handler for "${step.tool}".`,
+          verified: false,
+          at: now(),
+        });
+        allOk = false;
+        continue;
+      }
+      const result = await handler(step);
+      const ok = Boolean(result && result.ok !== false && result.verified !== false);
+      if (!ok) allOk = false;
+      receipts.push({
+        action: "undo_applied",
+        stepIndex: step.stepIndex,
+        tool: step.tool,
+        journalId: step.journalId,
+        status: ok ? "undone" : "undo_failed",
+        result,
+        verified: ok,
+        at: now(),
+      });
+    }
+    return {
+      action, allowed: true, receipts,
+      outcome: allOk ? "UNDO_SUCCEEDED" : "UNDO_PARTIAL",
+      summary: allOk
+        ? `Undid ${undoable.length} change${undoable.length === 1 ? "" : "s"} and verified the result.`
+        : `Undo of ${undoable.length} change${undoable.length === 1 ? "" : "s"} was only partly completed.`,
+      verified: allOk,
+    };
+  }
+
+  return {
+    action, allowed: false, reason: "Unsupported recovery action.",
+    receipts: [], outcome: "REFUSED", summary: "Unsupported recovery action.", verified: false,
+  };
+}

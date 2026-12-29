@@ -18,6 +18,10 @@ const TEEN_TY_PAIRS = new Map([
 ]);
 
 const WORD_TO_NUM = new Map([
+  ["zero", 0], ["one", 1], ["two", 2], ["three", 3], ["four", 4],
+  ["five", 5], ["six", 6], ["seven", 7], ["eight", 8], ["nine", 9],
+  ["ten", 10], ["eleven", 11], ["twelve", 12],
+  ["twenty", 20],
   ["thirteen", 13], ["thirty", 30],
   ["fourteen", 14], ["forty", 40],
   ["fifteen", 15], ["fifty", 50],
@@ -25,6 +29,16 @@ const WORD_TO_NUM = new Map([
   ["seventeen", 17], ["seventy", 70],
   ["eighteen", 18], ["eighty", 80],
   ["nineteen", 19], ["ninety", 90],
+]);
+
+/**
+ * Words that mark the number following them as rejected. A clarification must
+ * never treat "not fifteen" as fifteen, so negation is resolved *before* any
+ * candidate is matched (issue: natural corrections like ChatGPT/Gemini handle).
+ */
+const NEGATION_WORDS = new Set([
+  "not", "no", "never", "n't", "isnt", "dont", "doesnt", "arent",
+  "wasnt", "werent", "rather", "instead", "nor", "without",
 ]);
 
 const NUM_TO_WORD = new Map([...WORD_TO_NUM.entries()].map(([w, n]) => [n, w]));
@@ -138,6 +152,35 @@ export function analyzeVoiceAmbiguity(text, confidence) {
   return { ambiguous: false };
 }
 
+/**
+ * Build the corrected command when a user replies with a new number that is
+ * not one of the offered candidates (e.g. "actually, make it twenty"). The
+ * number already spoken in the original request is substituted in place, so
+ * the resulting text is a complete command, never a fragment.
+ */
+function buildReplacement(pending, newValue) {
+  const original = pending.originalText;
+  if (typeof original !== "string" || !original) return null;
+  const originalCandidate = pending.candidates.find((c) => c.resolvedText === original);
+  const origValue = originalCandidate ? originalCandidate.value : null;
+  if (!origValue) return null;
+  const escaped = String(origValue).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  try {
+    return original.replace(new RegExp(`\\b${escaped}\\b`), String(newValue));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Resolve a user's reply to a pending clarification. Understands negation,
+ * corrections and replacements; never resolves to a candidate the user
+ * rejected, and never lets a partial or contradictory reply through.
+ *
+ * Statuses: "cancelled" (explicit refusal), "resolved" (a candidate was
+ * confirmed), "replaced" (a new command/number was given), "unmatched"
+ * (uncertainty remains — the caller must ask again, never execute).
+ */
 export function resolveDisambiguationReply(pending, replyText) {
   if (!pending || !Array.isArray(pending.candidates) || pending.candidates.length === 0) {
     return { status: "unmatched" };
@@ -145,14 +188,15 @@ export function resolveDisambiguationReply(pending, replyText) {
   const raw = String(replyText || "").trim().toLowerCase().replace(/[.,!?]+$/g, "");
   if (!raw) return { status: "unmatched" };
 
-  if (/^(no|nope|cancel|stop|never ?mind|forget it|neither)$/.test(raw)) {
+  // ── explicit cancellation ───────────────────────────────────────────────
+  if (/^(no|nope|cancel|stop|never ?mind|forget it|neither|stop it|forget)$/.test(raw)) {
+    return { status: "cancelled" };
+  }
+  if (/^(cancel|stop|forget|never mind|neither)\b/.test(raw)) {
     return { status: "cancelled" };
   }
 
-  if (pending.reason === "low_confidence" && /^(yes|yeah|yep|correct|confirm|proceed|go ahead|do it)$/.test(raw)) {
-    return { status: "resolved", text: pending.originalText, selected: pending.candidates[0] };
-  }
-
+  // ── positional selection (first / second) ──────────────────────────────
   if (/^(the )?(first|1st)( one)?$/.test(raw)) {
     const pick = pending.candidates[0];
     return pick.value === "cancel" ? { status: "cancelled" } : { status: "resolved", text: pick.resolvedText, selected: pick };
@@ -162,21 +206,60 @@ export function resolveDisambiguationReply(pending, replyText) {
     return pick.value === "cancel" ? { status: "cancelled" } : { status: "resolved", text: pick.resolvedText, selected: pick };
   }
 
-  const tokens = raw.split(/\s+/);
-  const numericCandidates = new Set(tokens.filter((t) => /^\d+$/.test(t)));
-  for (const t of tokens) {
-    if (WORD_TO_NUM.has(t)) numericCandidates.add(String(WORD_TO_NUM.get(t)));
+  // ── low-confidence confirm ──────────────────────────────────────────────
+  if (pending.reason === "low_confidence" && /^(yes|yeah|yep|correct|confirm|proceed|go ahead|do it)$/.test(raw)) {
+    return { status: "resolved", text: pending.originalText, selected: pending.candidates[0] };
   }
 
+  // ── number extraction with negation awareness ─────────────────────────
+  // Split on whitespace *and* commas so "Fifty, not fifteen" tokenises as
+  // fifty / not / fifteen and the comma cannot glue itself to a number.
+  const tokens = raw.split(/[\s,]+/).filter(Boolean);
+  const numbers = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i];
+    let value = null;
+    if (/^\d+$/.test(t)) value = t;
+    else if (WORD_TO_NUM.has(t)) value = String(WORD_TO_NUM.get(t));
+    if (value === null) continue;
+    const prev = i > 0 ? tokens[i - 1] : null;
+    // A number is rejected when the word immediately before it is a negation
+    // ("not fifteen", "fifty, not fifteen", "neither fifteen nor fifty").
+    const negated = Boolean(prev) && (NEGATION_WORDS.has(prev) || prev === "neither" || prev === "nor");
+    numbers.push({ value, negated, token: t });
+  }
+
+  // Every number mentioned was rejected — re-ask rather than act or guess.
+  if (numbers.length > 0 && numbers.every((n) => n.negated)) {
+    return { status: "unmatched" };
+  }
+  const positive = numbers.filter((n) => !n.negated);
+
+  // ── confirm a candidate the user did not reject ────────────────────────
   for (const c of pending.candidates) {
-    if (c.value !== "cancel" && (raw === c.value.toLowerCase() || numericCandidates.has(c.value.toLowerCase()))) {
+    if (c.value === "cancel") continue;
+    if (positive.some((n) => n.value === c.value)) {
       return { status: "resolved", text: c.resolvedText, selected: c };
     }
   }
 
+  // ── correction: a new number that is not a candidate ──────────────────
+  if (positive.length > 0) {
+    // The last positive number mentioned wins ("make it twenty").
+    const replacement = buildReplacement(pending, positive[positive.length - 1].value);
+    if (replacement) return { status: "replaced", text: replacement };
+  }
+
+  // ── low-confidence new command ──────────────────────────────────────────
   if (pending.reason === "low_confidence" && raw.length >= 3 && raw.split(/\s+/).length >= 2) {
     return { status: "replaced", text: String(replyText || "").trim() };
   }
 
+  // ── a clear new command, distinguished from a clarification answer ────
+  if (isConsequentialVoiceText(raw)) {
+    return { status: "replaced", text: String(replyText || "").trim() };
+  }
+
+  // ── uncertainty remains: ask again, never execute a partial reply ─────
   return { status: "unmatched" };
 }

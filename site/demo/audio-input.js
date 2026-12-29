@@ -487,7 +487,8 @@ export async function startLocalDictation({
       }
       let text;
       try {
-        text = (await post(takeAudio(), { prompt, final: true }))?.text;
+        const transcription = await post(takeAudio(), { prompt, final: true });
+        text = transcription?.text;
       } catch (error) {
         buffer.discard();
         onStatus({ state: "failed", message: String(error?.message || error) });
@@ -512,10 +513,11 @@ export async function startLocalDictation({
     if (streaming && voiced && endpointer.speaking && endpointer.speechMs >= ENDPOINTER_DEFAULTS.minSpeechMs && sinceUpload >= chunkMs) {
       sinceUpload = 0;
       try {
-        const text = (await post(takeAudio(), { prompt, final: false }))?.text;
+        const transcription = await post(takeAudio(), { prompt, final: false });
+        const text = transcription?.text;
         if (text) {
           prompt = text;
-          onPartial(buffer.update(text));
+          onPartial({ ...buffer.update(text), confidence: transcription?.confidence ?? null });
           // Feed the partial transcript to the semantic layer so its
           // continuation-word feature sees the words as they arrive.
           endpointer.setTranscript?.(text, at);
@@ -687,7 +689,11 @@ export async function startLocalSpeechStream({
         onStatus({ state: 'final' });
         return { text: committed.text };
       }
-      if (result.text) { prompt = result.text; onPartial(buffer.update(result.text)); endpointer.setTranscript?.(result.text, at); }
+      if (result.text) {
+        prompt = result.text;
+        onPartial({ ...buffer.update(result.text), confidence: result.confidence ?? null });
+        endpointer.setTranscript?.(result.text, at);
+      }
       return { text: null };
     } catch (error) {
       if (final) {

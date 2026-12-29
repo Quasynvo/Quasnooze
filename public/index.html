@@ -738,11 +738,25 @@ if (!SR) {
       // when the browser reports none, which is unknown, never confident.
       const srScore = Number(event.results[event.results.length - 1][0]?.confidence);
       speechOriginConfidence = Number.isFinite(srScore) && srScore >= 0 && srScore <= 1 ? srScore : null;
+      // No late interim event may start a new guess after the final result.
+      // Keep an already-ready id for the send that is about to consume it.
+      closeSpeculativePreview({ preserveReady: true });
       setTimeout(() => send(), 220);
+    } else {
+      // Only a scored interim result can start speculation. Missing confidence
+      // is unknown, not permission to guess; the final send remains unchanged.
+      const interim = event.results[event.results.length - 1];
+      const interimScore = Number(interim?.[0]?.confidence);
+      void queueSpeculativePreview(text, interimScore);
     }
   };
-  recognition.onend = () => { listening = false; $("mic").classList.remove("listening"); };
+  recognition.onend = () => {
+    listening = false;
+    $("mic").classList.remove("listening");
+    if (speechOriginConfidence === undefined) cancelSpeculativePreview();
+  };
   recognition.onerror = (e) => {
+    cancelSpeculativePreview();
     listening = false; $("mic").classList.remove("listening");
     if (e.error === "not-allowed") alert("Microphone permission was denied. Allow it in your browser settings.");
   };
@@ -757,7 +771,7 @@ if (SR) $("mic").onclick = async () => {
     return toggleLocalDictation();
   }
   if (!recognition) return alert("This browser does not support speech input. Type your message instead.");
-  if (listening) { recognition.stop(); return; }
+  if (listening) { cancelSpeculativePreview(); recognition.stop(); return; }
   await speechPrivacy.ready;
   const policy = speechPrivacy.getState();
   if (policy.localOnly !== false) {
@@ -779,7 +793,12 @@ if (SR) $("mic").onclick = async () => {
   listening = true;
   $("mic").classList.add("listening");
   openTurnClock();
-  try { recognition.start(); } catch { listening = false; $("mic").classList.remove("listening"); }
+  armSpeculativePreview();
+  try { recognition.start(); } catch {
+    cancelSpeculativePreview();
+    listening = false;
+    $("mic").classList.remove("listening");
+  }
 };
 
 /* ── local dictation: endpointing and partials without a cloud recogniser ────
@@ -860,6 +879,7 @@ function renderStreamHint(capability) {
 }
 
 async function toggleLocalSpeechStream() {
+  cancelSpeculativePreview();
   if (localDictation) { localDictation.abort.abort(); return; }
   const input = $("input");
   const capability = await streamCapabilityCached();
@@ -915,6 +935,8 @@ async function toggleLocalSpeechStream() {
         input.value = text;
         input.setAttribute("aria-busy", "true");
         $("voiceHint").textContent = "partial transcript — nothing is sent until you stop speaking";
+        // This adapter has no transcript score: unknown never means confident.
+        void queueSpeculativePreview(text, null);
       },
       onFinal: ({ text }) => {
         input.value = text;
@@ -947,6 +969,7 @@ async function toggleLocalSpeechStream() {
 }
 
 async function toggleLocalDictation() {
+  cancelSpeculativePreview();
   if (localDictation) { localDictation.abort.abort(); return; }
   const input = $("input");
   const abort = new AbortController();
@@ -982,6 +1005,8 @@ async function toggleLocalDictation() {
         input.value = text;
         input.setAttribute("aria-busy", "true");
         $("voiceHint").textContent = "partial transcript — nothing is sent until you stop speaking";
+        // This adapter has no transcript score: unknown never means confident.
+        void queueSpeculativePreview(text, null);
       },
       onFinal: ({ text }) => {
         input.value = text;
@@ -1051,6 +1076,7 @@ let wakePhrase = localStorage.getItem(WAKE_PHRASE_KEY) || "hey quasnooze";
  * send audio to its vendor, the opt-in prompt says so before anything starts.
  */
 async function startGateSession() {
+  cancelSpeculativePreview();
   if (!SR) { alert("This browser has no speech engine, so local wake gating is unavailable here."); return; }
   const lib = await wakeGateLib();
   const gate = lib.createWakeGate({
@@ -1141,6 +1167,7 @@ async function startGateSession() {
 }
 
 function stopGateSession(reason = "off") {
+  cancelSpeculativePreview();
   const { gate, abort } = gateBridge;
   gateBridge = { gate: null, state: "off" };
   abort?.abort();
@@ -1214,7 +1241,7 @@ $("wakeToggle").onclick = () => { setWake(!wakeMode); };
 // Hiding or navigating away releases the microphone, like every other capture
 // path. `pagehide` covers a real navigation; `visibilitychange` covers a tab
 // switch, which on mobile can suspend the page without ever firing `pagehide`.
-window.addEventListener("pagehide", () => { if (wakeMode || gateBridge.gate) stopGateSession("page-hidden"); });
+window.addEventListener("pagehide", () => { cancelSpeculativePreview(); if (wakeMode || gateBridge.gate) stopGateSession("page-hidden"); });
 document.addEventListener("visibilitychange", () => {
   if (document.hidden && (wakeMode || gateBridge.gate)) {
     stopGateSession("hidden");
@@ -1540,6 +1567,85 @@ async function attachFiles(files) {
   renderAttachBar();
 }
 
+let speculativeClient = null;
+let speculativeClientPromise = null;
+let speculativeGeneration = 0;
+let speculativeVoiceActive = false;
+let speculativePrefetchEnabled = false;
+async function getSpeculativeClient() {
+  if (!speculativeClientPromise) {
+    speculativeClientPromise = import("/speculative-client.js")
+      .then(({ createSpeculativeClient }) => {
+        speculativeClient = createSpeculativeClient({
+          sessionId: () => store.sessionId,
+          key: () => store.key,
+          enabled: () => speculativePrefetchEnabled,
+          cancel: (id, sessionId) => fetch("/api/voice/speculative/cancel", {
+            method: "POST",
+            headers: headers(),
+            keepalive: true,
+            body: JSON.stringify({ sessionId, id }),
+          }).catch(() => {}),
+        });
+        return speculativeClient;
+      })
+      .catch(() => null);
+  }
+  return speculativeClientPromise;
+}
+function discardLoadedPreview(generation) {
+  // Never import the optional module for an ordinary typed turn. If a voice
+  // session already started the import, finish its cancellation when ready.
+  if (!speculativeClientPromise) return;
+  void getSpeculativeClient().then((client) => {
+    if (client && generation === speculativeGeneration) client.cancel();
+  });
+}
+function armSpeculativePreview() {
+  speculativeVoiceActive = false;
+  speculativeGeneration += 1;
+  const generation = speculativeGeneration;
+  speculativeClient?.cancel();
+  if (!speculativePrefetchEnabled) {
+    discardLoadedPreview(generation);
+    return;
+  }
+  speculativeVoiceActive = true;
+  if (!speculativeClient) discardLoadedPreview(generation);
+  else void getSpeculativeClient();
+}
+function closeSpeculativePreview({ preserveReady = false } = {}) {
+  speculativeVoiceActive = false;
+  speculativeGeneration += 1;
+  if (preserveReady) return;
+  const generation = speculativeGeneration;
+  if (speculativeClient) speculativeClient.cancel();
+  else discardLoadedPreview(generation);
+}
+function queueSpeculativePreview(text, confidence) {
+  if (!speculativeVoiceActive || !speculativePrefetchEnabled) return Promise.resolve(null);
+  const generation = speculativeGeneration;
+  return getSpeculativeClient().then((client) => {
+    if (!client || !speculativeVoiceActive || generation !== speculativeGeneration) return null;
+    return client.schedule(text, confidence);
+  }).catch(() => null);
+}
+function takeSpeculativePreview() {
+  speculativeVoiceActive = false;
+  speculativeGeneration += 1;
+  const generation = speculativeGeneration;
+  if (!speculativePrefetchEnabled) {
+    closeSpeculativePreview();
+    return null;
+  }
+  if (speculativeClient) return speculativeClient.take();
+  discardLoadedPreview(generation);
+  return null;
+}
+function cancelSpeculativePreview() {
+  closeSpeculativePreview();
+}
+
 async function send() {
   const input = $("input");
   const text = input.value.trim();
@@ -1550,9 +1656,13 @@ async function send() {
   // A file on its own is a valid message: "what does this say?" is implied.
   // Empty input with a live reply still does something: ■ / Enter stops it.
   if (!text && attached.size === 0) {
+    await cancelSpeculativePreview();
     bargeIn("typed");
     return;
   }
+  // A ready preview is consumed once. If it is still pending, take() invalidates
+  // it and the ordinary final turn proceeds without waiting for speculation.
+  const speculativeId = takeSpeculativePreview();
   // Typed input during playback or generation does exactly what speech does:
   // stop the audio, abort the in-flight turn, mark it interrupted — then this
   // message goes out as a fresh turn. Keyboard and voice share this one path.
@@ -1811,6 +1921,7 @@ async function send() {
     // Issue #171: absent for typed input, null for speech without a score,
     // the recogniser's number when it reported one — never invented.
     ...(speechConfidence !== undefined ? { confidence: speechConfidence } : {}),
+    ...(speculativeId ? { speculativeId } : {}),
   };
 
   const makeIdempotencyKey = () => {
@@ -1849,6 +1960,7 @@ async function send() {
           attachments: attachmentIds,
           ...(timing ? { timing } : {}),
           ...(speechConfidence !== undefined ? { confidence: speechConfidence } : {}),
+          ...(speculativeId ? { speculativeId } : {}),
         }),
         signal: controller.signal,
       });
@@ -1988,6 +2100,8 @@ $("input").addEventListener("input", () => {
   // Issue #171: a human typing means the next send is not speech — the
   // clarification question must not fire on typed input.
   speechOriginConfidence = undefined;
+  // A typed edit invalidates any voice-only provisional answer as well.
+  void cancelSpeculativePreview();
 });
 
 /* ─────────────────────────────── sessions ─────────────────────────────── */
@@ -2011,6 +2125,7 @@ async function loadSessions() {
 }
 
 async function openSession(id) {
+  void cancelSpeculativePreview();
   store.sessionId = id;
   localStorage.setItem("pinch.session", id);
   $("thread").innerHTML = "";
@@ -2026,6 +2141,7 @@ async function openSession(id) {
 }
 
 $("newChat").onclick = () => {
+  void cancelSpeculativePreview();
   store.sessionId = `web-${Date.now().toString(36)}`;
   localStorage.setItem("pinch.session", store.sessionId);
   $("thread").innerHTML = "";
@@ -2040,6 +2156,12 @@ async function health() {
     const res = await fetch("/api/health", { headers: headers() });
     if (!res.ok) throw new Error(String(res.status));
     const data = await res.json();
+    const wasSpeculativeEnabled = speculativePrefetchEnabled;
+    speculativePrefetchEnabled = data.speculativePrefetch === true;
+    if (listening && wasSpeculativeEnabled !== speculativePrefetchEnabled) {
+      if (speculativePrefetchEnabled) armSpeculativePreview();
+      else closeSpeculativePreview();
+    }
     $("liveDot").className = "dot on";
     $("liveText").textContent = "online";
     $("brainLine").textContent = `${data.provider} · ${data.model}`;

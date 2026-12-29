@@ -231,6 +231,82 @@ function apiHeaders(json = false) {
   const key = new URLSearchParams(location.search).get("key") || localStorage.getItem("pinch.key") || "";
   return { ...(json ? { "content-type": "application/json" } : {}), ...(key ? { "x-quasnooze-key": key } : {}) };
 }
+let speculativeClient = null;
+let speculativeClientPromise = null;
+let speculativeGeneration = 0;
+let speculativeVoiceActive = false;
+let speculativePrefetchEnabled = false;
+async function getSpeculativeClient() {
+  if (!speculativeClientPromise) {
+    speculativeClientPromise = import("/speculative-client.js")
+      .then(({ createSpeculativeClient }) => {
+        speculativeClient = createSpeculativeClient({
+          sessionId: () => sessionId,
+          key: () => new URLSearchParams(location.search).get("key") || localStorage.getItem("pinch.key") || "",
+          enabled: () => speculativePrefetchEnabled,
+          cancel: (id, ownerSession) => fetch("/api/voice/speculative/cancel", {
+            method: "POST",
+            headers: apiHeaders(true),
+            keepalive: true,
+            body: JSON.stringify({ sessionId: ownerSession, id }),
+          }).catch(() => {}),
+        });
+        return speculativeClient;
+      })
+      .catch(() => null);
+  }
+  return speculativeClientPromise;
+}
+function discardLoadedPreview(generation) {
+  if (!speculativeClientPromise) return;
+  void getSpeculativeClient().then((client) => {
+    if (client && generation === speculativeGeneration) client.cancel();
+  });
+}
+function armSpeculativePreview() {
+  speculativeVoiceActive = false;
+  speculativeGeneration += 1;
+  const generation = speculativeGeneration;
+  speculativeClient?.cancel();
+  if (!speculativePrefetchEnabled) {
+    discardLoadedPreview(generation);
+    return;
+  }
+  speculativeVoiceActive = true;
+  if (!speculativeClient) discardLoadedPreview(generation);
+  else void getSpeculativeClient();
+}
+function closeSpeculativePreview({ preserveReady = false } = {}) {
+  speculativeVoiceActive = false;
+  speculativeGeneration += 1;
+  if (preserveReady) return;
+  const generation = speculativeGeneration;
+  if (speculativeClient) speculativeClient.cancel();
+  else discardLoadedPreview(generation);
+}
+function queueSpeculativePreview(text, confidence) {
+  if (!speculativeVoiceActive || !speculativePrefetchEnabled) return Promise.resolve(null);
+  const generation = speculativeGeneration;
+  return getSpeculativeClient().then((client) => {
+    if (!client || !speculativeVoiceActive || generation !== speculativeGeneration) return null;
+    return client.schedule(text, confidence);
+  }).catch(() => null);
+}
+function takeSpeculativePreview() {
+  speculativeVoiceActive = false;
+  speculativeGeneration += 1;
+  const generation = speculativeGeneration;
+  if (!speculativePrefetchEnabled) {
+    closeSpeculativePreview();
+    return null;
+  }
+  if (speculativeClient) return speculativeClient.take();
+  discardLoadedPreview(generation);
+  return null;
+}
+function cancelSpeculativePreview() {
+  closeSpeculativePreview();
+}
 function addMessage(role, text, extra = "") {
   const empty = $("voiceEmpty");
   if (empty) empty.hidden = true;
@@ -362,7 +438,7 @@ async function startListening() {
     instance.continuous = false;
     instance.onresult = (event) => {
       if (!lifecycle.isCurrentRecognition(myEpoch) || recognition !== instance) return;
-      let interim = "", finalText = "", finalScore = null;
+      let interim = "", finalText = "", finalScore = null, interimScore = null;
       for (let i = event.resultIndex; i < event.results.length; i++) {
         const result = event.results[i];
         if (result.isFinal) {
@@ -371,18 +447,28 @@ async function startListening() {
           // or null when the browser reports none (unknown, never confident).
           const score = Number(result[0].confidence);
           finalScore = Number.isFinite(score) && score >= 0 && score <= 1 ? score : null;
-        } else interim += result[0].transcript;
+        } else {
+          interim += result[0].transcript;
+          const score = Number(result[0].confidence);
+          interimScore = Number.isFinite(score) && score >= 0 && score <= 1 ? score : null;
+        }
       }
-      if (interim) { $("message").value = interim; setStatus("Listening · recognizing speech…", "ready", VOICE_STATES.TRANSCRIBING); }
+      if (interim) {
+        $("message").value = interim;
+        setStatus("Listening · recognizing speech…", "ready", VOICE_STATES.TRANSCRIBING);
+        void queueSpeculativePreview(interim, interimScore);
+      }
       if (finalText.trim() && !sentThisUtterance) {
         sentThisUtterance = true;
         speechOriginConfidence = finalScore;
         $("message").value = finalText.trim();
+        closeSpeculativePreview({ preserveReady: true });
         $("composer").requestSubmit();
       }
     };
     instance.onerror = (event) => {
       if (!lifecycle.isCurrentRecognition(myEpoch) || recognition !== instance) return;
+      cancelSpeculativePreview();
       setListening(false);
       const explanations = {
         "not-allowed": "Microphone permission denied. Allow microphone access for this site and try again.",
@@ -396,14 +482,20 @@ async function startListening() {
     instance.onend = () => {
       if (!lifecycle.isCurrentRecognition(myEpoch) || recognition !== instance) return;
       setListening(false);
+      if (!sentThisUtterance) cancelSpeculativePreview();
       if (!sentThisUtterance && $("message").value.trim()) setStatus("Speech ended without a final transcript. Review the text and press Send.", "error", VOICE_STATES.REVIEWING);
       else if (!activeRequest) setStatus("Ready · connected to local assistant", "ready", VOICE_STATES.IDLE);
     };
     sentThisUtterance = false;
-    instance.start();
+    armSpeculativePreview();
+    try { instance.start(); } catch (error) {
+      cancelSpeculativePreview();
+      throw error;
+    }
     setListening(true);
   } catch (error) {
     if (lifecycle.isCurrentRecognition(myEpoch)) {
+      cancelSpeculativePreview();
       setListening(false);
       setStatus(`Could not start speech recognition: ${error.message || error}. Check microphone permissions, then retry.`, "error", VOICE_STATES.ERROR);
     }
@@ -412,6 +504,7 @@ async function startListening() {
   }
 }
 function stopVoice() {
+  void cancelSpeculativePreview();
   $("continue").checked = false;
   startingListening = false;
   lifecycle.cancelAll();
@@ -432,9 +525,10 @@ async function approve(id, allowed) {
   if (!response.ok) throw new Error(`Approval response failed (HTTP ${response.status}).`);
 }
 async function sendMessage(text) {
-  if (activeRequest) return;
+  if (activeRequest) { cancelSpeculativePreview(); return; }
   const userText = text.trim();
-  if (!userText) return;
+  if (!userText) { cancelSpeculativePreview(); return; }
+  const speculativeId = takeSpeculativePreview();
   // Issue #171: one send consumes the speech origin, so the confidence
   // travels with this transcript and never with a later typed message.
   const speechConfidence = speechOriginConfidence;
@@ -455,6 +549,7 @@ async function sendMessage(text) {
         // Issue #171: absent for typed input, null for speech without a
         // score, the recogniser's number when it reported one.
         ...(speechConfidence !== undefined ? { confidence: speechConfidence } : {}),
+        ...(speculativeId ? { speculativeId } : {}),
       }),
     });
     for await (const item of readSse(response)) {
@@ -518,8 +613,11 @@ if (hasDom) {
   $("stop").addEventListener("click", stopVoice);
   $("message").addEventListener("keydown", (event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); $("composer").requestSubmit(); } });
   // Issue #171: a human typing means the next send is not speech.
-  $("message").addEventListener("input", () => { speechOriginConfidence = undefined; });
-  window.addEventListener("pagehide", () => { lifecycle.cancelAll(); try { recognition?.abort(); } catch {} recognition = null; try { window.speechSynthesis?.cancel(); } catch {} activeRequest?.abort(); activeRequest = null; });
+    $("message").addEventListener("input", () => {
+      speechOriginConfidence = undefined;
+      void cancelSpeculativePreview();
+    });
+  window.addEventListener("pagehide", () => { cancelSpeculativePreview(); lifecycle.cancelAll(); try { recognition?.abort(); } catch {} recognition = null; try { window.speechSynthesis?.cancel(); } catch {} activeRequest?.abort(); activeRequest = null; });
   // Release listening cleanly if the active microphone disconnects or the browser drops offline.
   navigator.mediaDevices?.addEventListener?.("devicechange", async () => {
     if (!listening) return;
@@ -552,6 +650,12 @@ if (hasDom) {
       const response = await fetch("/api/health", { headers: apiHeaders() });
       const health = await response.json();
       if (!response.ok) throw new Error(health.error || `Local server returned HTTP ${response.status}`);
+      const wasSpeculativeEnabled = speculativePrefetchEnabled;
+      speculativePrefetchEnabled = health.speculativePrefetch === true;
+      if ((listening || startingListening) && wasSpeculativeEnabled !== speculativePrefetchEnabled) {
+        if (speculativePrefetchEnabled) armSpeculativePreview();
+        else closeSpeculativePreview();
+      }
       if (health.provider === "mock") {
         setStatus("Connected to mock mode · configure Ollama for real AI", "error");
         $("setupNotice").hidden = false;

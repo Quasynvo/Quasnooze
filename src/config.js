@@ -121,6 +121,10 @@ export const config = Object.freeze({
   disableGuard: /^(0|false|off|no)$/i.test(env.PINCH_GUARD || ""),
   // Set PINCH_FAST_PATH=off to send deterministic turns through the model again.
   fastPath: !/^(0|false|off|no)$/i.test(env.PINCH_FAST_PATH || ""),
+  // Issue #179: speculative voice prefill is an optimization, never a required
+  // path. Off restores the ordinary final-transcript turn with no preview HTTP
+  // request or provider call on the server.
+  speculativePrefetch: !/^(0|false|off|no)$/i.test(env.PINCH_SPECULATIVE_PREFETCH || env.QUASNOOZE_SPECULATIVE_PREFETCH || ""),
   // Opt-in (issue #108): the design-then-approve workflow. Off by default, so
   // `/plan …` is ordinary text on a machine where the owner never asked for it.
   workflow: bool(env.PINCH_WORKFLOW, false),

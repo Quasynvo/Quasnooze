@@ -305,6 +305,23 @@ export class DesktopRuntime {
           this.pendingClarification = null;
           resolvedText = resolution.text;
         }
+        if (resolution.status === "unmatched") {
+          // Uncertainty remains — the reply was neither a confirmation, a
+          // correction nor a cancellation. Re-ask instead of executing a
+          // partial or contradictory transcript (partial transcripts never
+          // execute an action).
+          this.update({ phase: "clarifying", text: this.pendingClarification.prompt });
+          this.bridge?.send({ op: "speaking", text: this.pendingClarification.prompt });
+          return {
+            ok: true,
+            reply: this.pendingClarification.prompt,
+            acted: false,
+            needsClarification: true,
+            candidates: this.pendingClarification.candidates,
+            reason: this.pendingClarification.reason,
+            clarification: "reasked",
+          };
+        }
       }
     }
     const ambiguity = analyzeVoiceAmbiguity(resolvedText, resolvedText === text ? confidence : undefined);

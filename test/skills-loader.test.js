@@ -235,6 +235,110 @@ test("schema violations name the field, including the mismatch traps", () => {
   }
 });
 
+test("duplicate trigger phrases normalise: first spelling wins, order kept", () => {
+  // A duplicate phrase is a typo, not a stronger match. The first spelling that
+  // normalises to a key is the one that survives, and the surviving order is
+  // the order the owner wrote them in.
+  const doc = validateInstructionManifest({
+    ...manifest(),
+    when: { task: "review", triggers: ["Review", "review", "REVIEW", "critique"] },
+  });
+  assert.deepEqual(doc.when.triggers, ["Review", "critique"]);
+});
+
+test("duplicate triggers that differ only by whitespace normalise to one phrase", () => {
+  // normalizeText collapses runs of space/tab/non-breaking space, so spellings
+  // that differ only in spacing produce the same key.
+  const doc = validateInstructionManifest({
+    ...manifest(),
+    when: { task: "review", triggers: ["re view", "re  view", "re view"] },
+  });
+  assert.deepEqual(doc.when.triggers, ["re view"]);
+});
+
+test("duplicate phrases normalise independently in excludes and constraints", () => {
+  const doc = validateInstructionManifest({
+    ...manifest(),
+    when: { task: "review", triggers: ["review"], excludes: ["Calendar", "calendar", "Reminder"] },
+    constraints: { require: ["file", "FILE"], forbid: ["praise", "PRAISE"] },
+  });
+  assert.deepEqual(doc.when.excludes, ["Calendar", "Reminder"]);
+  assert.deepEqual(doc.constraints.require, ["file"]);
+  assert.deepEqual(doc.constraints.forbid, ["praise"]);
+});
+
+test("a de-duplicated trigger that matches an exclusion still refuses the manifest", () => {
+  // The contradictory check runs on the normalised phrases, so a trigger and an
+  // exclusion that differ only in case still count as the same phrase.
+  assert.throws(
+    () => validateInstructionManifest({ ...manifest(), when: { task: "review", triggers: ["review"], excludes: ["REVIEW"] } }),
+    /could never activate/,
+  );
+});
+
+test("a manifest sitting exactly on each limit is accepted", () => {
+  // Boundary-value analysis: the off-by-one hole is acceptance at the limit,
+  // which no existing test asserts. Values are read from LIMITS so a future
+  // retune keeps the test honest.
+  const doc = validateInstructionManifest({
+    ...manifest(),
+    when: {
+      task: "review",
+      triggers: Array.from({ length: LIMITS.maxTriggers }, (_, i) => `trigger-${i}`),
+      excludes: Array.from({ length: LIMITS.maxExcludes }, (_, i) => `exclude-${i}`),
+    },
+    constraints: {
+      require: Array.from({ length: LIMITS.maxRequire }, (_, i) => `require-${i}`),
+      forbid: Array.from({ length: LIMITS.maxForbid }, (_, i) => `forbid-${i}`),
+    },
+  });
+  assert.equal(doc.when.triggers.length, LIMITS.maxTriggers);
+  assert.equal(doc.when.excludes.length, LIMITS.maxExcludes);
+  assert.equal(doc.constraints.require.length, LIMITS.maxRequire);
+  assert.equal(doc.constraints.forbid.length, LIMITS.maxForbid);
+});
+
+test("a phrase of exactly the character limit is accepted", () => {
+  const triggerAtLimit = "t".repeat(LIMITS.maxTriggerChars);
+  const triggers = validateInstructionManifest({
+    ...manifest(),
+    when: { task: "review", triggers: [triggerAtLimit], excludes: [] },
+  });
+  assert.equal(triggers.when.triggers[0], triggerAtLimit);
+
+  const constraintAtLimit = "c".repeat(LIMITS.maxConstraintChars);
+  const constraints = validateInstructionManifest({
+    ...manifest(),
+    constraints: { require: [constraintAtLimit], forbid: [] },
+  });
+  assert.equal(constraints.constraints.require[0], constraintAtLimit);
+});
+
+test("a phrase one character past each limit is refused", () => {
+  // One-over rejection is covered for triggers and instructions by the existing
+  // schema-violation test; these are the limits it does not reach.
+  assert.throws(
+    () => validateInstructionManifest({ ...manifest(), when: { task: "review", triggers: ["t".repeat(LIMITS.maxTriggerChars + 1)], excludes: [] } }),
+    /the limit is \d+/,
+  );
+  assert.throws(
+    () => validateInstructionManifest({ ...manifest(), when: { task: "review", excludes: Array.from({ length: LIMITS.maxExcludes + 1 }, (_, i) => `e${i}`) } }),
+    /the limit is 16/,
+  );
+  assert.throws(
+    () => validateInstructionManifest({ ...manifest(), constraints: { require: Array.from({ length: LIMITS.maxRequire + 1 }, (_, i) => `r${i}`) } }),
+    /the limit is 8/,
+  );
+  assert.throws(
+    () => validateInstructionManifest({ ...manifest(), constraints: { forbid: Array.from({ length: LIMITS.maxForbid + 1 }, (_, i) => `f${i}`) } }),
+    /the limit is 8/,
+  );
+  assert.throws(
+    () => validateInstructionManifest({ ...manifest(), constraints: { require: ["c".repeat(LIMITS.maxConstraintChars + 1)] } }),
+    /the limit is 120/,
+  );
+});
+
 test("an unknown task is refused at load time, with the vocabulary printed", (t) => {
   const dir = registry(t);
   writeSkill(dir, manifest({ when: { task: "review", triggers: [] } }));

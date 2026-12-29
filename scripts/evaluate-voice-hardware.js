@@ -31,6 +31,7 @@
  * Usage:
  *   node scripts/evaluate-voice-hardware.js           # markdown report
  *   node scripts/evaluate-voice-hardware.js --json    # machine-readable
+ *   node scripts/evaluate-voice-hardware.js --help    # usage, no report
  */
 import { readFile } from "node:fs/promises";
 import {
@@ -494,10 +495,52 @@ export async function voiceHardwareBaseline() {
 
 /* ─────────────────────────────────── CLI ───────────────────────────────── */
 
+/**
+ * The two flags this command accepts. Keep them in one place so the help text
+ * and the parser cannot drift apart.
+ */
+const CLI_FLAGS = Object.freeze(["--help", "-h", "--json"]);
+
+/**
+ * What a contributor needs before running the command: what it scores, where
+ * the results come from, and the separate command that produces them. A
+ * contributor should be able to discover all of this without running the
+ * evaluation.
+ */
+export function printHelp() {
+  return `Usage: npm run speech:hardware [options]
+       node scripts/evaluate-voice-hardware.js [options]
+
+Score the physical-microphone acceptance report (docs/VOICE-HARDWARE-V1.md)
+the same way the synthetic corpus is scored, and print it.
+
+This command only evaluates existing observations: it reads the capture file
+written by the Windows capture (test-fixtures/voice-hardware/v1/results.json)
+and never opens a microphone itself. Capture one first with:
+
+  npm run desktop:voice-hardware -- --room quiet
+  npm run desktop:voice-hardware -- --room kitchen-noise --wake 60
+
+Options:
+  --json          Output the report as JSON instead of the default Markdown
+  -h, --help      Show this help message and exit
+
+Examples:
+  node scripts/evaluate-voice-hardware.js
+  node scripts/evaluate-voice-hardware.js --json
+  npm run speech:hardware`;
+}
+
 const invokedDirectly = process.argv[1] && process.argv[1].endsWith("evaluate-voice-hardware.js");
 if (invokedDirectly) {
-  const json = new Set(process.argv.slice(2)).has("--json");
+  const argv = process.argv.slice(2);
+  const help = argv.some((flag) => flag === "--help" || flag === "-h");
   try {
+    if (help) {
+      console.log(printHelp());
+      process.exit(0);
+    }
+    const json = argv.includes("--json");
     const report = await evaluateVoiceHardware();
     console.log(json ? JSON.stringify(report, null, 2) : renderVoiceHardware(report));
     process.exit(report.corpusErrors.length ? 1 : 0);

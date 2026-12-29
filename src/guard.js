@@ -67,6 +67,11 @@ const TELEMETRY_ALLOWED_KEYS = new Set([
   // spoken text and never the question.
   "tool",
   "trigger",
+  // Speculative voice prefetch counters contain no transcript or answer text.
+  "speculativeStarted",
+  "speculativeAdopted",
+  "speculativeDiscarded",
+  "speculativeCapped",
 ]);
 
 /**

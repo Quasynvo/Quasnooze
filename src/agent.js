@@ -17,10 +17,10 @@ import { personaCommand } from "./personas.js";
 import { brain } from "./brain.js";
 import { QuasError, classify } from "./failure.js";
 import { assistantText } from "./assistant-text.js";
-import { buildSystemPrompt, buildConversationPrompt, buildTalkPrompt, buildPersonaMessage,
-  buildWorkflowDesignMessages, buildWorkflowPlanMessage, RECEIPT_CONTRACT, withSkillIndex, buildSkillMessage,
-  buildReferentMessage, buildClarificationQuestion, buildClarificationContext, clarificationOptions,
+import { buildWorkflowDesignMessages, RECEIPT_CONTRACT, buildSkillMessage,
+  buildClarificationQuestion, buildClarificationContext, clarificationOptions,
   resolveClarificationAnswer, renderUntrustedContent } from "./prompt.js";
+import { buildTurnMessages, buildPromptHistory } from "./agent/turn-messages.js";
 import { skillContextForTurn, enabledSkillIndex, notesFromToolOutput, knownTaskNames, isKnownTaskName } from "./agent/instruction-skills.js";
 import { createSources, addSource, listSources } from "./sources.js";
 import { validateCitations, renderSourceBlock } from "./citations.js";
@@ -35,7 +35,6 @@ import { summarizeTurnReferents } from "./agent/referents.js";
 import { auditReply, renderGuardNote, sanitizeTraceEntry } from "./guard.js";
 import { parseCompileCommand, compileFromSession, compileOfferLine, offerForTurn } from "./agent/compile-offer.js";
 import { addressFor } from "./outbound.js";
-import { renderForPrompt } from "./attachments.js";
 import { normalizeStages, record } from "./telemetry.js";
 import { matchFastIntent, composeFastReply, FAST_TOOLS } from "./fast-path.js";
 import { prepareNumericTurn, recordNumericConfirmation } from "./numeric-confirmation.js";
@@ -49,6 +48,7 @@ import { createTaskRecord, approveTaskPlan, beginTaskExecution, recordExecutionR
   verifyCompletion } from "./agent/ledger.js";
 import { isArmed, freezeMessage } from "./control/killswitch.js";
 import { classifyTalk } from "./converse/talk-shape.js";
+import { isAdoptableTextResult, normalizedEditDistance } from "./speculative-prefetch.js";
 
 const MAX_ROUNDS = 8;
 
@@ -521,6 +521,10 @@ async function runAgentTurn({
   // Optional ingress provenance envelope (issue #322): e.g. channel messages
   // from an allowlisted non-owner sender enter as { origin: "channel", trust: "untrusted" }.
   provenance = null,
+  // An internal, context-bound text-only preview from the voice prefetch path.
+  // It is never a client-supplied answer: the server validates the exact
+  // messages and model selection before this option can be used.
+  speculative = null,
 }) {
   const activeHarness = resolveHarnessPipeline(harness, config.harnessEvents, { paths: config.configScanPaths, tools: config.configScanTools });
   const turnSecrets = () => [
@@ -774,20 +778,7 @@ async function runAgentTurn({
   const session = loadSession(sessionId);
   // A transport failure is UI/runtime evidence, not the assistant's persona.
   // Do not prime a recovered model to keep claiming it is offline.
-  const recent = session.messages.filter((m) =>
-    (m.role === "user" || m.role === "assistant") &&
-    !(m.role === "assistant" && (["brain-unreachable", "model-output-invalid"].includes(m.error) || /^(?:∿ Model unavailable|\u{1F99E} My brain is unreachable)/u.test(m.content)))
-  ).slice(talkOnly ? -6 : -24);
-  // Only the last attachment-bearing message keeps its excerpt; older ones keep
-  // the one-line "you attached X" note, which is enough to answer follow-ups
-  // without carrying 2 KB of document per turn.
-  const lastAttached = recent.map((m) => Boolean(m.attachments?.length)).lastIndexOf(true);
-  const history = recent.map((m, i) => {
-    if (!m.attachments?.length) return { role: m.role, content: m.role === "assistant" ? assistantText(m.content).text : m.content };
-    const names = m.attachments.map((a) => `${a.name} (${a.kind})`).join(", ");
-    const note = `[attached: ${names}]`;
-    return { role: m.role, content: i === lastAttached && m.excerpt ? `${m.content}\n\n${note}\n${m.excerpt}` : `${m.content}\n\n${note}` };
-  });
+  const history = buildPromptHistory(session, { talkOnly });
 
   // The document itself lives for one turn (it is in memory, not on disk), but
   // the *fact* that it was attached has to outlive it: "and what was the total
@@ -1151,36 +1142,25 @@ async function runAgentTurn({
   // Attached files become a labelled block ahead of the question, and images
   // travel with the message itself for a vision-capable model. The wrapper is
   // the mitigation against a document that contains instructions; see
-  // docs/AUDIT.md for why it is a mitigation and not a promise.
-  const attachmentBlock = renderForPrompt(attachments);
-  const renderedUserText = provenance?.trust === "untrusted"
-    ? renderUntrustedContent(text, provenance)
-    : text;
-  const userTurn = { role: "user", content: attachmentBlock.text ? `${attachmentBlock.text}\n\n---\n\n${renderedUserText}` : renderedUserText };
-  if (attachmentBlock.images.length) userTurn.images = attachmentBlock.images;
-  // The note is prompt-scoped, not stored: the session keeps the user's own
-  // words, and the outcome lives in the reply and the trace that follow.
-  if (clarificationContext) userTurn.content = `${userTurn.content}\n\n${clarificationContext}`;
-
-  const persona = buildPersonaMessage(sessionId);
-  const priorReferents = unattended || social ? null : loadReferents(sessionId);
-  const referentMessage = buildReferentMessage(priorReferents);
-  const systemContent = social
-    ? buildConversationPrompt({ channel })
-    : talk.kind === "talk"
-      ? buildTalkPrompt({ channel, userText: text })
-      : withSkillIndex(buildSystemPrompt({ channel, workspaceRoots: activeWorkspaceRoots(), codingWorktree: isWorkspaceScoped() }), skillIndex);
-  let messages = [
-    { role: "system", content: systemContent },
-    // Notes sit between the policy and the conversation: read after the rules,
-    // before the small talk, and re-reserved on every trim below.
-    ...(pinnedSkillMessage ? [pinnedSkillMessage] : []),
-    ...history,
-    ...(persona ? [persona] : []),
-    ...(workflowRun ? [buildWorkflowPlanMessage(workflowRun)] : []),
-    ...(referentMessage ? [referentMessage] : []),
-    userTurn,
-  ];
+  // docs/AUDIT.md for why it is a mitigation and not a promise. The pure builder
+  // is shared with speculative preview so adoption requires the same context.
+  const { messages: builtMessages, attachmentBlock } = buildTurnMessages({
+    sessionId,
+    text,
+    attachments,
+    channel,
+    talk,
+    social,
+    talkOnly,
+    history,
+    clarificationContext,
+    provenance,
+    pinnedSkillMessage,
+    workflowRun,
+    unattended,
+    skillIndex,
+  });
+  let messages = builtMessages;
 
   const trace = [];
   const numericReadbacks = [];
@@ -1291,8 +1271,30 @@ async function runAgentTurn({
 
     let out;
     let activeRoute = null;
+    const speculativeMatch = Boolean(
+      round === 0 && talkOnly && speculative && !macroFast && !workflowRun && !fast &&
+      speculative.sessionId === sessionId && speculative.talkOnly === true &&
+      speculative.social === social && speculative.channel === channel &&
+      speculative.messagesJson === JSON.stringify(messages) &&
+      speculative.selection?.provider === activeModel.provider &&
+      speculative.selection?.model === activeModel.model &&
+      normalizedEditDistance(speculative.text, text) <= (Number.isFinite(speculative.maxEditDistance) ? Math.max(0, speculative.maxEditDistance) : 0.15) &&
+      isAdoptableTextResult(speculative.result) &&
+      !signal?.aborted,
+    );
+    if (round === 0 && speculative && !speculativeMatch) speculative.onOutcome?.(false);
     if (round === 0 && macroFast) {
       out = { content: "", toolCalls: macroCalls(macroFast), tokens: 0 };
+    } else if (speculativeMatch) {
+      // The preview was produced with the same messages, model and talk-only
+      // options. It is safe to adopt only because it is non-empty and has no
+      // tool calls; no provisional tool can execute on this path.
+      out = speculative.result;
+      speculative.onOutcome?.(true);
+      if (out.content) {
+        if (firstTextMs === null) { firstTextMs = Date.now() - startedAt; markFirstToken(); }
+        onEvent({ type: "delta", text: out.content });
+      }
     } else {
       try {
         // Stream the model's words straight to whoever is waiting. Tool rounds
@@ -2399,6 +2401,121 @@ async function runAgentTurn({
   };
 }
 
+/* ───────────────────────── speculative preview ───────────────────────── */
+
+/**
+ * Prepare a text-only preview for an ordinary spoken question. This is
+ * deliberately narrower than a full agent turn: action turns, commands,
+ * corrections, pending approvals, skills, coding worktrees and harnesses stay
+ * on the normal path. No session write or tool execution happens here.
+ */
+export function prepareSpeculativePreview({ sessionId, text, channel = "web", confidence } = {}) {
+  const refuse = (reason) => ({ eligible: false, reason });
+  const clean = String(text ?? "").trim();
+  const id = String(sessionId ?? "").trim();
+  const score = Number(confidence);
+  if (!Number.isFinite(score) || score < 0.88 || score > 1) return refuse("confidence-too-low");
+  if (!id || id.length > 200 || !clean || clean.length > 2000 || /[\r\n]/.test(clean) || clean.startsWith("/")) {
+    return refuse("not-a-plain-spoken-question");
+  }
+  try {
+    const session = loadSession(id);
+    // These states can change the prompt or route the turn before the model.
+    if (session.numericConfirmation || session.numericCorrection) return refuse("numeric-correction-pending");
+    if (pendingClarifications.has(id) || pendingApprovalsFor(id).length) return refuse("approval-or-clarification-pending");
+    if (codingSession(id) || isWorkspaceScoped() || isArmed()) return refuse("restricted-turn");
+    const activeHarness = resolveHarnessPipeline(undefined, config.harnessEvents, {
+      paths: config.configScanPaths,
+      tools: config.configScanTools,
+    });
+    if (activeHarness) return refuse("harness-active");
+
+    // A provisional partial must never create a new cloud request or use a
+    // cloud fallback. Cloud turns remain ordinary final-transcript calls.
+    if (brain.cloudSelected) return refuse("cloud-turn");
+    const talk = classifyTalk(clean, []);
+    // Only talk/social turns already use tools: [] in the normal agent. An
+    // action turn must never have its needed tool call hidden by a text guess.
+    if (talk.kind === "act") return refuse("action-turn");
+    const social = talk.kind === "social";
+    const talkOnly = true;
+    if (!social && config.fastPath && matchFastIntent(clean)) return refuse("deterministic-fast-path");
+    if (matchMacroPhrase(clean)) return refuse("macro-turn");
+
+    const history = buildPromptHistory(session, { talkOnly });
+    const { messages } = buildTurnMessages({
+      sessionId: id,
+      text: clean,
+      attachments: [],
+      channel,
+      talk,
+      social,
+      talkOnly,
+      history,
+      clarificationContext: null,
+      provenance: null,
+      pinnedSkillMessage: null,
+      workflowRun: null,
+      unattended: false,
+      skillIndex: "",
+      workspaceRoots: activeWorkspaceRoots(),
+      codingWorktree: false,
+    });
+    return {
+      eligible: true,
+      preview: {
+        sessionId: id,
+        text: clean,
+        channel,
+        social,
+        talkOnly,
+        messages,
+        messagesJson: JSON.stringify(messages),
+        selection: { ...brain.active },
+      },
+    };
+  } catch {
+    // Preview is an optimization, never a reason to fail a normal turn.
+    return refuse("preview-unavailable");
+  }
+}
+
+/**
+ * Run the provisional model call without exposing its deltas or result to the
+ * client. The caller receives an opaque internal preview; the HTTP layer stores
+ * it and returns only an id. A no-op delta callback keeps provider streaming
+ * and response cleaning identical to the final talk-only call without showing
+ * a guess to the user.
+ */
+export async function previewPreparedSpeculativeTurn(prepared, { signal } = {}) {
+  if (!prepared?.eligible) return prepared || { eligible: false, reason: "preview-unavailable" };
+  const { preview } = prepared;
+  try {
+    const result = await brain.chat(preview.messages, {
+      selection: preview.selection,
+      // Never let a discarded partial trigger a fallback request, especially a
+      // cloud fallback. The ordinary final turn keeps its normal routing.
+      allowFallback: false,
+      tools: [],
+      maxTokens: preview.social ? 128 : 256,
+      think: false,
+      onDelta: () => {},
+      ...(signal ? { signal } : {}),
+    });
+    if (!isAdoptableTextResult(result)) return { eligible: false, reason: "preview-not-text-only" };
+    return {
+      eligible: true,
+      preview: { ...preview, result },
+    };
+  } catch (error) {
+    return { eligible: false, reason: "preview-provider-failed", error: String(error?.message || error).slice(0, 300) };
+  }
+}
+
+export async function previewSpeculativeTurn(options = {}) {
+  return previewPreparedSpeculativeTurn(prepareSpeculativePreview(options));
+}
+
 /* ──────────────────────────── one-shot helper ──────────────────────────── */
 
 export async function ask(text, { channel = "cli" } = {}) {
@@ -2410,13 +2527,32 @@ export async function ask(text, { channel = "cli" } = {}) {
 
 /** A coding session narrows file tools for the entire turn, without global mutation. */
 export async function runAgent(options = {}) {
-  const binding = codingSession(options.sessionId);
-  // Releasing a broken/moved root must remain possible without resolving it.
-  if (!binding || (!options.attachments?.length && /^\/coding\s+off$/i.test(String(options.text || "").trim()))) return runAgentTurn(options);
+  const original = options.speculative;
+  let outcomeSettled = false;
+  const speculative = original ? {
+    ...original,
+    onOutcome: (adopted) => {
+      if (outcomeSettled) return;
+      outcomeSettled = true;
+      original.onOutcome?.(adopted);
+    },
+  } : null;
+  const turnOptions = speculative ? { ...options, speculative } : options;
   try {
-    return await withWorkspaceRoots([binding.path], () => runAgentTurn(options));
-  } catch (error) {
-    if (!(error instanceof SafePathError)) throw error;
-    return { text: `Coding worktree unavailable: ${error.message} Release it with /coding off after manual inspection.`, sessionId: options.sessionId, trace: [], guard: [], sources: [], ms: 0, firstTextMs: null, outcome: "completed", error: null };
+    const binding = codingSession(turnOptions.sessionId);
+    // Releasing a broken/moved root must remain possible without resolving it.
+    if (!binding || (!turnOptions.attachments?.length && /^\/coding\s+off$/i.test(String(turnOptions.text || "").trim()))) {
+      return await runAgentTurn(turnOptions);
+    }
+    try {
+      return await withWorkspaceRoots([binding.path], () => runAgentTurn(turnOptions));
+    } catch (error) {
+      if (!(error instanceof SafePathError)) throw error;
+      return { text: `Coding worktree unavailable: ${error.message} Release it with /coding off after manual inspection.`, sessionId: turnOptions.sessionId, trace: [], guard: [], sources: [], ms: 0, firstTextMs: null, outcome: "completed", error: null };
+    }
+  } finally {
+    // Early returns and thrown errors settle a preview exactly once too. If the
+    // agent already adopted it, this is intentionally a no-op.
+    if (!outcomeSettled) speculative?.onOutcome?.(false);
   }
 }

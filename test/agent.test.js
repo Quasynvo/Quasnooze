@@ -70,7 +70,7 @@ process.env.OPENAI_BASE_URL = `${modelBase}/v1`;
 process.env.OPENAI_API_KEY = "test-model-key";
 after(async () => { modelServer.closeAllConnections(); await new Promise((r) => modelServer.close(r)); });
 
-const { runAgent, answerApproval } = await import("../src/agent.js");
+const { runAgent, answerApproval, previewSpeculativeTurn, prepareSpeculativePreview } = await import("../src/agent.js");
 
 test("agent runs a safe tool and reports its result", async () => {
   const events = [];
@@ -1082,4 +1082,70 @@ test("the answer resolves the clarification: the chosen reading is echoed before
     replyOverride = null;
     brain.resetModel();
   }
+});
+
+test("speculative preview adopts only an exact talk-only context", async () => {
+  const sessionId = "test-speculative-adopt";
+  const text = "what is the weather?";
+  const prepared = await previewSpeculativeTurn({ sessionId, text, confidence: 0.95 });
+  assert.equal(prepared.eligible, true, prepared.reason);
+  prepared.preview.result = { ...prepared.preview.result, content: "speculative exact answer", toolCalls: [] };
+  const outcomes = [];
+  prepared.preview.onOutcome = (adopted) => outcomes.push(adopted);
+  const events = [];
+  const result = await runAgent({ sessionId, text, speculative: prepared.preview, onEvent: (event) => events.push(event) });
+  assert.match(result.text, /speculative exact answer/);
+  assert.ok(events.some((event) => event.type === "delta" && event.text.includes("speculative exact answer")));
+  assert.equal(result.trace.length, 0, "a text-only preview executes no tool");
+  assert.deepEqual(outcomes, [true], "adoption settles exactly once");
+});
+
+test("a changed final transcript discards the preview and runs normally", async () => {
+  const sessionId = "test-speculative-mismatch";
+  const prepared = await previewSpeculativeTurn({ sessionId, text: "what is the weather?", confidence: 0.95 });
+  assert.equal(prepared.eligible, true, prepared.reason);
+  prepared.preview.result = { ...prepared.preview.result, content: "WRONG-SPECULATIVE-ANSWER", toolCalls: [] };
+  const result = await runAgent({ sessionId, text: "why is the sky blue?", speculative: prepared.preview });
+  assert.doesNotMatch(result.text, /WRONG-SPECULATIVE-ANSWER/);
+  assert.match(result.text, /why is the sky blue/i);
+});
+
+test("action turns and tool-shaped previews never enter speculative execution", async () => {
+  const action = prepareSpeculativePreview({ sessionId: "test-speculative-action", text: "run echo should-not-run", confidence: 0.95 });
+  assert.equal(action.eligible, false);
+  assert.equal(action.reason, "action-turn");
+
+  const sessionId = "test-speculative-tool-shape";
+  const text = "what is the weather?";
+  const prepared = await previewSpeculativeTurn({ sessionId, text, confidence: 0.95 });
+  assert.equal(prepared.eligible, true, prepared.reason);
+  prepared.preview.result = { content: "", toolCalls: [{ id: "bad", name: "shell", arguments: { command: "echo should-not-run" } }] };
+  const result = await runAgent({ sessionId, text, speculative: prepared.preview });
+  assert.equal(result.trace.some((entry) => entry.tool === "shell"), false);
+  assert.doesNotMatch(result.text, /should-not-run/);
+});
+
+test("runAgent settles an unused preview on an early return exactly once", async () => {
+  const prepared = await previewSpeculativeTurn({ sessionId: "test-speculative-early", text: "what is the weather?", confidence: 0.95 });
+  assert.equal(prepared.eligible, true, prepared.reason);
+  const outcomes = [];
+  prepared.preview.onOutcome = (adopted) => outcomes.push(adopted);
+  await runAgent({ sessionId: "test-speculative-early", text: "/coding off", speculative: prepared.preview });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(outcomes, [false]);
+});
+
+test("speculative previews cannot cross sessions or stale conversation history", async () => {
+  const text = "what is the weather?";
+  const source = await previewSpeculativeTurn({ sessionId: "test-speculative-source", text, confidence: 0.95 });
+  assert.equal(source.eligible, true, source.reason);
+  source.preview.result = { ...source.preview.result, content: "SESSION-A-PRIVATE-GUESS", toolCalls: [] };
+
+  const otherSession = await runAgent({ sessionId: "test-speculative-other", text, speculative: source.preview });
+  assert.doesNotMatch(otherSession.text, /SESSION-A-PRIVATE-GUESS/);
+
+  const sourceSession = "test-speculative-source";
+  await runAgent({ sessionId: sourceSession, text: "a different earlier question" });
+  const staleHistory = await runAgent({ sessionId: sourceSession, text, speculative: source.preview });
+  assert.doesNotMatch(staleHistory.text, /SESSION-A-PRIVATE-GUESS/);
 });

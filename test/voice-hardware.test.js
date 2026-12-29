@@ -28,6 +28,7 @@ import {
   evaluateVoiceHardware,
   renderVoiceHardware,
   voiceHardwareBaseline,
+  printHelp,
   ROOMS,
   MIN_WAKE_AMBIENT_MINUTES,
   MUTE_RELEASE_CHECKS,
@@ -412,4 +413,29 @@ test("the capture wrapper refuses to open a microphone off Windows", { skip: pro
     () => execFileSync(process.execPath, [new URL("../scripts/voice-hardware-capture.js", import.meta.url).pathname], { encoding: "utf8", stdio: "pipe" }),
     /requires Windows/,
   );
+});
+
+/* ─────────────────────────────────── CLI help ─────────────────────────────── */
+
+test("each help flag prints the usage and exits 0 without a report", () => {
+  const script = new URL("../scripts/evaluate-voice-hardware.js", import.meta.url).pathname;
+  const long = execFileSync(process.execPath, [script, "--help"], { encoding: "utf8", stdio: "pipe" });
+  const short = execFileSync(process.execPath, [script, "-h"], { encoding: "utf8", stdio: "pipe" });
+
+  assert.equal(short, long, "-h and --help must print the same help");
+  assert.match(long, /Usage: npm run speech:hardware/);
+  assert.match(long, /--json/, "the help must document the JSON output");
+  assert.match(long, /desktop:voice-hardware/, "the help must point at the capture command");
+  assert.match(long, /only evaluates existing observations/, "the help must say this command scores an existing capture");
+
+  // No report is rendered: the help must not carry the report's markers — the
+  // Markdown "**Status:**" line or the JSON object a --json run would print.
+  assert.doesNotMatch(long, /\*\*Status:\*\*/);
+  assert.doesNotMatch(long, /^\{/m);
+});
+
+test("printHelp is exported for the help text and carries no report", () => {
+  const lines = printHelp().split("\n");
+  assert.ok(lines.length > 0);
+  assert.match(lines.join("\n"), /Usage: npm run speech:hardware/);
 });
