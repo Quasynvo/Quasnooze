@@ -35,9 +35,55 @@ async function postJson(url, payload) {
 }
 
 let lastRecoveryPlan = null;
+// Set only by "Analyze stored execution": a single-use server grant bound to
+// that stored execution's plan digest. While present, Undo/Retry execute for
+// real via /api/recovery-plan/execute; without it they are preview-only.
+let executionGrant = null;
+
+function renderRecoveryPlan(data) {
+  setBadge($("recoveryBadge"), data.outcome === "COMPLETED" ? "ok" : "warn", data.outcome);
+  const actionLines = (data.recommendedActions || []).map((a) => `- ${a.label}${a.requiresFreshApproval ? " (requires fresh approval)" : ""}`);
+  $("recoveryOut").textContent = [data.summary || data.outcome, ...actionLines].filter(Boolean).join("\n");
+  const bar = $("recoveryActions");
+  if (bar) {
+    bar.hidden = false;
+    $("recRetryBtn").disabled = !(data.failedStep && data.failedStep.safeToRetry === true);
+    $("recUndoBtn").disabled = !(Number(data.undoableCount) > 0);
+  }
+}
 
 async function handleRecoveryAction(actionId) {
   if (!lastRecoveryPlan) return;
+  const action = (lastRecoveryPlan.recommendedActions || []).find((a) => a.id === actionId);
+  if (executionGrant && executionGrant.token && action) {
+    if (action.requiresFreshApproval) {
+      const ok = window.confirm(`Execute "${action.label}"? This performs the real action now; this approval cannot be replayed.`);
+      if (!ok) {
+        announce("Recovery action cancelled — no changes made.");
+        return;
+      }
+    }
+    try {
+      const data = await postJson("/api/recovery-plan/execute", {
+        executionId: executionGrant.executionId,
+        actionId,
+        approvalToken: executionGrant.token,
+      });
+      executionGrant = null;
+      const cls = ["undone", "recovered", "dismissed"].includes(data.status) ? "ok"
+        : ["blocked", "refused"].includes(data.status) ? "bad" : "warn";
+      setBadge($("recoveryBadge"), cls, data.status);
+      $("recoveryOut").textContent = [data.detail || data.reason || "", "", JSON.stringify(data.receipt, null, 2)].join("\n");
+      announce(`Recovery action "${actionId}" finished: ${data.status}.`);
+    } catch (err) {
+      executionGrant = null;
+      setBadge($("recoveryBadge"), "bad", "Blocked");
+      $("recoveryOut").textContent = err.message;
+      announce(`Recovery action blocked: ${err.message}`);
+    }
+    return;
+  }
+  // Preview mode (pasted receipts): validation only — nothing executes.
   try {
     const decision = await postJson("/api/recovery-plan/validate", {
       plan: lastRecoveryPlan,
@@ -52,12 +98,13 @@ async function handleRecoveryAction(actionId) {
     }
     setBadge($("recoveryBadge"), "ok", actionId === "dismiss" ? "Kept work" : `Approved: ${actionId}`);
     $("recoveryOut").textContent = JSON.stringify({
+      mode: "preview only — nothing was executed. Analyze a stored execution above to run recovery for real.",
       action: actionId,
       allowed: decision.allowed,
       requiresFreshApproval: decision.requiresFreshApproval,
       summary: lastRecoveryPlan.summary || null,
     }, null, 2);
-    announce(`Recovery action "${actionId}" validated.`);
+    announce(`Recovery action "${actionId}" validated (preview only).`);
   } catch (err) {
     setBadge($("recoveryBadge"), "bad", "Blocked");
     $("recoveryOut").textContent = err.message;
@@ -69,23 +116,37 @@ $("runRecoveryBtn").onclick = async () => {
   try {
     const receipts = JSON.parse($("recoveryInput").value);
     const data = await postJson("/api/recovery-plan", { receipts });
+    executionGrant = null;
     lastRecoveryPlan = data;
-    setBadge($("recoveryBadge"), data.outcome === "COMPLETED" ? "ok" : "warn", data.outcome);
-    const actionLines = (data.recommendedActions || []).map((a) => `- ${a.label}${a.requiresFreshApproval ? " (requires fresh approval)" : ""}`);
-    $("recoveryOut").textContent = [data.summary || data.outcome, ...actionLines].filter(Boolean).join("\n");
-    const bar = $("recoveryActions");
-    if (bar) {
-      bar.hidden = false;
-      $("recRetryBtn").disabled = !(data.failedStep && data.failedStep.safeToRetry === true);
-      $("recUndoBtn").disabled = !(Number(data.undoableCount) > 0);
-    }
+    renderRecoveryPlan(data);
     announce(`Recovery plan built: ${data.outcome}, ${data.undoableCount} undoable.`);
   } catch (err) {
     lastRecoveryPlan = null;
+    executionGrant = null;
     const bar = $("recoveryActions");
     if (bar) bar.hidden = true;
     setBadge($("recoveryBadge"), "bad", "Error");
     $("recoveryOut").textContent = err.message;
+  }
+};
+
+if ($("analyzeRecoveryBtn")) $("analyzeRecoveryBtn").onclick = async () => {
+  try {
+    const executionId = $("recoveryExecId").value.trim();
+    if (!executionId) throw new Error("Enter a stored execution ID first (from Workflow Studio).");
+    const data = await postJson("/api/recovery-plan/analyze", { executionId });
+    lastRecoveryPlan = { ...data.plan, summary: data.summary };
+    executionGrant = data.approval ? { executionId, token: data.approval.token } : null;
+    renderRecoveryPlan(lastRecoveryPlan);
+    $("recoveryOut").textContent += executionGrant
+      ? `\nStored-execution approval ready (single use, expires in ${Math.max(1, Math.round(data.approval.expiresInMs / 60000))} min). Undo/Retry now execute for real.`
+      : "\nNo executable action is offered for this execution.";
+    announce(`Analyzed stored execution ${executionId}: ${data.plan.outcome}.`);
+  } catch (err) {
+    executionGrant = null;
+    setBadge($("recoveryBadge"), "bad", "Error");
+    $("recoveryOut").textContent = err.message;
+    announce(`Analyze failed: ${err.message}`);
   }
 };
 

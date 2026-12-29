@@ -17,6 +17,15 @@ const IDEMPOTENT_READ_TOOLS = new Set([
   "web_search",
   "calculate",
   "system_info",
+  // Read-only workflow catalog actions (consequential:false in ACTION_CATALOG).
+  // Needed so workflow step receipts — which carry catalog action ids, not
+  // agent tool names — can be marked safe to retry at all.
+  "docs.search",
+  "docs.compare",
+  "tasks.list",
+  "reminders.list",
+  "memory.list",
+  "summary.build",
 ]);
 
 const UNDOABLE_ACTIONS = new Set([
@@ -28,6 +37,9 @@ const UNDOABLE_ACTIONS = new Set([
   "add_task",
   "add_reminder",
   "remember",
+  // Workflow action whose execution journals every file mutation into the
+  // file-action journal (the batch id reaches receipts as exec.undoBatchId).
+  "organize.execute",
 ]);
 
 /** Redact tokens, bearer strings, and user home directories before UI display. */

@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { fit } from "../src/budget.js";
-import { analyzeVoiceAmbiguity, resolveDisambiguationReply } from "../src/voice/disambiguate.js";
+import { analyzeVoiceAmbiguity, resolveDisambiguationReply, parseSpokenNumbers } from "../src/voice/disambiguate.js";
 import { DesktopRuntime } from "../src/desktop.js";
 
 const ROOT = resolve(".");
@@ -186,4 +186,112 @@ test("P1 #4: Trust Center Recovery Card wires all 4 actions to /api/recovery-pla
   for (const id of ["recRetryBtn", "recUndoBtn", "recDetailsBtn", "recContinueBtn"]) {
     assert.ok(html.includes(`id="${id}"`));
   }
+  // Phase 2: the card executes for real against stored executions — analyze
+  // issues the grant, execute consumes it; preview stays clearly preview-only.
+  assert.ok(js.includes("/api/recovery-plan/analyze"), "stored-execution analyze wiring missing");
+  assert.ok(js.includes("/api/recovery-plan/execute"), "verified execute wiring missing");
+  assert.ok(js.includes("preview only"), "preview mode must be labelled as executing nothing");
+  assert.ok(html.includes('id="analyzeRecoveryBtn"'));
+  assert.ok(html.includes('id="recoveryExecId"'));
+});
+
+test("P1 #410: negation-aware clarification — 'not fifteen' picks fifty, never fifteen", () => {
+  const pending = analyzeVoiceAmbiguity("remind me in 15 minutes", 0.5);
+  assert.equal(pending.ambiguous, true);
+  const cases = [
+    ["Not fifteen", "resolved", "remind me in 50 minutes"],
+    ["Fifty, not fifteen", "resolved", "remind me in 50 minutes"],
+    ["not fifty", "resolved", "remind me in 15 minutes"],
+    ["not the first one", "resolved", "remind me in 50 minutes"],
+    ["no, fifty", "resolved", "remind me in 50 minutes"],
+    ["the second one", "resolved", "remind me in 50 minutes"],
+    ["the first one", "resolved", "remind me in 15 minutes"],
+    ["Cancel", "cancelled", undefined],
+    ["neither", "cancelled", undefined],
+  ];
+  for (const [reply, status, text] of cases) {
+    const r = resolveDisambiguationReply(pending, reply);
+    assert.equal(r.status, status, `reply=${JSON.stringify(reply)}`);
+    if (text) assert.equal(r.text, text, `reply=${JSON.stringify(reply)}`);
+  }
+});
+
+test("P1 #410: natural corrections build corrected text instead of falling through unmatched", () => {
+  const pending = analyzeVoiceAmbiguity("remind me in 15 minutes", 0.5);
+  const cases = [
+    ["Make it twenty", "remind me in 20 minutes"],
+    ["twenty minutes", "remind me in 20 minutes"],
+    ["make it 20 minutes", "remind me in 20 minutes"],
+    ["make it twenty five", "remind me in 25 minutes"],
+    ["one hundred minutes", "remind me in 100 minutes"],
+  ];
+  for (const [reply, text] of cases) {
+    const r = resolveDisambiguationReply(pending, reply);
+    assert.equal(r.status, "resolved", `reply=${JSON.stringify(reply)}`);
+    assert.equal(r.text, text, `reply=${JSON.stringify(reply)}`);
+    assert.equal(r.selected.corrected, true, `reply=${JSON.stringify(reply)}`);
+  }
+  // Names survive a correction; digit confusables correct in place too.
+  const named = analyzeVoiceAmbiguity("call Priya in 15 minutes", 0.5);
+  assert.equal(resolveDisambiguationReply(named, "not fifteen").text, "call Priya in 50 minutes");
+  const dial = analyzeVoiceAmbiguity("Call 4417", 0.75);
+  assert.equal(resolveDisambiguationReply(dial, "not 4417").text, "Call 4471");
+  assert.equal(resolveDisambiguationReply(dial, "make it 4499").text, "Call 4499");
+});
+
+test("P1 #410: contradictory or rejected answers re-ask; unrelated utterances supersede", () => {
+  const pending = analyzeVoiceAmbiguity("remind me in 15 minutes", 0.5);
+  const contradictory = resolveDisambiguationReply(pending, "fifteen, not fifteen");
+  assert.equal(contradictory.status, "unmatched");
+  assert.equal(contradictory.reask, true);
+  const rejectedNew = resolveDisambiguationReply(pending, "not twenty");
+  assert.equal(rejectedNew.status, "unmatched");
+  assert.equal(rejectedNew.reask, true);
+  const newCommand = resolveDisambiguationReply(pending, "what time is it");
+  assert.equal(newCommand.status, "unmatched");
+  assert.equal(newCommand.reask, false);
+});
+
+test("P1 #410: spoken-number parser handles compounds, hundreds and digits", () => {
+  assert.deepEqual(parseSpokenNumbers("twenty five and one hundred and twenty 42"), [25, 120, 42]);
+  assert.deepEqual(parseSpokenNumbers("fifteen fifty"), [15, 50]);
+  assert.deepEqual(parseSpokenNumbers("no numbers here"), []);
+  const date = analyzeVoiceAmbiguity("remind me on the 15th", 0.5);
+  assert.equal(resolveDisambiguationReply(date, "yes").status, "resolved");
+  assert.equal(resolveDisambiguationReply(date, "not that").status, "cancelled");
+});
+
+test("P1 #410: DesktopRuntime re-asks contradictory replies and honors corrections end to end", async () => {
+  const agentTexts = [];
+  const rt = new DesktopRuntime({
+    agent: async ({ text }) => { agentTexts.push(text); return { text: "ok" }; },
+  });
+  rt.bridge = { send() {} };
+  const speak = (text, confidence) => { rt.state.speech = { text, confidence }; return rt.request(text); };
+
+  let r = await speak("call 4417", 0.75);
+  assert.equal(r.needsClarification, true);
+  assert.ok(rt.pendingClarification, "clarification pending after ambiguous speech");
+
+  r = await speak("4417, not 4417", 0.95);
+  assert.equal(r.needsClarification, true);
+  assert.equal(r.clarification, "reasked");
+  assert.equal(agentTexts.length, 0, "contradictory reply must not execute a guess");
+  assert.ok(rt.pendingClarification, "pending clarification survives a re-ask");
+
+  r = await speak("not 4417", 0.95);
+  assert.equal(agentTexts.at(-1), "call 4471");
+  assert.equal(rt.pendingClarification, null);
+
+  r = await speak("call 4417", 0.75);
+  assert.equal(r.needsClarification, true);
+  r = await speak("make it 4499", 0.95);
+  assert.equal(agentTexts.at(-1), "call 4499");
+
+  // A genuinely new command supersedes the pending clarification.
+  r = await speak("call 4417", 0.75);
+  assert.equal(r.needsClarification, true);
+  r = await speak("what time is it", 0.95);
+  assert.equal(r.needsClarification, undefined);
+  assert.equal(rt.pendingClarification, null, "superseded clarification is cleared");
 });

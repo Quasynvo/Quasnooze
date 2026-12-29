@@ -305,6 +305,22 @@ export class DesktopRuntime {
           this.pendingClarification = null;
           resolvedText = resolution.text;
         }
+        if (resolution.status === "unmatched" && resolution.reask) {
+          // The reply tried to answer but did not settle it (contradictory,
+          // both numbers named, a rejected new number…). Re-ask the same
+          // question instead of executing a guess; the pending slot and its
+          // expiry stay in force.
+          const pending = this.pendingClarification;
+          this.update({ phase: "clarifying", text: pending.prompt });
+          this.bridge?.send({ op: "speaking", text: pending.prompt });
+          return { ok: true, reply: pending.prompt, acted: false, needsClarification: true, clarification: "reasked", candidates: pending.candidates, reason: pending.reason };
+        }
+        if (resolution.status === "unmatched") {
+          // Not an answer to the clarification: a new command supersedes it.
+          // Clear the slot so the stale question cannot hijack a later
+          // utterance; the new text is analyzed and run below as usual.
+          this.pendingClarification = null;
+        }
       }
     }
     const ambiguity = analyzeVoiceAmbiguity(resolvedText, resolvedText === text ? confidence : undefined);

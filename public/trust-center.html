@@ -62,6 +62,7 @@
   {"stepIndex":1,"tool":"write_file","ok":false,"error":"timeout writing /home/user/report.md","label":"Write report.md"}
 ]</textarea>
       <div class="row"><button type="button" class="primary" id="runRecoveryBtn">Build recovery plan</button></div>
+      <div class="row"><input id="recoveryExecId" type="text" aria-label="Stored workflow execution ID" placeholder="Stored execution ID (e.g. exec-…)" autocomplete="off"><button type="button" id="analyzeRecoveryBtn">Analyze stored execution</button></div>
       <div id="recoveryOut" class="out">Press “Build recovery plan” to inspect applied steps, redacted failure reason, and fresh-approval actions.</div>
       <div class="row" id="recoveryActions" hidden>
         <button type="button" id="recRetryBtn">Retry failed steps</button>
