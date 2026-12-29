@@ -131,7 +131,7 @@ Pick your path — each one stands alone:
 ### Prerequisites
 
 - [Git](https://git-scm.com/) (for the source paths below)
-- [Node.js 22+](https://nodejs.org/) — zero build step, zero runtime dependencies
+- [Node.js 22+](https://nodejs.org/) — zero build step and no required runtime dependencies. `package.json` lists two optional packages for the WhatsApp channel — `@whiskeysockets/baileys` (the WhatsApp client) and `qrcode-terminal` (terminal QR pairing) — which are only needed if you enable WhatsApp; the core assistant runs without them.
 - Optional: [Ollama](https://ollama.com/) for a real local model
 - Optional, for native voice: Windows with PowerShell 5.1, .NET Framework 4.8, and an English desktop speech recognizer ([details](#voice-and-microphone-setup))
 
@@ -145,7 +145,7 @@ The fastest credibility check in the repo — from the published npm package (No
 
 ```bash
 npm install -g @quasynvo/quasnooze
-quasnooze verify        # expect the last line: 20/20 correct · 0 silent wrong-successes
+quasnooze verify        # look for: 20/20 correct · 0 silent wrong-successes (a latency line prints after the summary)
 ```
 
 Or from a source checkout:
@@ -303,7 +303,7 @@ Also works over [Telegram, Discord, Slack, Matrix, or WhatsApp](docs/CHANNELS.md
 
 | Layer | Choice |
 |---|---|
-| Runtime | Node.js 22+ (ES modules, **zero runtime dependencies**, no build step) |
+| Runtime | Node.js 22+ (ES modules, **no required runtime dependencies** — optional WhatsApp packages only (see Prerequisites) — no build step) |
 | Local AI | [Ollama](https://ollama.com/) or any OpenAI-compatible local server; cloud providers off by default |
 | Windows companion | C# on .NET Framework 4.8 — WinForms tray UI + System.Speech, fully local |
 | Web UI | Vanilla HTML/CSS/JS served by the built-in server |
