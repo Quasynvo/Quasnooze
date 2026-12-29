@@ -29,8 +29,10 @@ maintained, and covers apps that use a local model as their default brain.
 | [Quasnooze](https://github.com/Quasynvo/Quasnooze) | Local-first personal assistant with permission-gated tools | Source, npm | MIT |
 ```
 
-- **Placement** — `## Assistants`, between **OpenClaw** and **Talos**, which is
-  where the section's existing ordering puts it.
+- **Placement** — `## Assistants`, after **PlayPets** and before **Talos**
+  (alphabetical in the current list; verified against a fresh clone
+  2026-12-25 — a prebuilt one-line patch is in
+  [docs/submissions/](submissions/README.md)).
 - **Description** — six words, factual, and deliberately does **not** mention
   Ollama: that list's `CONTRIBUTING.md` says "Don't mention Ollama (implied)".
 - **Install** — `Source, npm`. The package `@quasynvo/quasnooze` is published
@@ -40,7 +42,7 @@ maintained, and covers apps that use a local model as their default brain.
 - **License** — `MIT`, the SPDX identifier, matching [LICENSE](../LICENSE).
 - **Linting** — that repository requires `python scripts/lint.py README.md` to
   pass. The row above was inserted into a clean clone of the list on
-  2026-11-05, re-padded with `--fix`, and re-checked: **9 sections, 93 entries,
+  2026-12-25, re-padded with `--fix`, and re-checked: **9 sections, 116 entries,
   0 errors**. The linter rewrites the row to this, and nothing else changes:
 
   ```markdown
@@ -96,10 +98,15 @@ section or install value if you'd prefer it elsewhere.
 
 ---
 
-## 2 · Awesome Local-First — `royalpinto007/awesome-local-first`
+## 2 · Awesome Local-First — `alantriesagain/awesome-local-first`
 
-Bullet format, description ends with a period, section **Applications →
-Productivity**. No `CONTRIBUTING.md` in that repo, so the safest rule is: match
+> The list this section originally targeted, `royalpinto007/awesome-local-first`,
+> now returns 404 (verified 2026-12-25). The live, actively maintained successor
+> with the same structure is `alantriesagain/awesome-local-first`; entries and
+> placement below were re-verified against its current README and CONTRIBUTING
+> (format `- [**Name**](url) - description`, alphabetical, license noted).
+
+Bullet format, section **Productivity & Knowledge Management**. No `CONTRIBUTING.md` in that repo, so the safest rule is: match
 the neighbouring lines exactly.
 
 ```markdown
@@ -118,7 +125,7 @@ variation is acceptable if a maintainer prefers it:
 **PR body**
 
 ```markdown
-Adds Quasnooze to *Applications → Productivity*.
+Adds Quasnooze to *Productivity & Knowledge Management*.
 
 Quasnooze is a local-first personal assistant. Conversations, memory, reminders,
 schedules and settings are files on the machine running it, and Ollama is the
@@ -188,7 +195,8 @@ about exactly this:
 ## Order of operations
 
 1. `EndoTheDev/Awesome-Ollama` — strongest fit, table row, linted.
-2. `royalpinto007/awesome-local-first` — bullet format, alphabetised after Orkas.
+2. `alantriesagain/awesome-local-first` — bullet format, alphabetised after Orkas
+   (prebuilt patch + PR body: [docs/submissions/](submissions/README.md)).
 3. `alexanderop/awesome-local-first` — en dash variant, a few days later.
 4. Stop. Three lists is a signal; ten is spam, and the same maintainers read
    all of them.
