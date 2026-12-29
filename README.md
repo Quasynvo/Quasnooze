@@ -273,7 +273,11 @@ Also works over [Telegram, Discord, Slack, Matrix, or WhatsApp](docs/CHANNELS.md
 **Headline:** **31/31** deterministic routing · **0/28** negative misroutes · **20/20** injected faults caught · **4.3 ms** median fast turn.
 
 <p align="center">
-  <img src="assets/results.svg" width="100%" alt="Bar chart of measured results: fast-path routing 31 of 31, conversation bench 60 of 60, verified execution 20 of 20, retrieval Recall@5 100%, speech command accuracy 100% clean, 75% accented, 66.7% noisy, 70.0% numbers-and-names (synthetic text, no microphone)" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/benchmarks-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/benchmarks-light.svg" />
+    <img src="assets/benchmarks-dark.svg" width="100%" alt="Quasnooze measured benchmark results: fast-path routing 31/31 with 0/28 wrong routes, conversation bench 60/60, verified execution 20/20 with 0 silent failures, retrieval Recall@1 0.93 / Recall@5 1.00 (MRR@5 1.00), speech commands on synthetic text — clean 100%, accented 75.0%, noisy 66.7%, numbers and names 70.0%. Synthetic corpora only; no microphone measured." />
+  </picture>
 </p>
 
 <details open>
