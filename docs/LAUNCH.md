@@ -122,6 +122,10 @@ are results to quote. Copy for all of these is in
   [CAPABILITIES.json](CAPABILITIES.json)).
 - [x] ✅ **SEO content map** — [docs/SEO-CONTENT-MAP.md](SEO-CONTENT-MAP.md)
   maps each long-tail query (#446) to its landing page or tracking issue.
+- [x] ✅ **Alternatives/comparison page drafted** —
+  [docs/submissions/alternatives-page-draft.md](submissions/alternatives-page-draft.md)
+  (Quasnooze vs Hermes Agent vs OpenClaw; competitor cells sourced from
+  their own READMEs, re-verify on publication day).
 - [ ] 🔒 **Comparison/SEO pages** as their map rows graduate: every number
   links to [RESULTS.md](RESULTS.md) methods; planned features stay
   unclaimed until they ship.

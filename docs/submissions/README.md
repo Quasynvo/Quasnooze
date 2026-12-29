@@ -35,7 +35,11 @@ directories (Glama → README backlink → awesome-mcp PR, in that order — the
 list checks the backlink before merging). Patch #4 is **gated** on the Glama
 listing existing; do not submit it before steps 1–2 of the packet are done.
 
-Also here: [demo-recording-script.md](demo-recording-script.md) — the timed
+Also here: [creator-outreach.md](creator-outreach.md) (tracked creator
+targets with sourced sizes) and [alternatives-page-draft.md](alternatives-page-draft.md)
+(Quasnooze vs Hermes Agent vs OpenClaw comparison draft — re-verify
+competitor claims on publication day), plus
+[demo-recording-script.md](demo-recording-script.md) — the timed
 \sexecution sheet for the live demo take (issue #497, shot list in
 [DEMO-SHOTLIST.md](../DEMO-SHOTLIST.md)).
 
