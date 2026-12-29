@@ -120,9 +120,11 @@ are results to quote. Copy for all of these is in
   (each directory lists what the server actually exposes — tools,
   transports, approval model — no capability claims beyond
   [CAPABILITIES.json](CAPABILITIES.json)).
-- [ ] 🔒 **Comparison/SEO pages** (tracked in issue #446): queries like
-  "local-first AI assistant", "Ollama assistant", "agent that verifies
-  its work". Every number links to [RESULTS.md](RESULTS.md) methods.
+- [x] ✅ **SEO content map** — [docs/SEO-CONTENT-MAP.md](SEO-CONTENT-MAP.md)
+  maps each long-tail query (#446) to its landing page or tracking issue.
+- [ ] 🔒 **Comparison/SEO pages** as their map rows graduate: every number
+  links to [RESULTS.md](RESULTS.md) methods; planned features stay
+  unclaimed until they ship.
 - [ ] 🔒 **Weekly community ritual** — answer Discussions Q&A, greet
   first-time PR authors (the Welcome workflow greets first-timers on
   PRs/issues; check it is actually firing after the Actions-policy fix),

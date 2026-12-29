@@ -30,6 +30,11 @@ Notes:
   `python3 scripts/lint.py README.md --fix`.
 - Star the list repo first where its CONTRIBUTING asks for it (list 2 does).
 
+[mcp-directory-listing.md](mcp-directory-listing.md) is the packet for MCP
+directories (Glama → README backlink → awesome-mcp PR, in that order — the
+list checks the backlink before merging). Patch #4 is **gated** on the Glama
+listing existing; do not submit it before steps 1–2 of the packet are done.
+
 Also here: [demo-recording-script.md](demo-recording-script.md) — the timed
 \sexecution sheet for the live demo take (issue #497, shot list in
 [DEMO-SHOTLIST.md](../DEMO-SHOTLIST.md)).
