@@ -552,6 +552,78 @@ export function renderReceipts(receipts = [], { plan = null } = {}) {
   return lines.join("\n");
 }
 
+/**
+ * Compress a turn's receipts into typed, bounded state.
+ *
+ * This is the form safe to carry forward (transcripts, follow-up context,
+ * support bundles): exact totals and per-tool status counts survive, failure
+ * detail is capped, and no prose claim is invented. It reads receipts only —
+ * it cannot approve, execute, or add a receipt.
+ */
+export function compressReceipts(receipts = [], { plan = null, maxFailures = MAX_LISTED_FAILURES } = {}) {
+  const list = Array.isArray(receipts) ? receipts.filter((r) => r && typeof r === "object") : [];
+  const byTool = {};
+  const failures = [];
+  const totals = { calls: 0, requested: 0, applied: 0, failed: 0, notRun: 0, denied: 0, contradicted: 0, undoable: false };
+
+  for (const receipt of list) {
+    const tool = String(receipt.tool || "unknown");
+    const entry = byTool[tool] ||= {
+      calls: 0, requested: 0, applied: 0, failed: 0, notRun: 0, denied: 0, contradicted: 0, statuses: {},
+    };
+    const status = String(receipt.executionStatus || (receipt.ok ? "verified" : "failed"));
+    for (const bucket of [totals, entry]) {
+      bucket.calls += 1;
+      bucket.requested += Number(receipt.requested) || 0;
+      bucket.applied += Number(receipt.applied) || 0;
+      bucket.failed += Number(receipt.failed) || 0;
+      bucket.notRun += Number(receipt.notRun) || 0;
+      if (receipt.denied) bucket.denied += 1;
+      if (receipt.contradicted) bucket.contradicted += 1;
+    }
+    entry.statuses[status] = (entry.statuses[status] || 0) + 1;
+    if (receipt.undoable) totals.undoable = true;
+
+    const items = Array.isArray(receipt.failedItems) ? receipt.failedItems : [];
+    if (items.length) {
+      for (const item of items) {
+        failures.push({
+          tool,
+          from: clip(item?.from, 120),
+          to: clip(item?.to, 120),
+          reason: clip(item?.reason, 160),
+        });
+      }
+    } else if (Number(receipt.failed) > 0 || receipt.contradicted) {
+      failures.push({
+        tool,
+        from: clip(receipt.target, 120),
+        to: "",
+        reason: receipt.contradicted ? "verification contradicted the result" : receipt.denied ? "denied" : "failed",
+      });
+    }
+  }
+
+  const cap = Math.max(0, Math.floor(Number(maxFailures) || 0));
+  const listed = failures.slice(0, cap);
+  const plannedDistinct = Number(plan?.distinct ?? plan?.steps?.length ?? 0) || 0;
+  return {
+    kind: "quasnooze-receipt-summary",
+    version: 1,
+    totals,
+    byTool,
+    failures: listed,
+    failuresTruncated: Math.max(0, failures.length - listed.length),
+    plan: plan
+      ? {
+          steps: Array.isArray(plan.steps) ? plan.steps.map((s) => ({ n: s.n, tool: s.tool, label: clip(s.label || s.tool, 160) })) : [],
+          omitted: Number(plan.omitted) || 0,
+          distinct: plannedDistinct || undefined,
+        }
+      : null,
+  };
+}
+
 /** The turn plan and receipts as plain data for the transcript and the result. */
 export function summarizeTurn({ receipts = [], plan = null } = {}) {
   const list = Array.isArray(receipts) ? receipts : [];
@@ -568,5 +640,6 @@ export function summarizeTurn({ receipts = [], plan = null } = {}) {
   return {
     plan: plan ? { steps: plan.steps.map((s) => ({ n: s.n, tool: s.tool, label: s.label })), omitted: plan.omitted } : null,
     receipts: totals,
+    compressed: compressReceipts(list, { plan }),
   };
 }

@@ -27,7 +27,7 @@ import { validateCitations, renderSourceBlock } from "./citations.js";
 import { classifyCommand, classifySystemControl, classifyToolAction, describeTier, detectCommitProposal, READ as TIER_READ, BLOCKED as TIER_BLOCKED } from "./risk.js";
 import { POLICY_DECISIONS, resolveHarnessPipeline } from "./harness/events.js";
 import { TOOL_MAP, DANGEROUS, toolSchemas, SafePathError, screenCommand, isClipboardEnabled, isTrackerEnabled, TRACKER_TOOL_NAMES, withWorkspaceRoots, activeWorkspaceRoots, isWorkspaceScoped } from "./tools.js";
-import { selectToolsForTurn } from "./tool-router.js";
+import { selectToolsForTurn, pruneToolSchemas } from "./tool-router.js";
 import { inspectCodingRepo, createCodingWorktree, codingSession, bindCodingSession, releaseCodingSession } from "./agent/worktree.js";
 import { mintWriteApproval } from "./tracker/adapter.js";
 import { loadSession, appendMessage, loadMemory, loadReferents, recordReferents, onSessionDeleted } from "./store.js";
@@ -38,6 +38,7 @@ import { addressFor } from "./outbound.js";
 import { renderForPrompt } from "./attachments.js";
 import { normalizeStages, record } from "./telemetry.js";
 import { matchFastIntent, composeFastReply, FAST_TOOLS } from "./fast-path.js";
+import { CASCADE_ROUTES, planTurnCascade } from "./cascade.js";
 import { prepareNumericTurn, recordNumericConfirmation } from "./numeric-confirmation.js";
 import { classifyMacroStep, expandMacroName, macroCalls, matchMacroPhrase } from "./macros.js";
 import { parseWorkflowCommand, createWorkflow, submitDesign, approveDesign, beginExecution, finishExecution,
@@ -825,9 +826,22 @@ async function runAgentTurn({
   // while a false match is an action nobody asked for — so ambiguity falls
   // through unchanged, and a tool that fails falls through too, because the
   // model can ask a better question than an error string.
-  const fast = correctionFast || (config.fastPath && !macroFast && !unattended && !social && !attachments.length && !workflowRun && !signal?.aborted
+  const fastCandidate = correctionFast || (config.fastPath && !macroFast && !unattended && !social && !attachments.length && !workflowRun && !signal?.aborted
     ? matchFastIntent(text)
     : null);
+  // Confidence-gated cascade (src/cascade.js): a deterministic match is only
+  // spent when the input is trustworthy enough to act on without a model.
+  // Low-confidence speech falls through to the ordinary model/clarification
+  // path instead of executing a possibly mis-heard command.
+  const cascadePlan = planTurnCascade({
+    text,
+    confidence,
+    hasAttachments: attachments.length > 0,
+    unattended,
+    aborted: Boolean(signal?.aborted),
+    fastMatch: fastCandidate,
+  });
+  const fast = cascadePlan.route === CASCADE_ROUTES.FAST_PATH ? fastCandidate : null;
   if (fast) {
     const tool = fast ? TOOL_MAP.get(fast.name) : null;
     if (tool && FAST_TOOLS.has(fast.name) && !DANGEROUS.has(fast.name) && !validateArgs(tool, fast.args)) {
@@ -1314,12 +1328,31 @@ async function runAgentTurn({
               allRegisteredNames: [...TOOL_MAP.keys()],
               toolMeta: TOOL_MAP,
             });
-            activeRoute = route;
-            return toolSchemas({
+            const schemas = toolSchemas({
               includeTool: (name) => route.names.has(name),
               compact: route.compactDescriptions,
               maxTokens: 1450,
             });
+            // Dynamic top-K: description compaction alone can still leave too
+            // many low-value schemas on a tight local window. Drop by the
+            // router's relevance ranking, pinning tools already executed in
+            // this turn; survivors keep canonical name order for KV reuse.
+            const pruned = pruneToolSchemas(schemas, {
+              maxTokens: 1450,
+              mustKeepNames: new Set(executedTools),
+              rankedNames: route.rankedNames,
+            });
+            activeRoute = {
+              ...route,
+              toolPruning: {
+                kept: pruned.keptNames.length,
+                dropped: pruned.droppedNames,
+                tokens: pruned.tokens,
+                maxTokens: pruned.maxTokens,
+                overflow: pruned.overflow,
+              },
+            };
+            return pruned.schemas;
           })(),
           ...(pinnedSkillMessage ? { mustKeep: [pinnedSkillMessage] } : {}),
           ...(talkOnly ? { maxTokens: social ? 128 : 256, think: false } : {}),
@@ -2392,6 +2425,7 @@ async function runAgentTurn({
       return {
         ...(summary.plan ? { plan: summary.plan } : {}),
         ...(receiptList.length ? { receiptSummary: summary.receipts } : {}),
+        ...(receiptList.length ? { receiptSummaryCompressed: summary.compressed } : {}),
         ...(claimMismatch ? { claimMismatch } : {}),
       };
     })(),
