@@ -467,4 +467,5 @@ test("signal ribbon is placed on the monitor under the pointer, not PrimaryScree
   assert.ok(ribbonSrc.includes("Screen.FromPoint(Cursor.Position).WorkingArea"), "Signal Ribbon must use the working area of the monitor containing the pointer");
   assert.ok(ribbonSrc.includes("RibbonLogic.PlaceOnArea(area, clampedW, clampedH)"), "ApplyBounds must position the ribbon with the pure RibbonLogic.PlaceOnArea helper");
   assert.match(ribbonSrc, /public static Point PlaceOnArea\(Rectangle area, int w, int h\)[\s\S]*?x = Math\.Max\(area\.Left, Math\.Min\(x, area\.Right - clampedW\)\);/, "PlaceOnArea must clamp x inside the working area");
+  assert.match(ribbonSrc, /y = Math\.Max\(area\.Top, Math\.Min\(y, area\.Bottom - clampedH\)\);/, "PlaceOnArea must also clamp y inside the working area");
 });

@@ -156,7 +156,7 @@ These are repository harness results with sample sizes and reproduction commands
 | Retrieval — Recall@1 / Recall@5 · MRR@5 | **0.93 / 1.00 · 1.00** | 7 answerable + 3 no-answer queries | `node scripts/evaluate-retrieval.js` |
 | Speech command accuracy — clean / accented / noisy / numbers-&-names | **100% / 75.0% / 66.7% / 70.0%** | 48 synthetic text utterances | `npm run speech` |
 | Physical-microphone acceptance — Windows host | **withheld — not yet run on hardware** | 0 spoken trials | `npm run speech:hardware` |
-| Full regression suite | **1770/1770 passed** | 178 test files, ~46 s | `node --test --test-concurrency=4` |
+| Full regression suite | **1773/1773 passed** | 178 test files, ~46 s | `node --test --test-concurrency=4` |
 
 The conversation bench uses a mock model for its pipeline tests; it does not measure model intelligence. Speech scores use synthetic text hypotheses, not physical microphone recordings. Numbers and names are the weakest measured speech condition, so confirm times, amounts, and names carefully.
 
