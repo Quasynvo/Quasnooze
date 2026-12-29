@@ -1,9 +1,4 @@
 <a id="readme-top"></a>
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/Quasynvo/Quasnooze/main/public/apple-touch-icon.png" width="96" alt="Quasnooze signal mark" />
-</p>
-
 # Quasnooze
 
 **The local-first AI assistant that checks its work.**
