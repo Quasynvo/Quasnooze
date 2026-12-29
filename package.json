@@ -28,6 +28,8 @@
     "audit": "node scripts/audit.js",
     "bench": "node scripts/bench.js",
     "bench:check": "node scripts/bench.js --check",
+    "benchmarks:svg": "node scripts/benchmarks-svg.js",
+    "benchmarks:svg:check": "node scripts/benchmarks-svg.js --check",
     "tools": "node src/cli.js tools",
     "radar": "node scripts/tech-radar.js",
     "growth": "node scripts/growth.js",

@@ -2,8 +2,8 @@
   "kind": "quasnooze-bench",
   "schema_version": 1,
   "suite": {
-    "tests": 1724,
-    "pass": 1724,
+    "tests": 1725,
+    "pass": 1725,
     "fail": 0,
     "files": 176
   },

@@ -31,6 +31,7 @@ import {
   diffBaseline,
   countTestFiles,
 } from "../scripts/bench.js";
+import { BENCHMARK_SVG_PATHS, renderBenchmarksSvg } from "../scripts/benchmarks-svg.js";
 
 const baseline = JSON.parse(readFileSync(BASELINE_PATH, "utf8"));
 
@@ -73,4 +74,15 @@ test("parseTapSummary handles green, failing, truncated, and silent non-zero exi
 
   // Non-zero exit with fail=0 must never be recorded as a passing summary.
   assert.throws(() => parseTapSummary("# tests 10\n# pass 10\n# fail 0\n", 1), /exited 1 with fail=0/);
+});
+
+test("benchmark SVG cards match the committed baseline — regenerate with `npm run benchmarks:svg`", () => {
+  for (const [theme, path] of Object.entries(BENCHMARK_SVG_PATHS)) {
+    const committed = readFileSync(path, "utf8");
+    assert.equal(
+      committed,
+      renderBenchmarksSvg(theme, baseline),
+      `assets/benchmarks-${theme}.svg is stale relative to test-fixtures/bench/v1/baseline.json — run \`npm run benchmarks:svg\``,
+    );
+  }
 });
