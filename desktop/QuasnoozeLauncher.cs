@@ -277,7 +277,13 @@ namespace QuasnoozeLauncher
                 psi.EnvironmentVariables["QUASNOOZE_DATA"] = _dataDir;
                 psi.EnvironmentVariables["PINCH_WORKSPACE"] = _workspaceDir;
                 psi.EnvironmentVariables["QUASNOOZE_WORKSPACE"] = _workspaceDir;
-                psi.EnvironmentVariables["PINCH_KEY"] = "";
+                // Respect an operator-provided key (parity with scripts/desktop.js,
+                // which never touches PINCH_KEY); only clear when unset so config
+                // generates the per-boot desktop key.
+                if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("PINCH_KEY")))
+                {
+                    psi.EnvironmentVariables["PINCH_KEY"] = "";
+                }
                 psi.EnvironmentVariables["QUASNOOZE_PACKAGED_UNSIGNED"] = "1";
                 // Parity with scripts/desktop.js: without desktop mode the server
                 // binds 0.0.0.0 with no generated auth key and never starts the

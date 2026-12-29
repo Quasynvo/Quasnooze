@@ -106,6 +106,13 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
+          # The packaged launcher now starts desktop mode, so the server
+          # requires its auth key on API calls. Pin one for this run (the
+          # launcher preserves an inherited PINCH_KEY) and present it on
+          # every Invoke-RestMethod/WebRequest below via PSDefaultParameterValues.
+          $env:PINCH_KEY = [guid]::NewGuid().ToString('N')
+          $PSDefaultParameterValues['Invoke-RestMethod:Headers'] = @{ 'x-quasnooze-key' = $env:PINCH_KEY }
+          $PSDefaultParameterValues['Invoke-WebRequest:Headers'] = @{ 'x-quasnooze-key' = $env:PINCH_KEY }
           $manifest = Get-Content dist\build-manifest.json -Raw | ConvertFrom-Json
           $prevManifest = Get-Content dist-prev\build-manifest.json -Raw | ConvertFrom-Json
           $installer = (Resolve-Path (Join-Path "dist" $manifest.installerFile)).Path

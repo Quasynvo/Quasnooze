@@ -441,6 +441,7 @@ test("the packaged launcher requests desktop mode and npm ships every native bui
   const launcher = readFileSync(new URL("../desktop/QuasnoozeLauncher.cs", import.meta.url), "utf8");
   assert.ok(launcher.includes('EnvironmentVariables["QUASNOOZE_DESKTOP"] = "1"'), "launcher must set QUASNOOZE_DESKTOP=1");
   assert.ok(launcher.includes('EnvironmentVariables["PINCH_DESKTOP"] = "1"'), "launcher must set PINCH_DESKTOP=1 (legacy alias config still reads)");
+  assert.ok(launcher.includes('Environment.GetEnvironmentVariable("PINCH_KEY")'), "launcher must respect an operator-provided PINCH_KEY instead of clobbering it");
 
   // Every source the Windows build scripts compile or stage must be in the
   // npm `files` allowlist, or a package-based build cannot compile the
