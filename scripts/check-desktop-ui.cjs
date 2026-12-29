@@ -65,7 +65,7 @@ function mockApiRoute(page, origin, stateRef) {
       if (req.method() === 'POST') {
         const body = req.postDataJSON();
         if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== 1) {
-          await route.fulfill({ status: 400, json: { error: 'Send exactly one text, control or approval field.' } });
+          await route.fulfill({ status: 400, json: { error: 'Send exactly one text, control, approval or voiceSelection field.' } });
           return;
         }
         if (Object.hasOwn(body, 'text')) {

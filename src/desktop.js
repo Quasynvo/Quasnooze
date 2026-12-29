@@ -12,7 +12,7 @@ import { resolveInWorkspace } from "./tools.js";
 import { parseWhen, formatClock } from "./timeparse.js";
 import { addReminder } from "./store.js";
 import { normalizeStages } from "./telemetry.js";
-import { validateWakePhrase, parseTimerCommand, formatTimerCountdown, createVoiceProviderRegistry } from "./voice/providers.js";
+import { validateWakePhrase, parseTimerCommand, formatTimerCountdown, createVoiceProviderRegistry, validateVoiceProviderSelection, buildVoiceSelectionMessage } from "./voice/providers.js";
 import { analyzeVoiceAmbiguity, resolveDisambiguationReply, CLARIFICATION_TTL_MS } from "./voice/disambiguate.js";
 
 const SESSION = "desktop-resident";
@@ -88,7 +88,7 @@ export class DesktopRuntime {
     this.agent = agent; this.selection = selection; this.finder = finder;
     this.epoch = 0; this.retryHost = null;
     this.bridge = null; this.busy = false; this.approval = null;
-    this.state = { available: false, phase: "not-running", mic: false, wakePhrase: "hey quasnooze", voice: "Windows companion not running", text: "Run npm run desktop on Windows.", lastMs: null };
+    this.state = { available: false, phase: "not-running", mic: false, wakePhrase: "hey quasnooze", voice: "Windows companion not running", voiceSelection: null, text: "Run npm run desktop on Windows.", lastMs: null };
     this.recent = []; this.notices = [];
     this.timers = [];
     this.pendingClarification = null;
@@ -153,6 +153,49 @@ export class DesktopRuntime {
     if (!["mute", "listen", "dictate", "stop-voice", "show"].includes(action)) throw Object.assign(new Error("Unknown desktop control."), { status: 400 });
     this.bridge.send({ op: action });
     return this.snapshot();
+  }
+  /**
+   * Apply a wake/STT/TTS provider selection through the native companion
+   * (issue #402). The selection is validated against the provider catalog,
+   * sent to the companion, and applied to the local registry ONLY when the
+   * companion confirms it. A companion refusal (engine not built into this
+   * host) leaves the registry untouched and surfaces a typed
+   * ENGINE_UNAVAILABLE error — selection never silently falls back to a
+   * different engine, and JS-side state never claims an engine the native
+   * host is not actually using.
+   */
+  async selectVoiceProviders(input) {
+    let selection;
+    try {
+      selection = validateVoiceProviderSelection(input);
+    } catch (err) {
+      throw Object.assign(new Error(err.message), { status: 400 });
+    }
+    if (!this.bridge) {
+      throw Object.assign(new Error("Windows companion is not running; provider selection was not applied anywhere."), { status: 503, code: "UNREACHABLE" });
+    }
+    const requested = { wake: selection.wake, stt: selection.stt, tts: selection.tts, language: selection.language };
+    const record = (status, detail, code = null) => ({
+      ...requested, status, detail, ...(code ? { code } : {}), at: new Date().toISOString(),
+    });
+    this.update({ voiceSelection: record("applying", "Sending selection to the Windows companion…") });
+    try {
+      if (typeof this.bridge.voiceSelection !== "function") {
+        const err = new Error("The connected companion build does not support provider selection. Update the companion; no engine was changed.");
+        err.code = "UNSUPPORTED";
+        throw err;
+      }
+      const confirmed = await this.bridge.voiceSelection(buildVoiceSelectionMessage(selection));
+      for (const kind of ["wake", "stt", "tts"]) this.voiceProviders.select(selection[kind], { language: selection.language });
+      const applied = record("selected", String(confirmed?.text || "Companion confirmed the selected voice engines.").slice(0, 300));
+      this.update({ voiceSelection: applied });
+      return { ok: true, selection: applied, active: this.voiceProviders.getActive() };
+    } catch (err) {
+      const code = typeof err?.code === "string" && err.code ? err.code.slice(0, 40) : "UNAVAILABLE";
+      const detail = String(err?.message || "Provider selection failed.").slice(0, 300);
+      this.update({ voiceSelection: record("unavailable", detail, code) });
+      throw Object.assign(new Error(detail), { status: code === "ENGINE_UNAVAILABLE" ? 422 : 503, code });
+    }
   }
   /**
    * Volume / media-transport request for the system_control tool. Parameters
@@ -280,6 +323,15 @@ export class DesktopRuntime {
   async request(text) {
     if (typeof text !== "string" || !text.trim() || text.length > 2000) throw Object.assign(new Error("Use a command of 1–2000 characters."), { status: 400 });
     if (this.busy) throw Object.assign(new Error("Finish or deny the current request first."), { status: 409 });
+    // Interruption (issue #400, JS slice): a new request stops any reply the
+    // companion is still speaking instead of talking over it. The companion
+    // reports phase "speaking" while SpeakAsync is active; stop-voice also
+    // re-arms wake recognition there when appropriate. True full-duplex
+    // (listening while speaking, VAD/AEC) remains native-side work.
+    if (this.bridge && this.state.phase === "speaking") {
+      this.bridge.send({ op: "stop-voice" });
+      this.update({ phase: "ready" });
+    }
     // Issue #171: when this request is the companion's own last-heard speech,
     // the recogniser's confidence travels with it — a number, or null when the
     // host reported no score (unknown, never confident). A request that is not

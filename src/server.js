@@ -12,7 +12,7 @@ import {
 } from "./onboarding.js";
 import { createDocumentLibrary } from "./document-library.js";
 import { createFileOrganizer } from "./file-organizer.js";
-import { createWorkflowEngine } from "./workflows.js";
+import { createWorkflowEngine, ACTION_CATALOG } from "./workflows.js";
 import { createBetaFeedbackStore, FEEDBACK_CATEGORIES, EXCLUDED_BY_DEFAULT } from "./beta-feedback.js";
 import { createBetaMetricsStore } from "./beta-metrics.js";
 import { createBetaDemoManager } from "./beta-demo.js";
@@ -32,6 +32,7 @@ import { zonedWallParts } from "./timezone.js";
 import { createServer } from "node:http";
 import { timingSafeEqual, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { join, normalize, extname, resolve, sep } from "node:path";
 import { cpus, networkInterfaces, totalmem } from "node:os";
 import { computeAdaptiveBudget, resolveHardwareProfile } from "./hardware-profile.js";
@@ -554,10 +555,11 @@ async function handleApi(req, res, url) {
     if (req.method === "GET") return json(res, 200, desktop.snapshot());
     if (req.method !== "POST") return json(res, 405, { error: "Use GET or POST." });
     const body = await readBody(req, 12_000);
-    if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).length !== 1) return json(res, 400, { error: "Send exactly one text, control or approval field." });
+    if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).length !== 1) return json(res, 400, { error: "Send exactly one text, control, approval or voiceSelection field." });
     try {
       if (Object.hasOwn(body, "text")) return json(res, 200, await desktop.request(body.text));
       if (Object.hasOwn(body, "control")) return json(res, 200, desktop.control(body.control));
+      if (Object.hasOwn(body, "voiceSelection")) return json(res, 200, await desktop.selectVoiceProviders(body.voiceSelection));
       if (Object.hasOwn(body, "approval")) {
         const a = body.approval;
         if (!a || typeof a.id !== "string" || typeof a.allowed !== "boolean") return json(res, 400, { error: "An approval needs an id and a boolean allowed." });

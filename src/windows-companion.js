@@ -90,6 +90,36 @@ export function startWindowsCompanion({ onQuit = () => process.emit("SIGINT"), l
       });
     },
       /**
+       * Voice-provider selection request/response (contract v1, issue #402).
+       * Sends the validated selection to the companion and resolves only on
+       * its explicit confirmation; a refusal rejects with the companion's
+       * typed code (ENGINE_UNAVAILABLE when the selected engine is not built
+       * into the host) — never a silent success or substitution.
+       */
+      voiceSelection(message, { timeoutMs = 15_000 } = {}) {
+        return new Promise((resolve, reject) => {
+          if (!live() || !context.ready) {
+            const err = new Error("Windows companion is not running; provider selection not sent.");
+            err.code = "UNREACHABLE";
+            reject(err); return;
+          }
+          if (!message || message.op !== "voice-selection") {
+            const err = new Error("Invalid voice-selection message.");
+            err.code = "BAD_REQUEST";
+            reject(err); return;
+          }
+          const id = randomUUID(), deadline = Date.now() + timeoutMs;
+          const timer = later(() => {
+            context.pending.delete(id);
+            const err = new Error(`Windows companion did not confirm provider selection within ${timeoutMs} ms; no engine was changed.`);
+            err.code = "UNREACHABLE"; err.timeout = true;
+            reject(err);
+          }, timeoutMs);
+          context.pending.set(id, { resolve, reject, timer, structured: true });
+          send({ ...message, id, deadline });
+        });
+      },
+      /**
        * Typed request/response to the companion's OS host (windows, app
        * launch). Carries a deadline and its own timeout: a host that does not
        * answer rejects with code UNREACHABLE — never a silent success.

@@ -858,6 +858,14 @@ public static class QuasnoozeCompanion {
     static readonly SpeechSessionGate SpeechGate = new SpeechSessionGate();
     static System.Windows.Forms.Timer SpeechStopTimer;
     static Prompt CurrentPrompt;
+    // Voice-provider selection (contract v1, issue #402): recorded here only
+    // after validation below; defaults are the built-in System.Speech engines
+    // this host actually implements. A selection naming any other engine is
+    // refused explicitly — never silently substituted (see VoiceSelection).
+    static string SelectedWake = "system-speech-wake";
+    static string SelectedStt = "system-speech-stt";
+    static string SelectedTts = "system-speech-tts";
+    static string SelectedLanguage = "en-IN";
     static PictureBox CompanionArt;
     static bool WantWake, Quitting, Working, FollowUps, Connected, DirectDictation, DictationConsent;
     static string Panel = "", Root = "", Node = "", Launcher = "", Approval = "", ApprovalText = "";
@@ -1162,7 +1170,7 @@ public static class QuasnoozeCompanion {
             if (capture) SpeechStatus("listening", "Listening for up to 12 seconds on the Windows default recording device (" + info.Culture.Name + "). Say one instruction, then pause.");
             rec.RecognizeAsync(capture ? RecognizeMode.Single : RecognizeMode.Multiple);
             Phase(capture ? (DirectDictation ? "dictating" : "listening") : "armed", capture ? (DirectDictation ? "Dictate into your focused app; password fields are refused." : "I'm listening. Say one request; pause when finished.") : Detail.Text);
-            Voice(true, "Local System.Speech - " + info.Culture.Name);
+            Voice(true, "Local System.Speech - " + info.Culture.Name + " [" + SelectedWake + "/" + SelectedStt + "/" + SelectedTts + ", " + SelectedLanguage + "]");
             Emit(new { type = "state", phase = capture ? (DirectDictation ? "dictating" : "listening") : "armed" });
         } catch (InvalidOperationException e) { HandleRecognitionStartError(rec, e.Message); }
         catch (ArgumentException e) { HandleRecognitionStartError(rec, e.Message); }
@@ -1242,6 +1250,40 @@ public static class QuasnoozeCompanion {
             }
         }
         PulseRibbon.SetTimerChip(bestLabel, bestEnds);
+    }
+    /**
+     * Voice-provider selection (contract v1). The only engines built into this
+     * host are the three System.Speech ids; any other id (loopback sidecar
+     * such as piper/kokoro/whisper.cpp) is refused with ENGINE_UNAVAILABLE
+     * and the current selection is left untouched — the caller must surface
+     * the refusal instead of quietly falling back to a different engine.
+     * Engine construction stays System.Speech until a sidecar host is wired
+     * and verified on hardware (issue #402); this handler makes selection
+     * traceable end to end without pretending otherwise.
+     */
+    static void VoiceSelection(Dictionary<string, object> m) {
+        string id = Value(m, "id");
+        string wake = Value(m, "wake"), stt = Value(m, "stt"), tts = Value(m, "tts"), language = Value(m, "language");
+        if (language.Length == 0) language = "en-IN";
+        string[] requested = { wake, stt, tts };
+        string[] builtin = { "system-speech-wake", "system-speech-stt", "system-speech-tts" };
+        string[] kinds = { "wake", "stt", "tts" };
+        for (int i = 0; i < kinds.Length; i++) {
+            if (requested[i] != builtin[i]) {
+                string reason = "The selected " + kinds[i] + " engine \"" + requested[i] + "\" is not built into this companion. Install its local sidecar or choose a built-in engine; nothing was silently substituted.";
+                // Typed local, not a null literal: csc cannot infer an anonymous-type
+                // property type from null (CS0828), and a cast would re-trip CodeQL.
+                object noData = null;
+                Emit(new { type = "result", id = id, ok = false, text = reason, code = "ENGINE_UNAVAILABLE", data = noData });
+                Phase("attention", "Selected " + kinds[i] + " engine unavailable: " + requested[i] + ". Nothing was substituted.");
+                return;
+            }
+        }
+        SelectedWake = wake; SelectedStt = stt; SelectedTts = tts; SelectedLanguage = language;
+        var data = new Dictionary<string, object>();
+        data["wake"] = wake; data["stt"] = stt; data["tts"] = tts; data["language"] = language;
+        Emit(new { type = "result", id = id, ok = true, text = "Selected voice engines confirmed: wake=" + wake + ", stt=" + stt + ", tts=" + tts + ".", code = "", data = data });
+        Phase("ready", "Voice engines: " + wake + " / " + stt + " / " + tts + ".");
     }
     static void Reply(string text, bool speak) {
         Working = false; Approval = ""; Allow.Visible = Deny.Visible = false;
@@ -1551,6 +1593,7 @@ public static class QuasnoozeCompanion {
                 case "set-wake": SetWakePhrase(Value(m, "phrase")); break;
                 case "timers": ApplyTimers(m); break;
                 case "stop-voice": StopSpeech(); if (WantWake && !Working) StartRecognition(false); break;
+                case "voice-selection": VoiceSelection(m); break;
                 case "show": Window.Show(); break;
                 case "quit": Quitting = true; Window.Close(); break;
             }

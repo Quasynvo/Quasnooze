@@ -51,7 +51,9 @@
     "demo:site": "node scripts/build-demo-site.js",
     "prepublishOnly": "node scripts/audit.js && node scripts/bench.js --check --no-suite",
     "site:data": "node scripts/build-site-data.js",
-    "site:data:check": "node scripts/build-site-data.js --check"
+    "site:data:check": "node scripts/build-site-data.js --check",
+    "contributors": "node scripts/contributors.js",
+    "contributors:check": "node scripts/contributors.js --check"
   },
   "optionalDependencies": {
     "@whiskeysockets/baileys": "^6.7.16",

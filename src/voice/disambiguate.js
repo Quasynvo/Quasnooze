@@ -185,8 +185,35 @@ export function resolveDisambiguationReply(pending, replyText) {
   if (!pending || !Array.isArray(pending.candidates) || pending.candidates.length === 0) {
     return { status: "unmatched" };
   }
-  const raw = String(replyText || "").trim().toLowerCase().replace(/[.,!?]+$/g, "");
-  if (!raw) return { status: "unmatched" };
+  const ones = ONES_WORDS.get(token);
+  // "<one> hundred [and] [<tens> [<ones>] | <teen> | <ones>]"
+  if (ones >= 1 && tokens[i + 1] === "hundred") {
+    let value = ones * 100;
+    let length = 2;
+    let j = i + 2;
+    if (tokens[j] === "and") { length += 1; j += 1; }
+    const tens = TENS_WORDS.get(tokens[j]);
+    const teen = TEEN_WORDS.get(tokens[j]);
+    const small = ONES_WORDS.get(tokens[j]);
+    if (tens !== undefined) {
+      value += tens; length += 1; j += 1;
+      const tail = ONES_WORDS.get(tokens[j]);
+      if (tail >= 1) { value += tail; length += 1; }
+    } else if (teen !== undefined) { value += teen; length += 1; }
+    else if (small !== undefined) { value += small; length += 1; }
+    return { value, length };
+  }
+  const tens = TENS_WORDS.get(token);
+  if (tens !== undefined) {
+    const tail = ONES_WORDS.get(tokens[i + 1]);
+    if (tail >= 1) return { value: tens + tail, length: 2 };
+    return { value: tens, length: 1 };
+  }
+  if (ones !== undefined) return { value: ones, length: 1 };
+  const teen = TEEN_WORDS.get(token);
+  if (teen !== undefined) return { value: teen, length: 1 };
+  return null;
+}
 
   // ── explicit cancellation ───────────────────────────────────────────────
   if (/^(no|nope|cancel|stop|never ?mind|forget it|neither|stop it|forget)$/.test(raw)) {
@@ -195,16 +222,59 @@ export function resolveDisambiguationReply(pending, replyText) {
   if (/^(cancel|stop|forget|never mind|neither)\b/.test(raw)) {
     return { status: "cancelled" };
   }
+  return null;
+}
+
+const NEGATOR_TOKENS = new Set(["not", "never", "isnt", "wasnt", "dont", "didnt", "doesnt", "cant", "wont", "couldnt", "shouldnt"]);
 
   // ── positional selection (first / second) ──────────────────────────────
   if (/^(the )?(first|1st)( one)?$/.test(raw)) {
     const pick = pending.candidates[0];
     return pick.value === "cancel" ? { status: "cancelled" } : { status: "resolved", text: pick.resolvedText, selected: pick };
   }
-  if (/^(the )?(second|2nd)( one)?$/.test(raw) && pending.candidates[1]) {
-    const pick = pending.candidates[1];
-    return pick.value === "cancel" ? { status: "cancelled" } : { status: "resolved", text: pick.resolvedText, selected: pick };
+  if (index >= 2 && tokens[index - 1] === "of" && tokens[index - 2] === "instead") return true;
+  if (index >= 2 && tokens[index - 1] === "than" && tokens[index - 2] === "rather") return true;
+  return false;
+}
+
+const ORDINAL_INDEX = new Map([["first", 0], ["1st", 0], ["second", 1], ["2nd", 1]]);
+const AFFIRMATIVE_STARTERS = new Set(["yes", "yeah", "yep", "correct", "confirm", "proceed"]);
+const ANSWERISH_TOKENS = new Set([
+  "yes", "yeah", "yep", "no", "nope", "not", "never", "first", "second", "1st", "2nd",
+  "one", "other", "that", "this", "it", "the", "please", "um", "uh", "either", "both",
+]);
+
+function escapeRegExp(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Build the corrected sentence for a replacement number ("make it twenty"
+ * against a 15/50 clarification): find the one numeric slot in the original
+ * utterance (digit or word form of a candidate value) and substitute.
+ */
+function buildCorrectedText(pending, replacementValue) {
+  const original = String(pending.originalText || "");
+  if (!original) return null;
+  const spans = new Map();
+  for (const candidate of pending.candidates || []) {
+    const value = String(candidate?.value ?? "");
+    if (!/^\d+$/.test(value)) continue;
+    const digit = new RegExp(`\\b${escapeRegExp(value)}\\b`).exec(original);
+    if (digit) {
+      spans.set(`${digit.index}:${digit.index + value.length}`, [digit.index, digit.index + value.length]);
+      continue;
+    }
+    const words = numberToWords(Number(value));
+    if (words) {
+      const word = new RegExp(`\\b${escapeRegExp(words)}\\b`, "i").exec(original);
+      if (word) spans.set(`${word.index}:${word.index + word[0].length}`, [word.index, word.index + word[0].length]);
+    }
   }
+  if (spans.size !== 1) return null;
+  const [[start, end]] = [...spans.values()];
+  return `${original.slice(0, start)}${replacementValue}${original.slice(end)}`;
+}
 
   // ── low-confidence confirm ──────────────────────────────────────────────
   if (pending.reason === "low_confidence" && /^(yes|yeah|yep|correct|confirm|proceed|go ahead|do it)$/.test(raw)) {
@@ -241,6 +311,15 @@ export function resolveDisambiguationReply(pending, replyText) {
     if (positive.some((n) => n.value === c.value)) {
       return { status: "resolved", text: c.resolvedText, selected: c };
     }
+    const NOT_THAT = new Set(["not", "no", "never", "that", "this", "one", "it", "do", "dont", "anything", "else"]);
+    if (tokens.every((t) => NOT_THAT.has(t)) && tokens.some((t) => ["not", "never", "dont", "no"].includes(t))) {
+      return { status: "cancelled" };
+    }
+    if (tokens.length >= 2) {
+      const stripped = String(replyText || "").trim().replace(/^\s*(no|nope|yes|yeah|yep)[,.\s]+/i, "");
+      return { status: "replaced", text: stripped.trim() ? stripped.trim() : String(replyText || "").trim() };
+    }
+    return { status: "unmatched", reask: true };
   }
 
   // ── correction: a new number that is not a candidate ──────────────────

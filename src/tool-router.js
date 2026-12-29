@@ -13,6 +13,7 @@
  */
 import { FLAGSHIP_TOOL_GROUPS, FLAGSHIP_TOOL_NAMES } from "./flagship-tools.js";
 import { toolFamily } from "./agent/referents.js";
+import { sortToolsForStablePrefix, toolSchemaName } from "./prompt-cache.js";
 
 /** Core everyday tools kept on compact ordinary turns (tasks, reminders, memory, calc, time). */
 export const CORE_TOOL_NAMES = new Set([
@@ -190,9 +191,134 @@ export function classifyTurnIntent(rawText) {
   return "ACTION";
 }
 
+function metaFor(toolMeta, name) {
+  if (!toolMeta) return null;
+  if (typeof toolMeta.get === "function") return toolMeta.get(name) || null;
+  return toolMeta[name] || null;
+}
+
+/** Rough schema cost in tokens, using the same chars/token yardstick as budget.js. */
+export function estimateToolSchemaTokens(schema) {
+  return Math.ceil(JSON.stringify(schema || {}).length / 3.6) + 4;
+}
+
+/**
+ * Rank the tools `selectToolsForTurn` already decided are reachable.
+ *
+ * Selection (which groups may be offered at all) stays fail-closed and
+ * deterministic in `selectToolsForTurn`. Ranking only answers a narrower
+ * question: when the token budget cannot carry every reachable schema, which
+ * ones are dropped first? Already-executed tools are pinned to the top so a
+ * multi-round turn never loses a tool it is mid-flight with; then the groups
+ * this turn actually touched, then the always-useful core, then extensions.
+ * Ties break alphabetically so the ranking itself is reproducible.
+ */
+export function rankToolNamesForTurn({
+  text = "",
+  route = null,
+  names = null,
+  groups = null,
+  executedTools = [],
+  toolMeta = null,
+} = {}) {
+  const selected = new Set(names || route?.names || []);
+  const selectedGroups = new Set(groups || route?.groups || []);
+  const executed = new Set(executedTools);
+  const lowerText = String(text || "").toLowerCase();
+  const ranked = [];
+
+  for (const name of selected) {
+    let score = 0;
+    const reasons = [];
+    if (executed.has(name)) { score += 1000; reasons.push("executed-this-turn"); }
+    for (const group of selectedGroups) {
+      if (TOOL_GROUPS[group]?.includes(name)) {
+        score += group === "core" ? 25 : 45;
+        reasons.push(`group:${group}`);
+      }
+    }
+    if (FLAGSHIP_TOOL_NAMES.has(name)) {
+      if (FLAGSHIP_TOOL_GROUPS.docs.includes(name) && selectedGroups.has("docs")) { score += 40; reasons.push("group:docs"); }
+      if (FLAGSHIP_TOOL_GROUPS.organize.includes(name) && selectedGroups.has("organize")) { score += 40; reasons.push("group:organize"); }
+      if (FLAGSHIP_TOOL_GROUPS.workflow.includes(name) && selectedGroups.has("workflow")) { score += 40; reasons.push("group:workflow"); }
+    }
+    if (CORE_TOOL_NAMES.has(name)) { score += 60; reasons.push("core"); }
+    if (!KNOWN_GROUPED_TOOLS.has(name) && !FLAGSHIP_TOOL_NAMES.has(name)) { score += 35; reasons.push("extension"); }
+    if (READ_ONLY_TOOL_NAMES.has(name)) { score += 12; reasons.push("read-only"); }
+    const meta = metaFor(toolMeta, name);
+    if (meta?.dangerous) { score -= 15; reasons.push("dangerous"); } else { score += 5; }
+    let lexical = 0;
+    for (const token of String(name).split("_")) {
+      if (token.length >= 3 && lowerText.includes(token)) lexical += 3;
+    }
+    if (lexical) { score += Math.min(15, lexical); reasons.push("name-in-text"); }
+    ranked.push({ name, score, reasons });
+  }
+
+  return ranked.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+}
+
+/**
+ * Apply the dynamic top-K budget to rendered tool schemas.
+ *
+ * `rankedNames` decides what survives; the survivors are then emitted in
+ * canonical name order (`sortToolsForStablePrefix`) so a local KV cache sees
+ * a byte-identical prefix for a given selected set. `mustKeepNames` (tools
+ * already executed in this turn) are kept even when they alone bust the
+ * budget — dropping them mid-turn would strand the loop — and the overflow is
+ * reported instead of hidden.
+ */
+export function pruneToolSchemas(schemas = [], {
+  maxTokens = 1450,
+  maxTools = null,
+  mustKeepNames = new Set(),
+  rankedNames = null,
+} = {}) {
+  const list = Array.isArray(schemas) ? [...schemas] : [];
+  const rankIndex = new Map();
+  if (Array.isArray(rankedNames)) rankedNames.forEach((name, i) => rankIndex.set(name, i));
+  const keep = new Set(mustKeepNames || []);
+  const capTokens = Number.isFinite(Number(maxTokens)) && Number(maxTokens) > 0 ? Number(maxTokens) : 1450;
+  const capTools = Number.isFinite(Number(maxTools)) && Number(maxTools) > 0 ? Math.floor(Number(maxTools)) : null;
+
+  const scored = list.map((schema) => ({
+    schema,
+    name: toolSchemaName(schema),
+    tokens: estimateToolSchemaTokens(schema),
+    priority: rankIndex.has(toolSchemaName(schema)) ? rankIndex.get(toolSchemaName(schema)) : Number.MAX_SAFE_INTEGER,
+  }));
+  scored.sort((a, b) => a.priority - b.priority || a.name.localeCompare(b.name));
+
+  const kept = [];
+  const dropped = [];
+  let tokens = 0;
+  for (const item of scored) {
+    const mandatory = keep.has(item.name);
+    const fitsTokens = tokens + item.tokens <= capTokens;
+    const fitsCount = capTools === null || kept.length < capTools;
+    if (mandatory || (fitsTokens && fitsCount)) {
+      kept.push(item);
+      tokens += item.tokens;
+    } else {
+      dropped.push(item.name);
+    }
+  }
+
+  const ordered = sortToolsForStablePrefix(kept.map((item) => item.schema));
+  return {
+    schemas: ordered,
+    keptNames: ordered.map((schema) => toolSchemaName(schema)).filter(Boolean),
+    droppedNames: dropped.sort(),
+    tokens,
+    maxTokens: capTokens,
+    maxTools: capTools,
+    overflow: tokens > capTokens || (capTools !== null && kept.length > capTools),
+  };
+}
+
 /**
  * Determine which tool groups match a user request + active session referents.
- * Returns `{ names: Set<string>, groups: Set<string>, compactDescriptions: boolean, intentHint: string, readOnlyEnforced: boolean }`.
+ * Returns `{ names, groups, rankedNames, rankedTools, compactDescriptions, intentHint, readOnlyEnforced }`.
  */
 export function selectToolsForTurn({
   text = "",
@@ -267,6 +393,8 @@ export function selectToolsForTurn({
     return {
       names: new Set(),
       groups: new Set(),
+      rankedNames: [],
+      rankedTools: [],
       compactDescriptions: true,
       intentHint,
       readOnlyEnforced: true,
@@ -370,5 +498,14 @@ export function selectToolsForTurn({
     }
   }
 
-  return { names, groups, compactDescriptions: true, intentHint, readOnlyEnforced };
+  const rankedTools = rankToolNamesForTurn({ text: t, names, groups, executedTools, toolMeta });
+  return {
+    names,
+    groups,
+    rankedNames: rankedTools.map((entry) => entry.name),
+    rankedTools,
+    compactDescriptions: true,
+    intentHint,
+    readOnlyEnforced,
+  };
 }

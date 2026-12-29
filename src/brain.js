@@ -18,6 +18,7 @@ import { fit, ctx, resolveTurnBudget, truncateKeepingEnds } from "./budget.js";
 import { CODES, QuasError, classify, fromStatus, planFor } from "./failure.js";
 import { spendState } from "./cost.js";
 import { ResilientRouter } from "./router.js";
+import { sortToolsForStablePrefix } from "./prompt-cache.js";
 
 
 /* ── Adaptive concurrency gate (#365) ────────────────────────────────────── */
@@ -251,7 +252,8 @@ const ollama = {
       signal,
     } = {},
   ) {
-    const adaptive = resolveTurnBudget(messages, tools, {
+    const orderedTools = sortToolsForStablePrefix(tools);
+    const adaptive = resolveTurnBudget(messages, orderedTools, {
       ...(totalMemBytes !== undefined ? { totalMemBytes } : {}),
       ...(cpuCount !== undefined ? { cpuCount } : {}),
       ...(hardwareEnv !== undefined ? { env: hardwareEnv } : {}),
@@ -263,7 +265,7 @@ const ollama = {
     );
     const cappedMessages = capMessageAttachments(messages, adaptive.maxAttachmentChars, mustKeep);
     const { fitted, dropped } = await fitWithTrimHook(cappedMessages, {
-      tools,
+      tools: orderedTools,
       numCtx: effectiveNumCtx,
       maxTokens: effectiveMaxTokens,
       maxHistoryTokens: adaptive.historyTokenBudget,
@@ -297,7 +299,7 @@ const ollama = {
       if (system) system.content += "\n/no_think";
       else body.messages.unshift({role:"system",content:"Reply directly to the user. /no_think"});
     }
-    if (tools.length) body.tools = tools;
+    if (orderedTools.length) body.tools = orderedTools;
 
     const url = `${config.llm.ollamaUrl}/api/chat`;
 
@@ -413,8 +415,9 @@ const openai = {
         { provider: "openai" },
       );
     }
+    const orderedTools = sortToolsForStablePrefix(tools);
     const { fitted, dropped } = await fitWithTrimHook(messages, {
-      tools,
+      tools: orderedTools,
       maxTokens,
       onBeforeContextTrim,
       mustKeep,
@@ -425,8 +428,8 @@ const openai = {
       temperature: 0.4,
       max_tokens: maxTokens,
     };
-    if (tools.length) {
-      body.tools = tools.map((t) => ({ type: "function", function: t.function }));
+    if (orderedTools.length) {
+      body.tools = orderedTools.map((t) => ({ type: "function", function: t.function }));
       body.tool_choice = "auto";
     }
     const url = `${config.llm.openaiBaseUrl}/chat/completions`;

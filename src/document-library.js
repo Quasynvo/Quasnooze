@@ -18,6 +18,7 @@ import { decodeEntities, extract, stripTags, unzipEntry } from "./attachments.js
 import { SKIP_DIRS } from "./scan.js";
 import { citedIds, validateCitations } from "./citations.js";
 import { detectPromptInjection } from "./provenance.js";
+import { diffLinesDelta, extractExtractiveEvidence } from "./retrieval-delta.js";
 
 export const SUPPORTED_EXTENSIONS = new Set([
   ".txt", ".md", ".markdown", ".rst", ".csv",
@@ -817,12 +818,11 @@ export function createDocumentLibrary({ loadState, saveState }) {
     const left = await preview({ path: leftPath, start: 1, end: 500, recordRecent: false });
     const right = await preview({ path: rightPath, start: 1, end: 500, recordRecent: false });
     if (left.deleted || right.deleted) throw new Error("One or both files were deleted and cannot be compared.");
-    const lLines = left.content.split(/\r?\n/);
-    const rLines = right.content.split(/\r?\n/);
-    const lSet = new Set(lLines);
-    const rSet = new Set(rLines);
-    const removed = lLines.filter((l) => l.trim() && !rSet.has(l)).slice(0, 60);
-    const added = rLines.filter((l) => l.trim() && !lSet.has(l)).slice(0, 60);
+    // Order-preserving LCS delta: reordered identical lines stay "same", and
+    // changed lines carry line numbers plus bounded context hunks.
+    const delta = diffLinesDelta(left.content, right.content, { context: 1, maxHunks: 12 });
+    const removed = delta.removed.map((entry) => entry.text).filter((l) => l.trim()).slice(0, 60);
+    const added = delta.added.map((entry) => entry.text).filter((l) => l.trim()).slice(0, 60);
     const identical = left.sha256 === right.sha256;
     const leftNums = extractNumbersAndDates(left.content);
     const rightNums = extractNumbersAndDates(right.content);
@@ -842,6 +842,11 @@ export function createDocumentLibrary({ loadState, saveState }) {
       right: { path: right.path, fileName: right.fileName, modifiedAt: right.modifiedAt, lines: right.totalLines },
       added,
       removed,
+      delta: {
+        counts: delta.counts,
+        hunks: delta.hunks,
+        hunksTruncated: delta.hunksTruncated,
+      },
       numberChanges: {
         leftAmounts: leftNums.amounts,
         rightAmounts: rightNums.amounts,
@@ -865,6 +870,7 @@ export function createDocumentLibrary({ loadState, saveState }) {
         evidenceState: "INSUFFICIENT_EVIDENCE",
         answer: "Insufficient local evidence: none of your approved documents matched this question strongly enough. Try broader keywords, add the folder, or re-index.",
         citations: [],
+        evidence: [],
         validation: { cited: [], unknown: [], unused: [] },
         warnings: [],
         searchMs: res.searchMs,
@@ -890,10 +896,15 @@ export function createDocumentLibrary({ loadState, saveState }) {
       injectionWarnings: h.injectionWarnings,
     }));
 
-    const topLines = sources.slice(0, 3).map((s) => {
-      const compact = s.snippet.replace(/\s+/g, " ").trim().slice(0, 220);
-      return `- ${compact} [${s.id}]`;
-    });
+    // Extractive-first: answer from whole cited sentences selected for the
+    // question, not from the first 220 characters of each chunk.
+    const evidence = extractExtractiveEvidence({ question: res.query || question, passages: sources, maxUnits: 6, maxChars: 1400 });
+    const topLines = evidence.units.length
+      ? evidence.units.slice(0, 3).map((u) => `- ${u.text.replace(/\s+/g, " ").trim().slice(0, 260)} [${u.sourceId}]`)
+      : sources.slice(0, 3).map((s) => {
+          const compact = s.snippet.replace(/\s+/g, " ").trim().slice(0, 220);
+          return `- ${compact} [${s.id}]`;
+        });
     const warnings = [];
     if (sources.some((s) => s.hasConflictingVersions)) {
       warnings.push("Conflicting numeric values were detected across versions of a matching document. Compare versions before acting.");
@@ -918,6 +929,8 @@ export function createDocumentLibrary({ loadState, saveState }) {
       evidenceState,
       answer,
       citations: sources,
+      evidence: evidence.units,
+      evidenceTruncated: evidence.truncated,
       validation: {
         cited: validation.cited,
         unknown: validation.unknown,

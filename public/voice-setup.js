@@ -39,6 +39,9 @@ let micStream = null;
 let audioCtx = null;
 let analyser = null;
 let rafId = 0;
+let reducedTimerId = 0;
+const REDUCED_MOTION_TICK_MS = 250;
+const reducedMotionQuery = typeof window.matchMedia === "function" ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
 let recognition = null;
 let sessionEpoch = 0;
 let speakStartCancelAt = null;
@@ -259,8 +262,16 @@ function computeRmsDb(buf) {
   return { rms, peak, rmsDb: rms > 1e-6 ? Number((20 * Math.log10(rms)).toFixed(1)) : -96 };
 }
 
+// Reduced motion comes from the OS query OR the app's own motion switch (app-shell.js
+// sets data-motion="reduced"). Read live on every tick, so toggling either takes effect
+// without a reload.
+function prefersReducedMotion() {
+  return document.documentElement.getAttribute("data-motion") === "reduced" || !!reducedMotionQuery?.matches;
+}
+
 function stopMicTest() {
   if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+  if (reducedTimerId) { clearTimeout(reducedTimerId); reducedTimerId = 0; }
   if (micStream) { micStream.getTracks().forEach((t) => t.stop()); micStream = null; }
   if (audioCtx) { audioCtx.close().catch(() => {}); audioCtx = null; }
   analyser = null;
@@ -305,8 +316,16 @@ async function startMicTest() {
       $("levelMeter").value = pct;
       $("levelDb").textContent = `${rmsDb} dBFS (peak ${Math.round(peak * 100)}%)`;
 
+      const reduced = prefersReducedMotion();
       ctx.fillStyle = "#09111f";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
+      if (reduced) {
+        // Static state: one level bar instead of a moving waveform.
+        ctx.fillStyle = peak >= 0.98 ? "#fb7185" : "#6ee7f9";
+        ctx.fillRect(0, canvas.height * 0.4, canvas.width * (pct / 100), canvas.height * 0.2);
+        reducedTimerId = setTimeout(tick, REDUCED_MOTION_TICK_MS);
+        return;
+      }
       ctx.strokeStyle = peak >= 0.98 ? "#fb7185" : "#6ee7f9";
       ctx.lineWidth = 2;
       ctx.beginPath();

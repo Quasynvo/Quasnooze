@@ -6,7 +6,7 @@
 > test fails — the speech and retrieval baselines are compared byte-for-byte
 > against their runners.
 
-Measured 5 November 2026; re-verified 28 December 2026 (full suite and every evaluator re-run). The current headline test-suite count is **1684 tests, 1684 passed, 0 failed**
+Measured 5 November 2026; re-verified 28 December 2026 (full suite and every evaluator re-run). The current headline test-suite count is **1724 tests, 1724 passed, 0 failed**
 (`node --test`, ~30 s, 139 test files; the project requires Node ≥ 22 — see `package.json`).
 Earlier measurements are retained below as historical evidence, not current totals.
 
@@ -72,7 +72,7 @@ quoted next to the synthetic ones above, never instead of them.
 
 ```bash
 git clone https://github.com/Quasynvo/Quasnooze.git && cd Quasnooze
-node --test --test-concurrency=4        # 1684 tests
+node --test --test-concurrency=4        # 1724 tests
 node scripts/fast-path-eval.js          # rows 1–2
 node scripts/evaluate-conversation.js   # row 4 (runs in well under a minute)
 node scripts/evaluate-retrieval.js      # row 7
