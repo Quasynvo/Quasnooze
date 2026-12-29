@@ -1,150 +1,100 @@
 <a id="readme-top"></a>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/Quasynvo/Quasnooze/main/assets/banner.png" width="100%" alt="Quasnooze — a local-first personal AI assistant. Fluid Motion Voice Engine banner: three luminous ribbons circling a central signal mark on a dark field." />
+  <img src="https://raw.githubusercontent.com/Quasynvo/Quasnooze/main/public/apple-touch-icon.png" width="96" alt="Quasnooze signal mark" />
 </p>
 
 # Quasnooze
 
-**A local-first personal AI assistant for conversation, memory, files, and reminders—with tools that check its work.**
+**The local-first AI assistant that checks its work.**
 
-Quasnooze uses a local [Ollama](https://ollama.com/) model by default, asks for approval before changes, and reads supported actions back instead of treating a tool's success response as proof. Cloud providers and messaging channels are separate, opt-in choices.
+Quasnooze chats, remembers facts, manages tasks and reminders, and works with your files on your own machine. It asks before making changes, and reads results back instead of trusting a tool's say-so.
 
-The Node.js app runs on Windows, macOS, and Linux; the native voice companion is Windows-only.
+<p align="center">
+  <a href="https://github.com/Quasynvo/Quasnooze/actions/workflows/ci.yml"><img alt="CI status" src="https://github.com/Quasynvo/Quasnooze/actions/workflows/ci.yml/badge.svg" /></a> <a href="https://www.npmjs.com/package/@quasynvo/quasnooze"><img alt="npm package version" src="https://img.shields.io/npm/v/@quasynvo/quasnooze?style=flat-square&labelColor=060810&color=54e5ff" /></a>
+  <img alt="Node.js 22 or newer" src="https://img.shields.io/badge/Node.js-22%2B-9b87ff?style=flat-square&labelColor=060810" /> <img alt="No required runtime dependencies" src="https://img.shields.io/badge/runtime%20deps-none%20required-52e5a4?style=flat-square&labelColor=060810" /> <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-54e5ff?style=flat-square&labelColor=060810" /></a>
+</p>
 
 > **Engineering preview** · Node.js 22+ · MIT license
 
-<p align="center">
-  <a href="https://github.com/Quasynvo/Quasnooze/actions/workflows/ci.yml"><img alt="CI status" src="https://github.com/Quasynvo/Quasnooze/actions/workflows/ci.yml/badge.svg" /></a>
-  <a href="https://www.npmjs.com/package/@quasynvo/quasnooze"><img alt="npm package version" src="https://img.shields.io/npm/v/@quasynvo/quasnooze?style=flat-square&labelColor=060810&color=54e5ff" /></a>
-  <img alt="Node.js 22 or newer" src="https://img.shields.io/badge/Node.js-22%2B-9b87ff?style=flat-square&labelColor=060810" />
-  <img alt="No required runtime dependencies" src="https://img.shields.io/badge/runtime%20deps-none%20required-52e5a4?style=flat-square&labelColor=060810" />
-  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-54e5ff?style=flat-square&labelColor=060810" /></a>
-</p>
+## Demo
+
+<!-- DEMO RECORDING PLACEHOLDER: no screen recording of the live flow exists yet. Shot list: docs/DEMO-SHOTLIST.md — replace this block with the real GIF when recorded. -->
 
 <p align="center">
-  <strong><a href="https://quasynvo.github.io/Quasnooze/demo/">Try the scripted demo</a></strong> ·
-  <a href="#quick-start">Quick start</a> ·
-  <a href="#features">Features</a> ·
-  <a href="#benchmarks">Evidence</a> ·
-  <a href="#documentation">Documentation</a>
-  <br />
-  <sub><a href="https://quasynvo.github.io/Quasnooze/">Project website</a> · <a href="https://github.com/Quasynvo/Quasnooze/issues/new?labels=bug">Report a bug</a> · <a href="https://github.com/Quasynvo/Quasnooze/issues/new?labels=enhancement">Request a feature</a></sub>
+  <img src="https://raw.githubusercontent.com/Quasynvo/Quasnooze/main/assets/quasnooze-showcase.gif" width="720" alt="Quasnooze voice-engine states: idle, listening, processing, speaking, interrupted" />
 </p>
 
-<p align="center">
-  <a href="https://quasynvo.github.io/Quasnooze/demo/"><img src="https://raw.githubusercontent.com/Quasynvo/Quasnooze/main/assets/quasnooze-showcase.gif" width="100%" alt="Quasnooze Fluid Motion Voice Engine: luminous interference ribbons transition through idle, listening, processing, speaking and interrupted states. Silent scripted preview." /></a>
-</p>
+*Silent **scripted** preview of the five voice-engine states — not a recording of live speech or tool use. A recorded demo of the full flow (request → action preview → approval → Verified result) does not exist yet; see the [shot list](docs/DEMO-SHOTLIST.md). Meanwhile try the [scripted browser preview](https://quasynvo.github.io/Quasnooze/demo/) — no install, model, or microphone needed.*
 
-*Silent scripted preview of the five voice-engine states. No microphone, model, or tool execution is involved.* [Open the live demo](https://quasynvo.github.io/Quasnooze/demo/)
+## Install (3 commands)
 
-## Quick start
-
-**Just looking?** Open the [scripted browser preview](https://quasynvo.github.io/Quasnooze/demo/) — no installation, model, microphone, or tool execution.
-
-### Install and verify with npm
-
-Requires [Node.js 22 or newer](https://nodejs.org/). The package has **no required runtime dependencies**; `@whiskeysockets/baileys` and `qrcode-terminal` are optional integrations for WhatsApp and terminal QR codes.
+Requires [Node.js 22 or newer](https://nodejs.org/).
 
 ```bash
 npm install -g @quasynvo/quasnooze
 quasnooze verify
-quasnooze setup
 quasnooze
 ```
 
-`quasnooze verify` needs no model. Look for `20/20 correct · 0 silent wrong-successes` in its output; latency is printed afterward. `quasnooze setup` is the guided configuration, and the final command starts the local web panel.
+Step 2 needs no model — look for `20/20 correct · 0 silent wrong-successes`. Run `quasnooze setup` once to choose a model. Source checkout and real-model setup: [docs/OVERVIEW.md](docs/OVERVIEW.md).
 
-### Run from a source checkout
+> **Demo-mode warning:** `npm run demo` from a source checkout disables the panel key. Keep it on localhost; do not expose it to a network.
 
-```bash
-git clone https://github.com/Quasynvo/Quasnooze.git
-cd Quasnooze
-npm install
-npm run demo
+## Why Quasnooze
+
+Most assistants report success because a tool said so. Quasnooze reads the result back and labels it:
+
+- **Verified** — a fresh read-back agrees with what the action claimed.
+- **Contradicted** — the read-back disagrees; you get a warning, not a fake "done".
+- **Unverified** — no trustworthy read-back exists, so the result is labelled unverified instead of passed off as success.
+
+In the fault-injection proof, 20/20 verification scenarios classified correctly (8 Verified, 11 Contradicted, 1 Unverified), with 0 silent wrong-successes. Example output from `quasnooze verify`:
+
 ```
-
-Open [http://localhost:7777](http://localhost:7777). The demo uses a mock brain, so no model or API key is required. **Demo mode disables the panel key: keep it on localhost and do not expose it to a network.**
-
-To run the verification proof without starting the panel:
-
-```bash
-node scripts/verify-demo.js
+write that never happened        contradicted  contradicted  ✓
+sum reported wrong (2+2=5)       contradicted  contradicted  ✓
+20/20 correct · 0 silent wrong-successes
 ```
-
-### Connect a real local model
-
-With [Ollama](https://ollama.com/) installed and running, choose a model and configure the assistant:
-
-```bash
-ollama pull qwen3:4b
-npm run setup
-npm run doctor
-npm start
-```
-
-Open [http://localhost:7777](http://localhost:7777). The default provider is Ollama; another local server or an explicitly selected cloud preset can be configured in [Setup and providers](docs/PROVIDERS.md). A cloud preset sends conversation history to that provider.
-
-For npm users, run `quasnooze setup`, `quasnooze doctor`, and `quasnooze` instead of the npm scripts. Native Windows voice is available through `quasnooze desktop` (or `npm run desktop` from a checkout); see [Voice and microphone setup](#voice-and-microphone-setup).
 
 ## Features
 
-Try “Remind me to call Priya in 15 minutes,” “Find the travel policy in my documents,” or “Save `packing.txt` with Passport, charger, tickets.”
-
-| Capability | What Quasnooze does |
-|---|---|
-| **Local-by-default reasoning** | Uses Ollama locally by default, with other local servers and optional cloud presets available through the provider configuration. |
-| **Permission-gated tools** | Classifies commands and shows a bounded preview before approval for actions that can change state; blocked commands do not run. |
-| **Read-back verification** | Labels supported actions **Verified**, **Contradicted**, or **Unverified** using an independent read-back where one is defined. |
-| **Personal routines** | Remembers facts, manages tasks and reminders, searches saved conversations and documents, and keeps local state on your machine. |
-| **Reversible file work** | Journals supported file moves, renames, and trash operations so approved batches can be inspected and undone. |
-| **Voice and channels** | Provides a native Windows speech preview that starts muted, plus opt-in Telegram, Discord, Slack, Matrix, and WhatsApp channels. |
-| **Extensibility** | Supports MCP tools, owner-approved skills, macros, and scheduled workflows without requiring a build step. |
-
-See the [user guide](docs/GUIDE.md) for examples and the [tool inventory](docs/TOOL-INVENTORY.md) for the capabilities and their trust boundaries.
+- **Approval before changes** — anything that can change files or state shows a preview and waits for your yes. (“Save packing.txt with Passport, charger, tickets.”)
+- **Local by default** — Ollama on your own machine and local state by default; cloud providers are opt-in only. (“Remind me to call Priya in 15 minutes.”)
+- **Memory, tasks, documents** — remembers facts, tracks tasks and reminders, and searches your documents and past chats with citations. (“Find the travel policy in my documents.”)
+- **Reversible file work** — moves, renames, and trash operations are journalled, so an approved batch can be inspected and undone.
+- **Optional voice and channels** — Windows voice preview (starts muted), plus Telegram, Discord, Slack, Matrix, and WhatsApp only if you connect them.
 
 ## How it works
 
-1. **Route.** Deterministic fast paths handle selected time, arithmetic, memory, task, and reminder intents without a model call. Other requests go to the configured model.
-2. **Approve.** `ls`, `cat`, `grep`, `git status` and friends run straight through. Actions that can change state are classified; those allowed to proceed show a bounded preview and wait for explicit approval. Blocked commands never run, and a spoken “yes” cannot approve a tool. See [action previews](docs/ACTION-PREVIEWS.md).
-3. **Verify.** For supported actions, Quasnooze reads state back and labels the result before reporting success. Actions without a trustworthy read-back remain **Unverified**.
-
-| Verdict | Meaning |
-|---|---|
-| **Verified** | A fresh read-back agrees with what the action claimed. |
-| **Contradicted** | The read-back disagrees with the claim; Quasnooze surfaces a warning instead of a fake “done”. |
-| **Unverified** | No trustworthy read-back is available, so inspect the result before relying on it. |
-
-The [verifier lab](https://quasynvo.github.io/Quasnooze/demo/verify.html) demonstrates the three states. The standalone [MCP verifier](docs/VERIFIED-EXECUTION.md) can also be used by another MCP-compatible client:
-
-```json
-{
-  "mcpServers": {
-    "quasnooze-verifier": {
-      "command": "quasnooze",
-      "args": ["verify-mcp"]
-    }
-  }
-}
+```mermaid
+flowchart LR
+  A["You ask"] --> B{"Fast path or read-only?"}
+  B -->|"yes"| C["Answer / run"]
+  B -->|"no"| D["Show action preview"]
+  D --> E{"You approve?"}
+  E -->|"no"| F["Stop"]
+  E -->|"yes"| G["Run tool"]
+  G --> H["Read result back"]
+  H --> I["Verified · Contradicted · Unverified"]
 ```
 
-Verification is not a sandbox: tools run with your privileges, and approval remains your control.
+`ls`, `cat`, `grep`, `git status` and friends run straight through. Anything that can change state is classified, shows a preview, and waits for explicit approval — a spoken "yes" cannot approve a tool. Actions without a trustworthy read-back stay **Unverified**. Detail: [docs/OVERVIEW.md](docs/OVERVIEW.md).
 
-## Privacy and data
+## Privacy
 
-| Area | Boundary |
-|---|---|
-| **Default model and storage** | Local Ollama and local state are the default path. No cloud model or messaging channel is enabled implicitly. |
-| **Cloud and external integrations** | Cloud providers, web tools, browser speech, and messaging channels have separate opt-in boundaries; their providers' terms apply. |
-| **Microphone** | Native Windows speech starts muted and uses local System.Speech. Browser speech is separate and may involve the browser vendor. |
-| **Telemetry** | Quasnooze writes local operational metadata. Its telemetry preview is allowlist-only with `willSend: false`; there is no remote telemetry upload. |
-| **Encryption at rest** | Personal state is plaintext by default. Optional AES-256-GCM encryption is available with `QUASNOOZE_ENCRYPT_AT_REST=on`; follow [.env.example](.env.example) for key handling and migration. |
+- **Local by default.** The default model and storage stay on your machine. No cloud model or messaging channel is enabled unless you choose it.
+- **Plaintext by default.** Personal state is plaintext by default. Optional AES-256-GCM encryption: `QUASNOOZE_ENCRYPT_AT_REST=on` (see [.env.example](.env.example)).
+- **Microphone starts muted.** Native Windows speech uses local System.Speech and starts muted. Browser speech is separate and may involve your browser's provider.
+- **No remote telemetry.** The telemetry preview is allowlist-only (`willSend: false`); nothing is uploaded.
 
-State locations, backups, retention, and export behavior are documented in [User state](docs/USER-STATE.md) and [Retention](docs/RETENTION.md). Tools are not an OS sandbox. For vulnerability reports, use the [private security policy](SECURITY.md).
+## Evidence
 
-## Benchmarks
+Three strongest results. Full guarded table below; methods in [docs/RESULTS.md](docs/RESULTS.md):
 
-These are repository harness results with sample sizes and reproduction commands, not universal model, hardware, or production benchmarks. Full methods and limitations are in [docs/RESULTS.md](docs/RESULTS.md).
+- **Verification proof** — 20/20 scenarios classified correctly (8 Verified · 11 Contradicted · 1 Unverified), 0 silent wrong-successes (n=20). Reproduce: `quasnooze verify`
+- **Fast-path routing** — 31/31 deterministic intents matched, 0/28 look-alikes wrongly acted on (n=59); p50 4.3 ms on the deterministic fast path only (n=50 turns). Reproduce: `node scripts/fast-path-eval.js`
+- **Document retrieval** — Recall@5 1.00, MRR@5 1.00 (n=7 answerable + 3 no-answer queries). Reproduce: `node scripts/evaluate-retrieval.js`
 
 | Result | Value | n | Reproduce |
 |---|---|---:|---|
@@ -156,79 +106,27 @@ These are repository harness results with sample sizes and reproduction commands
 | Retrieval — Recall@1 / Recall@5 · MRR@5 | **0.93 / 1.00 · 1.00** | 7 answerable + 3 no-answer queries | `node scripts/evaluate-retrieval.js` |
 | Speech command accuracy — clean / accented / noisy / numbers-&-names | **100% / 75.0% / 66.7% / 70.0%** | 48 synthetic text utterances | `npm run speech` |
 | Physical-microphone acceptance — Windows host | **withheld — not yet run on hardware** | 0 spoken trials | `npm run speech:hardware` |
-| Full regression suite | **1773/1773 passed** | 178 test files, ~46 s | `node --test --test-concurrency=4` |
+| Full regression suite | **1776/1776 passed** | 178 test files, ~46 s | `node --test --test-concurrency=4` |
 
-The conversation bench uses a mock model for its pipeline tests; it does not measure model intelligence. Speech scores use synthetic text hypotheses, not physical microphone recordings. Numbers and names are the weakest measured speech condition, so confirm times, amounts, and names carefully.
-
-## Voice and microphone setup
-
-The animation above is a silent scripted preview, not a recording of live speech. The [motion and accessibility contract](docs/VISUALIZER.md) explains what the visualizer does and does not represent.
-
-### Native Windows speech (preview)
-
-The native companion requires Windows with PowerShell 5.1, .NET Framework 4.8, WinForms/System.Speech, and a compatible English desktop speech recognizer.
-
-- It starts **muted**. Choose **Talk locally** or explicitly enable **Hey Quasnooze**, then wait for **LISTENING**.
-- **Mute** releases recognition. **Stop voice** stops speech; it does not cancel a running tool.
-- Recognition and synthesis use local Windows speech services, with no silent cloud fallback. Browser microphone features are separate.
-
-Read [Windows setup](docs/DESKTOP.md) and [voice privacy](docs/VOICE.md) before enabling it.
-
-### Hardware acceptance
-
-Physical-microphone acceptance is currently **not run**, every number withheld until a real machine records a session.
-
-The separate [hardware report](docs/VOICE-HARDWARE-V1.md) covers quiet and noisy rooms, wake-word ambient audio, mute/release, and accessibility checks. Any condition spoken fewer than 8 times reports `withheld`, never a percentage. Hardware numbers are quoted next to synthetic ones, never instead of them.
-
-```powershell
-npm run desktop:voice-hardware -- --room quiet
-npm run desktop:voice-hardware -- --room kitchen-noise --wake 60
-npm run speech:hardware
-```
-
-The last command scores an existing capture; it does not open a microphone by itself.
-
-## CLI quick reference
-
-From a checkout, use `node bin/quasnooze.js <command>`; after installation, use `quasnooze <command>`. Run `quasnooze --help` for the complete list.
-
-| Command | Purpose |
-|---|---|
-| `quasnooze` / `quasnooze start` | Start the local web panel and configured channels. |
-| `quasnooze demo` | Start the panel with a mock brain. |
-| `quasnooze verify` / `quasnooze verify-mcp` | Run the fault-injection proof / start the stdio MCP verifier. |
-| `quasnooze chat` / `quasnooze ask "…"` | Terminal chat / one-shot question. |
-| `quasnooze setup` / `quasnooze doctor` / `quasnooze health` | Guided setup / configuration checks / readiness report. |
-| `quasnooze providers` / `quasnooze tools` | Inspect model presets / inspect the read-only tool inventory. |
-| `quasnooze export` / `quasnooze cost` | Export personal data / estimate recorded token cost locally. |
-| `quasnooze storage` / `quasnooze retention-plan` | Inspect local state / preview retention metadata without deleting data. |
-| `quasnooze audit` / `quasnooze support-bundle` | Run adversarial checks / preview a diagnostic bundle without uploading it. |
-| `quasnooze desktop` | Start the native Windows voice host and tray widget. |
-
-Advanced commands including `sync-bundle`, `migrate-state`, `service`, `supervise`, `skills`, `scout`, and `capabilities` are also available; see `--help` and the [command-line guide](docs/GUIDE.md#command-line).
-
-## Documentation
-
-| I want to… | Read |
-|---|---|
-| Get oriented | [Start here](docs/START-HERE.md) · [User guide](docs/GUIDE.md) |
-| Configure models and channels | [Providers](docs/PROVIDERS.md) · [Channels](docs/CHANNELS.md) |
-| Understand verification and trust | [Verified execution](docs/VERIFIED-EXECUTION.md) · [Security audit](docs/AUDIT.md) · [Security policy](SECURITY.md) |
-| Inspect or move my data | [User state](docs/USER-STATE.md) · [Retention](docs/RETENTION.md) |
-| Extend the assistant | [Tool inventory](docs/TOOL-INVENTORY.md) · [Skills](docs/SKILLS.md) |
-| Reproduce the evidence | [Results](docs/RESULTS.md) · [Fast-path evaluation](docs/FAST-PATH-EVAL.md) |
+Repository harness results, not production benchmarks. The conversation bench uses a mock model; speech scores use synthetic text, not microphone recordings.
 
 ## Status and limitations
 
-Quasnooze is an **engineering preview**, not a claim of production readiness. The published evidence does not include live Ollama inference or physical Windows microphone acceptance. Tools run with your privileges rather than inside an OS sandbox, and optional encryption is off by default. See the [open issues](https://github.com/Quasynvo/Quasnooze/issues) for current work and known gaps.
+Quasnooze is an **engineering preview**, not a production claim. Physical-microphone acceptance is withheld — not yet run on hardware. Numbers-and-names is the weakest measured speech condition, so confirm times, amounts, and names. Tools run with your privileges, not inside an OS sandbox — approval is your control. See [open issues](https://github.com/Quasynvo/Quasnooze/issues).
+
+## Voice and microphone setup
+
+Windows voice is a preview that starts muted and uses local System.Speech. Physical-microphone acceptance is currently **not run**, every number withheld — a condition spoken fewer than 8 times reports `withheld`, never a percentage. Hardware numbers are quoted next to synthetic ones, never instead of them ([hardware report](docs/VOICE-HARDWARE-V1.md), `npm run desktop:voice-hardware -- --room quiet`). Full setup: [docs/OVERVIEW.md](docs/OVERVIEW.md).
+
+**Documentation:** [Start here](docs/START-HERE.md) · [User guide](docs/GUIDE.md) · [Overview: setup, CLI, voice](docs/OVERVIEW.md) · [Results](docs/RESULTS.md) · [Windows voice](docs/DESKTOP.md) · [Providers](docs/PROVIDERS.md)
 
 <!-- contributors:start — generated by scripts/contributors.js; do not edit by hand -->
 <h2 align="center">Contributors <kbd>21</kbd></h2>
 
-<p align="center"><sub><a href="https://github.com/Quasynvo/Quasnooze/graphs/contributors">21 PR authors · 268 pull requests opened</a></sub></p>
+<p align="center"><sub><a href="https://github.com/Quasynvo/Quasnooze/graphs/contributors">21 PR authors · 270 pull requests opened</a></sub></p>
 
 <table align="center" cellpadding="6" cellspacing="0">
-<tr><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/RANJITHROSAN17" title="RANJITHROSAN17 — 222 PRs"><img src="https://github.com/RANJITHROSAN17.png?size=112" width="56" height="56" alt="RANJITHROSAN17" title="RANJITHROSAN17 — 222 PRs" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/apps/dependabot" title="Dependabot — 13 PRs"><img src="https://avatars.githubusercontent.com/in/29110?v=4&amp;size=112" width="56" height="56" alt="Dependabot" title="Dependabot — 13 PRs" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/kaitoayohama1" title="kaitoayohama1 — 6 PRs"><img src="https://github.com/kaitoayohama1.png?size=112" width="56" height="56" alt="kaitoayohama1" title="kaitoayohama1 — 6 PRs" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/AndreIsraelAO" title="AndreIsraelAO — 4 PRs"><img src="https://github.com/AndreIsraelAO.png?size=112" width="56" height="56" alt="AndreIsraelAO" title="AndreIsraelAO — 4 PRs" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/jay23606" title="jay23606 — 3 PRs"><img src="https://github.com/jay23606.png?size=112" width="56" height="56" alt="jay23606" title="jay23606 — 3 PRs" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/Faizan-Ahmed07" title="Faizan-Ahmed07 — 2 PRs"><img src="https://github.com/Faizan-Ahmed07.png?size=112" width="56" height="56" alt="Faizan-Ahmed07" title="Faizan-Ahmed07 — 2 PRs" hspace="4" style="border-radius:50%;" /></a></td></tr>
+<tr><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/RANJITHROSAN17" title="RANJITHROSAN17 — 224 PRs"><img src="https://github.com/RANJITHROSAN17.png?size=112" width="56" height="56" alt="RANJITHROSAN17" title="RANJITHROSAN17 — 224 PRs" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/apps/dependabot" title="Dependabot — 13 PRs"><img src="https://avatars.githubusercontent.com/in/29110?v=4&amp;size=112" width="56" height="56" alt="Dependabot" title="Dependabot — 13 PRs" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/kaitoayohama1" title="kaitoayohama1 — 6 PRs"><img src="https://github.com/kaitoayohama1.png?size=112" width="56" height="56" alt="kaitoayohama1" title="kaitoayohama1 — 6 PRs" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/AndreIsraelAO" title="AndreIsraelAO — 4 PRs"><img src="https://github.com/AndreIsraelAO.png?size=112" width="56" height="56" alt="AndreIsraelAO" title="AndreIsraelAO — 4 PRs" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/jay23606" title="jay23606 — 3 PRs"><img src="https://github.com/jay23606.png?size=112" width="56" height="56" alt="jay23606" title="jay23606 — 3 PRs" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/Faizan-Ahmed07" title="Faizan-Ahmed07 — 2 PRs"><img src="https://github.com/Faizan-Ahmed07.png?size=112" width="56" height="56" alt="Faizan-Ahmed07" title="Faizan-Ahmed07 — 2 PRs" hspace="4" style="border-radius:50%;" /></a></td></tr>
 <tr><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/PayalChaurasia" title="PayalChaurasia — 2 PRs"><img src="https://github.com/PayalChaurasia.png?size=112" width="56" height="56" alt="PayalChaurasia" title="PayalChaurasia — 2 PRs" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/theworker02" title="theworker02 — 2 PRs"><img src="https://github.com/theworker02.png?size=112" width="56" height="56" alt="theworker02" title="theworker02 — 2 PRs" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/Vamsi-2581" title="Vamsi-2581 — 2 PRs"><img src="https://github.com/Vamsi-2581.png?size=112" width="56" height="56" alt="Vamsi-2581" title="Vamsi-2581 — 2 PRs" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/anaydev29" title="anaydev29 — 1 PR"><img src="https://github.com/anaydev29.png?size=112" width="56" height="56" alt="anaydev29" title="anaydev29 — 1 PR" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/Hongchen11" title="Hongchen11 — 1 PR"><img src="https://github.com/Hongchen11.png?size=112" width="56" height="56" alt="Hongchen11" title="Hongchen11 — 1 PR" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/maxlongartist" title="maxlongartist — 1 PR"><img src="https://github.com/maxlongartist.png?size=112" width="56" height="56" alt="maxlongartist" title="maxlongartist — 1 PR" hspace="4" style="border-radius:50%;" /></a></td></tr>
 <tr><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/onlykushalll" title="onlykushalll — 1 PR"><img src="https://github.com/onlykushalll.png?size=112" width="56" height="56" alt="onlykushalll" title="onlykushalll — 1 PR" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/Rewaskc02-lang" title="Rewaskc02-lang — 1 PR"><img src="https://github.com/Rewaskc02-lang.png?size=112" width="56" height="56" alt="Rewaskc02-lang" title="Rewaskc02-lang — 1 PR" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/riyajath-ahamed" title="riyajath-ahamed — 1 PR"><img src="https://github.com/riyajath-ahamed.png?size=112" width="56" height="56" alt="riyajath-ahamed" title="riyajath-ahamed — 1 PR" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/sapeya-dev" title="sapeya-dev — 1 PR"><img src="https://github.com/sapeya-dev.png?size=112" width="56" height="56" alt="sapeya-dev" title="sapeya-dev — 1 PR" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/sarthakshetty94" title="sarthakshetty94 — 1 PR"><img src="https://github.com/sarthakshetty94.png?size=112" width="56" height="56" alt="sarthakshetty94" title="sarthakshetty94 — 1 PR" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/techkayacodes" title="techkayacodes — 1 PR"><img src="https://github.com/techkayacodes.png?size=112" width="56" height="56" alt="techkayacodes" title="techkayacodes — 1 PR" hspace="4" style="border-radius:50%;" /></a></td></tr>
 <tr><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/ui-gaurav" title="ui-gaurav — 1 PR"><img src="https://github.com/ui-gaurav.png?size=112" width="56" height="56" alt="ui-gaurav" title="ui-gaurav — 1 PR" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/ui-manshi" title="ui-manshi — 1 PR"><img src="https://github.com/ui-manshi.png?size=112" width="56" height="56" alt="ui-manshi" title="ui-manshi — 1 PR" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/zhll6502-glitch" title="zhll6502-glitch — 1 PR"><img src="https://github.com/zhll6502-glitch.png?size=112" width="56" height="56" alt="zhll6502-glitch" title="zhll6502-glitch — 1 PR" hspace="4" style="border-radius:50%;" /></a></td></tr>
@@ -237,23 +135,12 @@ Quasnooze is an **engineering preview**, not a claim of production readiness. Th
 <p align="center"><sub><a href="https://github.com/Quasynvo/Quasnooze/graphs/contributors">Full contributor graph →</a> · <a href="#contributing">Contribute →</a></sub></p>
 <!-- contributors:end -->
 
----
-
 ## Contributing
 
-Contributions are welcome, especially documentation, tests, accessibility, and fixes that make the approval and verification boundaries stronger.
-
-1. Read [CONTRIBUTING.md](CONTRIBUTING.md) and browse [good first issues](https://github.com/Quasynvo/Quasnooze/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22). Check recent comments before starting.
-2. Fork the repository, create a focused branch, and make the change with tests where behavior changes.
-3. Run `node --test --test-concurrency=4`, `npm run audit`, and `npm run bench:check`.
-4. Push your branch and open a pull request. First-time contributor workflows may wait for maintainer approval; this is expected.
-
-See the [contributor guide](CONTRIBUTING.md), [code of conduct](CODE_OF_CONDUCT.md), [discussions](https://github.com/Quasynvo/Quasnooze/discussions), and [security policy](SECURITY.md).
+Read [CONTRIBUTING.md](CONTRIBUTING.md), pick a [good first issue](https://github.com/Quasynvo/Quasnooze/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22), and check recent comments before starting. Before opening a PR, run `node --test --test-concurrency=4`, `npm run audit`, and `npm run bench:check`.
 
 ## License
 
-Copyright (c) 2026 Ranjith Rosan. Released under the [MIT License](LICENSE).
-
-Maintained by [Ranjith Rosan](https://github.com/RANJITHROSAN17) and the [contributors](https://github.com/Quasynvo/Quasnooze/graphs/contributors) under [Quasynvo](https://github.com/Quasynvo).
+MIT — see [LICENSE](LICENSE). Copyright (c) 2026 Ranjith Rosan.
 
 <p align="right">(<a href="#readme-top">Back to top</a>)</p>
