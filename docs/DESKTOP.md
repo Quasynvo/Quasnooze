@@ -235,3 +235,35 @@ checks. Record OS/build, Node version, speech pack/input device, precise failure
 injection, observed states/microphone release, attempt count and retry/quit
 results before claiming those checks passed. No such hardware/manual checks were
 performed by this Linux-based change. Independent maintainer review is required.
+
+## Voice provider selection (contract v1)
+
+Engine selection is explicit and traceable end to end (#402). Clients POST
+exactly one field to `/api/desktop`:
+
+```json
+{ "voiceSelection": { "wake": "system-speech-wake", "stt": "system-speech-stt", "tts": "system-speech-tts", "language": "en-IN" } }
+```
+
+- Every id is validated against the provider catalog (`src/voice/providers.js`):
+  unknown ids, cloud-egress providers, and kind mismatches (e.g. a TTS id in
+  the STT slot) are refused with `400` before anything reaches the companion.
+  Omitted slots default to the built-in System.Speech engines.
+- The validated selection is sent to the Windows companion as a versioned
+  `voice-selection` message and applied to the runtime registry **only on its
+  confirmation**. The companion implements only the three built-in
+  System.Speech engines today; any other engine (Piper, Kokoro, whisper.cpp,
+  sherpa-onnx, …) is refused by name with `422 ENGINE_UNAVAILABLE` and the
+  active selection is left untouched — there is no silent fallback to a
+  different engine. `GET /api/desktop` reports the outcome in
+  `voiceSelection` (`selected` / `unavailable` / `applying`) alongside the
+  active registry in `voiceProviders`.
+- Selecting a sidecar engine therefore requires that sidecar to be running
+  *and* a companion build that hosts it; until the native pipeline routes
+  through it (Windows-hardware work, #402/#400), the refusal above is the
+  honest answer rather than a pretend switch.
+
+Interruption (#400, current slice): when a new request arrives while the
+companion is speaking its reply, the runtime sends `stop-voice` before
+processing it. Full-duplex listening-while-speaking (VAD/AEC, semantic
+end-of-speech) remains native-side work and is not claimed here.

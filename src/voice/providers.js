@@ -251,6 +251,56 @@ export function resolveVoiceProviderConfig({ id, endpoint = null, language = "en
 }
 
 /**
+ * Versioned JS↔companion voice-provider selection contract (issue #402).
+ *
+ * validateVoiceProviderSelection is the single validation entry point: every
+ * id is resolved through resolveVoiceProviderConfig (unknown ids and cloud
+ * egress are refused there) and cross-checked against its kind slot, so a
+ * TTS id can never land in the STT slot. Defaults are the built-in
+ * System.Speech engines — selecting them explicitly reproduces today's
+ * behavior, but now traceably: the selection is sent to the native host,
+ * which must confirm it or refuse it by name. There is no silent fallback.
+ */
+export const VOICE_SELECTION_CONTRACT_VERSION = 1;
+
+export const DEFAULT_VOICE_SELECTION = Object.freeze({
+  wake: "system-speech-wake",
+  stt: "system-speech-stt",
+  tts: "system-speech-tts",
+  language: "en-IN",
+});
+
+export function validateVoiceProviderSelection(input = {}) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new TypeError("Voice provider selection must be an object with wake/stt/tts provider ids.");
+  }
+  const language = String(input.language || DEFAULT_VOICE_SELECTION.language).slice(0, 32);
+  const selection = { language };
+  for (const kind of ["wake", "stt", "tts"]) {
+    const id = String(input[kind] || DEFAULT_VOICE_SELECTION[kind]);
+    const resolved = resolveVoiceProviderConfig({ id, language });
+    if (resolved.kind !== kind) {
+      throw new TypeError(`Voice provider "${resolved.id}" is a ${resolved.kind} engine; it cannot be selected as ${kind}.`);
+    }
+    selection[kind] = resolved.id;
+  }
+  return Object.freeze({ version: VOICE_SELECTION_CONTRACT_VERSION, ...selection });
+}
+
+/** Wire message for the native companion (`voice-selection` op). */
+export function buildVoiceSelectionMessage(selection) {
+  const valid = validateVoiceProviderSelection(selection);
+  return Object.freeze({
+    op: "voice-selection",
+    version: valid.version,
+    wake: valid.wake,
+    stt: valid.stt,
+    tts: valid.tts,
+    language: valid.language,
+  });
+}
+
+/**
  * Probe an optional local voice sidecar cleanly. Fails closed to `available: false`
  * without falling back to any remote or cloud endpoint.
  */
