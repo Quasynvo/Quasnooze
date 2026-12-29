@@ -55,6 +55,77 @@ test("assessAudioLevels distinguishes silence, low volume, normal, noisy and cli
   assert.equal(assessAudioLevels(clipped).clipping, true);
 });
 
+// A constant-amplitude buffer has an RMS equal to that amplitude, so it lands on the requested dBFS.
+const samplesAtDb = (db) => new Float32Array(256).fill(10 ** (db / 20));
+
+test("assessAudioLevels classifies each dBFS threshold just below, at and just above", () => {
+  // rmsDb is reported to one decimal place, so 0.1 dB is the smallest visible step.
+  const cases = [
+    [-52.1, "silent"], [-52, "low_volume"], [-51.9, "low_volume"],
+    [-36.1, "low_volume"], [-36, "good"], [-35.9, "good"],
+    [-18.1, "good"], [-18, "good"], [-17.9, "noisy"],
+  ];
+  for (const [db, status] of cases) {
+    const result = assessAudioLevels(samplesAtDb(db));
+    assert.equal(result.rmsDb, db, `${db} dBFS: rmsDb`);
+    assert.equal(result.status, status, `${db} dBFS: status`);
+  }
+});
+
+test("assessAudioLevels counts clipped samples against the length-scaled threshold", () => {
+  const withSpikes = (length, count, spike = 0.98) => new Float32Array(length).fill(0.1).fill(spike, 0, count);
+  const isClipping = (samples) => assessAudioLevels(samples).clipping;
+
+  // 2000 samples need floor(2000 * 0.002) = 4 clipped samples.
+  assert.equal(isClipping(withSpikes(2000, 3)), false);
+  assert.equal(isClipping(withSpikes(2000, 4)), true);
+  // 1999 * 0.002 = 3.998 rounds down to 3.
+  assert.equal(isClipping(withSpikes(1999, 2)), false);
+  assert.equal(isClipping(withSpikes(1999, 3)), true);
+  // Short buffers floor to 0, so the minimum of one sample applies.
+  assert.equal(isClipping(withSpikes(100, 0)), false);
+  assert.equal(isClipping(withSpikes(100, 1)), true);
+  // The amplitude limit applies to negative peaks too.
+  assert.equal(isClipping(withSpikes(100, 1, -0.98)), true);
+  assert.equal(isClipping(withSpikes(100, 1, 0.979)), false);
+});
+
+test("assessAudioLevels gives clipping precedence over noisy, and silent over low volume", () => {
+  const loudAndClipped = assessAudioLevels(new Float32Array(256).fill(0.99));
+  assert.ok(loudAndClipped.rmsDb > -18, "fixture must also be loud enough to count as noisy");
+  assert.equal(loudAndClipped.status, "clipping");
+
+  const silent = assessAudioLevels(samplesAtDb(-60));
+  assert.equal(silent.status, "silent");
+  assert.equal(silent.silent, true);
+  assert.equal(silent.lowVolume, false);
+});
+
+test("assessAudioLevels reports no_signal for absent or empty input", () => {
+  for (const input of [null, undefined, [], new Float32Array(0)]) {
+    const { recommendation, ...result } = assessAudioLevels(input);
+    assert.deepEqual(result, {
+      status: "no_signal",
+      rms: 0,
+      rmsDb: -96,
+      peak: 0,
+      clipping: false,
+      silent: true,
+      lowVolume: true,
+    });
+    assert.match(recommendation, /no audio samples/i);
+  }
+});
+
+test("assessAudioLevels classifies one-sample buffers", () => {
+  const statusOf = (amplitude) => assessAudioLevels(Float32Array.of(amplitude)).status;
+  assert.equal(statusOf(0), "silent");
+  assert.equal(statusOf(10 ** (-45 / 20)), "low_volume");
+  assert.equal(statusOf(10 ** (-27 / 20)), "good");
+  assert.equal(statusOf(0.5), "noisy");
+  assert.equal(statusOf(1), "clipping");
+});
+
 test("validateCalibrationProfile clamps values and refuses raw audio recordings", () => {
   assert.throws(() => validateCalibrationProfile({ rawAudio: "data:audio/wav;base64,..." }), /raw audio field/i);
   assert.throws(() => validateCalibrationProfile({ recording: [1, 2, 3] }), /raw audio field/i);
