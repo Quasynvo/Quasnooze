@@ -55,10 +55,14 @@ const npmPack = async (cwd, dryRun = true) => {
 };
 function checkPackage(pack) {
   assert.equal(pack.name, '@quasynvo/quasnooze');
-  // Budget is 1 MiB: main alone packed at 995,089 bytes, so a decimal-1MB
-  // cap left <5 KB headroom for any feature. Merged tree (verifier MCP +
-  // Indic fast path) packs at ~1.01 MB; 1 MiB keeps the lean-tarball intent.
-  assert.ok(pack.size > 0 && pack.size < 1_048_576, `tarball is ${pack.size} bytes`);
+  // Budget is 1 MiB + 16 KiB. History: main alone packed at 995,089 bytes,
+  // so a decimal-1MB cap left <5 KB headroom and the budget became 1 MiB.
+  // The merged tree then packed at 1,047,995 bytes — 581 bytes under that
+  // cap — and the README contributor wall (PR #399) adds ~1.2 KB packed
+  // (1,049,150 measured). The extra 16 KiB restores headroom for small
+  // docs/features while keeping the lean-tarball intent; a larger increase
+  // should come with a measurement here, not just a bigger number.
+  assert.ok(pack.size > 0 && pack.size < 1_064_576, `tarball is ${pack.size} bytes`);
   const paths = pack.files.map(file => file.path);
   for (const path of paths) {
     assert.ok(!/(^|\/)(data|test|\.github)(\/|$)/.test(path), `local/development state bundled: ${path}`);

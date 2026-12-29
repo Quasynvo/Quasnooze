@@ -54,9 +54,13 @@ export function aggregateAuthors(pulls = []) {
       display: isBot && login.toLowerCase() === "dependabot" ? "Dependabot" : login,
       isBot,
       profile: user.html_url || `https://github.com/${login}`,
-      avatar: user.avatar_url
-        ? user.avatar_url.includes("?") ? `${user.avatar_url}&size=96` : `${user.avatar_url}?size=96`
-        : `https://github.com/${login}.png?size=96`,
+      // Short github.com/<login>.png form for people (redirects to the same
+      // avatar); bots keep their API avatar_url (the app installation image).
+      // The short form also keeps README.md — and therefore the npm tarball,
+      // whose size test/cli.test.js budgets — lean.
+      avatar: !isBot || !user.avatar_url
+        ? `https://github.com/${login}.png?size=96`
+        : user.avatar_url.includes("?") ? `${user.avatar_url}&size=96` : `${user.avatar_url}?size=96`,
       prs: 1,
     });
   }
@@ -76,7 +80,7 @@ export function renderContributorsBlock(authors = [], totalPrs = 0) {
       const label = author.isBot ? `bot · ${count}` : count;
       return (
         `<td align="center"><a href="${escapeHtml(author.profile)}">` +
-        `<img src="${escapeHtml(author.avatar)}" width="72" height="72" alt="${escapeHtml(author.display)}" /><br />` +
+        `<img src="${escapeHtml(author.avatar)}" width="72" alt="${escapeHtml(author.display)}" /><br />` +
         `<sub><b>${escapeHtml(author.display)}</b></sub></a><br />` +
         `<sub><a href="${search}">${label}</a></sub></td>`
       );
