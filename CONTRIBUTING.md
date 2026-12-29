@@ -5,9 +5,9 @@ welcome, especially the kind that make it **safer** or **work in more places**.
 
 ## Ground rules
 
-1. **No new runtime dependencies.** This is a feature, not an accident: the whole gateway is
+1. **No required runtime dependencies.** This is a feature, not an accident: the whole gateway is
    Node standard library so it installs instantly and cannot be broken by a transitive release.
-   The only exceptions live in `optionalDependencies` (the WhatsApp bridge, the terminal QR).
+   Optional integrations may live in `optionalDependencies` (the WhatsApp bridge, the terminal QR).
    If you need something, write the 100 lines — `src/channels/ws.js` is the example.
 2. **Anything that mutates the machine needs `dangerous: true`** on its tool definition. If a
    new tool can write, delete, execute or spend, it goes behind the approval gate. No exceptions.
@@ -22,10 +22,10 @@ welcome, especially the kind that make it **safer** or **work in more places**.
 
 ```bash
 git clone https://github.com/Quasynvo/Quasnooze && cd Quasnooze
-npm test          # full suite (817 tests, 67 files), no model needed
+npm test          # full suite, no model needed
 npm run audit     # the adversarial self-check — does the product still refuse attacks?
 npm run demo      # mock brain — the whole app, no Ollama required
-npm run verify    # both of the above, the full gate
+npm run verify    # tests + audit + benchmark freshness
 ```
 
 You do **not** need a GPU, an API key or any chat tokens to develop most of Quasnooze. The mock

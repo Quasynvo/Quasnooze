@@ -31,6 +31,16 @@ const WORD_TO_NUM = new Map([
   ["nineteen", 19], ["ninety", 90],
 ]);
 
+/**
+ * Words that mark the number following them as rejected. A clarification must
+ * never treat "not fifteen" as fifteen, so negation is resolved *before* any
+ * candidate is matched (issue: natural corrections like ChatGPT/Gemini handle).
+ */
+const NEGATION_WORDS = new Set([
+  "not", "no", "never", "n't", "isnt", "dont", "doesnt", "arent",
+  "wasnt", "werent", "rather", "instead", "nor", "without",
+]);
+
 const NUM_TO_WORD = new Map([...WORD_TO_NUM.entries()].map(([w, n]) => [n, w]));
 
 export const DEFAULT_DISAMBIGUATION_CONFIDENCE = 0.88;
