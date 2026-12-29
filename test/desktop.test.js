@@ -459,3 +459,12 @@ test("the packaged launcher requests desktop mode and npm ships every native bui
     assert.ok(shipped.has(`desktop/${name}`), `package.json files must ship desktop/${name} (required by the Windows build)`);
   }
 });
+
+// Issue #421: the Signal Ribbon must follow the monitor under the pointer, not the primary display.
+test("signal ribbon is placed on the monitor under the pointer, not PrimaryScreen", () => {
+  const ribbonSrc = readFileSync(new URL("../desktop/PulseBar.cs", import.meta.url), "utf8");
+  assert.ok(!ribbonSrc.includes("Screen.PrimaryScreen"), "Signal Ribbon must not place itself on Screen.PrimaryScreen");
+  assert.ok(ribbonSrc.includes("Screen.FromPoint(Cursor.Position).WorkingArea"), "Signal Ribbon must use the working area of the monitor containing the pointer");
+  assert.ok(ribbonSrc.includes("RibbonLogic.PlaceOnArea(area, clampedW, clampedH)"), "ApplyBounds must position the ribbon with the pure RibbonLogic.PlaceOnArea helper");
+  assert.match(ribbonSrc, /public static Point PlaceOnArea\(Rectangle area, int w, int h\)[\s\S]*?x = Math\.Max\(area\.Left, Math\.Min\(x, area\.Right - clampedW\)\);/, "PlaceOnArea must clamp x inside the working area");
+});
