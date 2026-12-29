@@ -82,7 +82,7 @@ Why it meets the bar for this list:
   pass a deterministic risk classifier (`src/risk.js`): read-only commands run,
   anything else asks for approval in the UI, and a blocklist stays blocked even
   if approved. The animation is presentation; it can never approve an action.
-- **Tested and reviewed like software, not a demo.** 1,776 `node:test` cases in 178
+- **Tested and reviewed like software, not a demo.** 1,781 `node:test` cases in 179
   files, CI on Node 22 and 24 plus a Windows job, CodeQL, and a nightly audit of
   the guard rails. MIT licensed.
 - **Honest about limits.** The README states which surfaces are previews, that
@@ -104,7 +104,7 @@ section or install value if you'd prefer it elsewhere.
 > now returns 404 (verified 2026-12-25). The live, actively maintained successor
 > with the same structure is `alantriesagain/awesome-local-first`; entries and
 > placement below were re-verified against its current README and CONTRIBUTING
-> (format `- [**Name**](url) - description`, alphabetical, license noted).
+> (format: bold linked name, hyphen, description; alphabetical, license noted).
 
 Bullet format, section **Productivity & Knowledge Management**. No `CONTRIBUTING.md` in that repo, so the safest rule is: match
 the neighbouring lines exactly.
@@ -131,7 +131,7 @@ Quasnooze is a local-first personal assistant. Conversations, memory, reminders,
 schedules and settings are files on the machine running it, and Ollama is the
 default reasoning provider; cloud models, browser speech and chat channels are
 opt-in with separate boundaries. It is Node 22+ with **zero runtime
-dependencies**, MIT licensed, and tested with 1,776 `node:test` cases.
+dependencies**, MIT licensed, and tested with 1,781 `node:test` cases.
 
 The part that seemed relevant to this list: the local/tool boundary is explicit
 rather than implied. Read-only shell commands run, anything else requires

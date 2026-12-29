@@ -19,8 +19,8 @@ Why it meets the bar for this list:
   pass a deterministic risk classifier (`src/risk.js`): read-only commands run,
   anything else asks for approval in the UI, and a blocklist stays blocked even
   if approved. The animation is presentation; it can never approve an action.
-- **Tested and reviewed like software, not a demo.** 1,776 `node:test` cases in
-  178 files, CI on Node 22 and 24 plus a Windows job, CodeQL, and a nightly
+- **Tested and reviewed like software, not a demo.** 1,781 `node:test` cases in
+  179 files, CI on Node 22 and 24 plus a Windows job, CodeQL, and a nightly
   audit of the guard rails. MIT licensed.
 - **Honest about limits.** The README states which surfaces are previews, that
   the voice visual is a canvas signal rather than a 3D avatar, that local does
