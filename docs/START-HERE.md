@@ -16,20 +16,22 @@ What makes it not-another-chat-UI is one design decision repeated everywhere:
 
 > **It is built to be caught being wrong.**
 
-Every action that changes something is classified before it runs, previewed before you approve it,
-and then **read back afterwards** and marked `verified`, `contradicted`, or honestly `unverified`. A
-reply that claims success without evidence is flagged by the product, not just by a test.
+Actions that can change something are classified before they run; those allowed to proceed are previewed
+before you approve them. Supported actions are then **read back afterwards** and marked `verified`,
+`contradicted`, or honestly `unverified`. A reply that claims success without evidence is flagged by the
+product, not just by a test.
 
-**What it is not:** not a cloud service, not a sandbox (JavaScript tools run with your privileges),
-not encrypted at rest yet ([issue #318](https://github.com/Quasynvo/Quasnooze/issues/318)), and not a
-finished product — the Windows voice host and the browser conversation experience are previews.
+**What it is not:** not a cloud service by default, not a sandbox (JavaScript tools run with your
+privileges), and not a finished product — the Windows voice host and the browser conversation
+experience are previews. Personal state is plaintext by default; optional AES-256-GCM encryption
+at rest is available (see below).
 
 ---
 
 ## Why it is different — four claims, each with its receipt
 
 Every row links to the command that re-measures it. Nothing here is a marketing number; the numbers
-live in [the README](../README.md#performance) and [docs/RESULTS.md](RESULTS.md), where a test fails
+live in [the README](../README.md#benchmarks) and [docs/RESULTS.md](RESULTS.md), where a test fails
 the build if they drift.
 
 | Claim | Why it is unusual | Prove it |
@@ -39,10 +41,10 @@ the build if they drift.
 | **Actions are verified, not asserted** | File writes, tasks, reminders and calculations are read back and marked `verified` / `contradicted` / `unverified`; a contradiction is surfaced, never paraphrased away | `node --test test/verify.test.js` |
 | **Published numbers are guarded** | The README's measured table is re-measured by CI; a stale number fails the build instead of sitting there looking measured | `npm run bench:check` |
 
-Three more that are hard to find in one place: **zero runtime dependencies** (plain Node.js, nothing
-to audit), **every network feature is separate and opt-in** (cloud model, web search, browser speech,
-each chat channel), and **the failures are published next to the wins** — see
-[where Quasnooze loses](../README.md#where-quasnooze-loses--kept-in-the-readme-on-purpose).
+Three more that are hard to find in one place: **no required runtime dependencies** (plain Node.js;
+optional WhatsApp and QR integrations are declared separately), **every network feature is separate
+and opt-in** (cloud model, web search, browser speech, each chat channel), and **the failures are
+published next to the wins** — see [status and limitations](../README.md#status-and-limitations).
 
 ---
 
@@ -148,12 +150,13 @@ This repository would rather lose a user at the door than mislead one across it.
   full-duplex research systems. Scored honestly in [COMPETITIVE-FRONTIER.md](COMPETITIVE-FRONTIER.md).
 - **Speech on numbers and names** is the weakest measured condition; most remaining errors are wrong
   digits in the transcript itself, which no router can recover.
-- **Nothing is encrypted at rest yet** — the data directory is owner-only (`0600`) but plaintext.
-  [Issue #318](https://github.com/Quasynvo/Quasnooze/issues/318) is the fix, and until it ships this
-  project does not get to use the word "encrypted".
+- **Encryption at rest is opt-in** — personal stores are plaintext by default. AES-256-GCM
+  encryption can be enabled with `QUASNOOZE_ENCRYPT_AT_REST=on`; see `.env.example` for key handling
+  and migration. Owner-only permissions do not make plaintext files encrypted.
 - **OS control is Windows-only**, through the companion. Linux and macOS get the assistant, not the
   laptop control.
-- **It is a preview.** No npm release is published; use the Git checkout.
+- **It is a preview.** The npm package is published, but native Windows voice and physical-hardware
+  acceptance remain previews; use the release notes and hardware report for current status.
 
 ## Where everything else lives
 

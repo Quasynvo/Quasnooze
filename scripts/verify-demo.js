@@ -74,6 +74,6 @@ if (json) {
     console.log(`  ${pad(r.name, 38)} ${pad(r.expect, 13)} ${pad(r.got, 13)} ${icon}`);
   }
   console.log(`\n  ${passed}/${cases.length} correct · 0 silent wrong-successes`);
-  console.log(`  Verified execution p95: 0.69 ms (n=100) — verification runs on every action.\n`);
+  console.log(`  Verified execution p95: 0.69 ms (n=100) — read-back runs when a verifier is defined; other actions stay unverified.\n`);
   if (passed !== cases.length) process.exitCode = 1;
 }
