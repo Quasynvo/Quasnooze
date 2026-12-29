@@ -29,6 +29,7 @@
  * Usage:
  *   node scripts/evaluate-speech.js           # markdown report
  *   node scripts/evaluate-speech.js --json    # machine-readable
+ *   node scripts/evaluate-speech.js --help    # usage
  */
 import { readFile } from "node:fs/promises";
 import { matchFastIntent } from "../src/fast-path.js";
@@ -397,9 +398,31 @@ export async function speechBaseline() {
 
 /* ─────────────────────────────────── CLI ───────────────────────────────── */
 
+function printHelp() {
+  console.log(`Usage: node scripts/evaluate-speech.js [options]
+       npm run speech -- [options]
+
+Evaluate the synthetic speech corpus offline: word error rate and command
+accuracy over hand-authored text hypotheses scored by the shipped router.
+Synthetic text hypotheses do not measure microphone quality.
+
+Options:
+  --json             Output the report as JSON (default: markdown report)
+  -h, --help         Show this help message and exit
+
+Examples:
+  node scripts/evaluate-speech.js
+  node scripts/evaluate-speech.js --json`);
+}
+
 const invokedDirectly = process.argv[1] && process.argv[1].endsWith("evaluate-speech.js");
 if (invokedDirectly) {
-  const json = new Set(process.argv.slice(2)).has("--json");
+  const args = new Set(process.argv.slice(2));
+  if (args.has("--help") || args.has("-h")) {
+    printHelp();
+    process.exit(0);
+  }
+  const json = args.has("--json");
   try {
     const report = await evaluateSpeech();
     console.log(json ? JSON.stringify(report, null, 2) : renderSpeechEvaluation(report));
