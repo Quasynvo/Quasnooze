@@ -269,12 +269,65 @@ function escapeRegExp(value) {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+const DURATION_UNIT_WORDS = new Map([
+  ["s", "seconds"], ["sec", "seconds"], ["secs", "seconds"], ["second", "seconds"], ["seconds", "seconds"],
+  ["m", "minutes"], ["min", "minutes"], ["mins", "minutes"], ["minute", "minutes"], ["minutes", "minutes"],
+  ["h", "hours"], ["hr", "hours"], ["hrs", "hours"], ["hour", "hours"], ["hours", "hours"],
+]);
+
+function durationUnit(token) {
+  const word = String(token || "").toLowerCase();
+  const canonical = DURATION_UNIT_WORDS.get(word);
+  return canonical ? { word, canonical } : null;
+}
+
+function durationUnitInText(text) {
+  const match = /\b(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours)\b/i.exec(String(text || ""));
+  return durationUnit(match?.[1]);
+}
+
+/** A cancellation in any clause wins over a number mentioned elsewhere. */
+function hasCancellationClause(clauses) {
+  return clauses.some((tokens) => {
+    const phrase = tokens.join(" ");
+    return /^(?:please\s+)?(?:cancel|stop|forget)\b/.test(phrase)
+      || /\b(?:and|but|then)\s+(?:please\s+)?(?:cancel|stop|forget)\b/.test(phrase);
+  });
+}
+
+function voiceIntentKind(text) {
+  const clean = String(text || "").toLowerCase();
+  if (/\b(?:remind|reminder)\b/.test(clean)) return "reminder";
+  if (/\b(?:timer|alarm)\b/.test(clean)) return "timer";
+  if (/\b(?:call|dial)\b/.test(clean)) return "call";
+  if (/\b(?:send|text|message|email)\b/.test(clean)) return "message";
+  if (/\b(?:delete|remove)\b/.test(clean)) return "delete";
+  if (/\b(?:pay|buy|transfer|order)\b/.test(clean)) return "purchase";
+  return "unknown";
+}
+
+/** Explicit imperative commands are new intent, not answers to a question. */
+function isNewCommandReply(text, pending) {
+  const clean = String(text || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const isCommand = /^(?:(?:please|actually|yes|yeah|yep|no|nope|i said)\s+)*(?:set|start|create|add|schedule|remind|call|dial|send|text|message|email|delete|remove|pay|buy|transfer|order|timer|reminder|alarm)\b/.test(clean);
+  if (!isCommand) return false;
+  const replyIntent = voiceIntentKind(clean);
+  const pendingIntent = voiceIntentKind(pending?.originalText);
+  // A repeated command for the same intent can correct its duration. A
+  // different intent, or an explicit "different/new/another" command, supersedes.
+  return replyIntent === "unknown" || replyIntent !== pendingIntent || /\b(?:different|new|another)\b/.test(clean);
+}
+
 /**
  * Build the corrected sentence for a replacement number ("make it twenty"
  * against a 15/50 clarification): find the one numeric slot in the original
  * utterance (digit or word form of a candidate value) and substitute.
  */
-function buildCorrectedText(pending, replacementValue) {
+function buildCorrectedText(pending, replacementValue, replacementUnit = null) {
   const original = String(pending.originalText || "");
   if (!original) return null;
   const spans = new Map();
@@ -294,7 +347,11 @@ function buildCorrectedText(pending, replacementValue) {
   }
   if (spans.size !== 1) return null;
   const [[start, end]] = [...spans.values()];
-  return `${original.slice(0, start)}${replacementValue}${original.slice(end)}`;
+  const originalUnit = /^\s+(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours)\b/i.exec(original.slice(end));
+  if (replacementUnit && !originalUnit) return null;
+  const replaceEnd = replacementUnit && originalUnit ? end + originalUnit[0].length : end;
+  const replacement = replacementUnit ? `${replacementValue} ${replacementUnit.word}` : String(replacementValue);
+  return `${original.slice(0, start)}${replacement}${original.slice(replaceEnd)}`;
 }
 
 /**
@@ -317,12 +374,19 @@ export function resolveDisambiguationReply(pending, replyText) {
   if (!tokens.length) return { status: "unmatched", reask: false };
   const joined = tokens.join(" ");
 
+  // A cancellation anywhere in the reply takes precedence over candidate
+  // mentions (for example, "not fifteen, cancel").
+  if (hasCancellationClause(clauses)) return { status: "cancelled" };
+
   if (/^(no|nope|cancel|stop|nevermind|never mind|forget it|forget that|neither|neither one|none|none of them|cancel it|cancel that)$/.test(joined)) {
     return { status: "cancelled" };
   }
   // Keep the branch's explicit refusal phrases ("forget the timer",
   // "cancel that timer", …) without executing the pending action.
   if (/^(cancel|stop|forget)\b/.test(joined)) return { status: "cancelled" };
+  if (/\b(?:maybe|perhaps|possibly|unsure|probably)\b|\b(?:i think|i guess|i suppose|i believe|not sure|not certain|dont know|do not know)\b/.test(joined)) {
+    return { status: "unmatched", reask: true };
+  }
 
   // Low-confidence confirm/cancel pendings: affirmation resolves the original,
   // a fresh multi-word utterance replaces it, "not that" cancels.
@@ -342,31 +406,52 @@ export function resolveDisambiguationReply(pending, replyText) {
     return { status: "unmatched", reask: true };
   }
 
+  // An imperative new command must supersede the pending question, even if
+  // it contains one of the offered numbers. Low-confidence pendings retain
+  // their explicit replacement behavior above.
+  if (isNewCommandReply(replyText, pending)) return { status: "unmatched", reask: false };
+
   // Collect mentions: candidate picks (positive/negated), ordinals, and
   // brand-new numbers that could correct the original utterance.
   const positive = new Set();
+  const positiveClauseIndexes = new Set();
   const negated = new Set();
   const replacements = new Set();
+  const positiveUnits = new Map();
+  const negatedUnits = new Map();
+  const replacementUnits = new Map();
   let sawNegation = false;
+  let sawNumber = false;
+  let sawDurationUnit = false;
 
   const candidateIndexForValue = (value) =>
     pending.candidates.findIndex((c) => /^\d+$/.test(String(c?.value ?? "")) && Number(c.value) === value);
 
-  for (const clauseTokens of clauses) {
+  for (const [clauseIndex, clauseTokens] of clauses.entries()) {
     for (let i = 0; i < clauseTokens.length;) {
       const negatedMention = isNegatedMention(clauseTokens, i);
       if (negatedMention) sawNegation = true;
       const parsed = numberAtTokens(clauseTokens, i);
       if (parsed) {
+        sawNumber = true;
+        const unit = durationUnit(clauseTokens[i + parsed.length]);
+        if (unit) sawDurationUnit = true;
         const ci = candidateIndexForValue(parsed.value);
-        if (ci >= 0) (negatedMention ? negated : positive).add(ci);
-        else if (!negatedMention) replacements.add(parsed.value);
+        if (ci >= 0) {
+          (negatedMention ? negated : positive).add(ci);
+          if (!negatedMention) positiveClauseIndexes.add(clauseIndex);
+          if (unit) (negatedMention ? negatedUnits : positiveUnits).set(ci, unit);
+        } else if (!negatedMention) {
+          replacements.add(parsed.value);
+          if (unit) replacementUnits.set(parsed.value, unit);
+        }
         i += parsed.length;
         continue;
       }
       const ordinal = ORDINAL_INDEX.get(clauseTokens[i]);
       if (ordinal !== undefined && pending.candidates[ordinal]) {
         (negatedMention ? negated : positive).add(ordinal);
+        if (!negatedMention) positiveClauseIndexes.add(clauseIndex);
         i += 1;
         // "the second one": the trailing "one" is part of the ordinal phrase,
         // not the number 1 competing as a replacement value.
@@ -376,6 +461,19 @@ export function resolveDisambiguationReply(pending, replyText) {
       i += 1;
     }
   }
+
+  const hasUnitOnlyReply = !sawNumber && tokens.some((token) => durationUnit(token) && !ORDINAL_INDEX.has(token));
+  if ((sawDurationUnit && !sawNumber) || hasUnitOnlyReply) return { status: "unmatched", reask: true };
+  const unitMentions = [...positiveUnits.values(), ...negatedUnits.values(), ...replacementUnits.values()];
+  const unitConflict = new Set(unitMentions.map((unit) => unit.canonical)).size > 1;
+  const originalUnit = durationUnitInText(pending.originalText);
+  const negatedUnitChanged = [...negatedUnits.values()].some((unit) =>
+    !originalUnit || unit.canonical !== originalUnit.canonical);
+  if (unitConflict || negatedUnitChanged) return { status: "unmatched", reask: true };
+  const contradictoryRefusal = clauses.some((clauseTokens, clauseIndex) =>
+    /^(?:no|nope|not|never)$/.test(clauseTokens.join(" "))
+    && [...positiveClauseIndexes].some((positiveIndex) => positiveIndex < clauseIndex));
+  if (contradictoryRefusal) return { status: "unmatched", reask: true };
 
   // Contradictory mentions of the same candidate ("fifteen, not fifteen"):
   // never guess — re-ask.
@@ -388,9 +486,21 @@ export function resolveDisambiguationReply(pending, replyText) {
     candidate.value === "cancel"
       ? { status: "cancelled" }
       : { status: "resolved", text: candidate.resolvedText, selected: candidate };
+  const resolvedWithUnit = (candidate, unit) => {
+    if (!unit) return resolved(candidate);
+    const corrected = buildCorrectedText(pending, candidate.value, unit);
+    if (!corrected) return { status: "unmatched", reask: true };
+    return {
+      status: "resolved",
+      text: corrected,
+      selected: { ...candidate, resolvedText: corrected, corrected: true },
+    };
+  };
 
   if (positive.size === 1 && replacements.size === 0 && !contradicted) {
-    return resolved(pending.candidates[[...positive][0]]);
+    const index = [...positive][0];
+    const candidate = pending.candidates[index];
+    return positiveUnits.has(index) ? resolvedWithUnit(candidate, positiveUnits.get(index)) : resolved(candidate);
   }
   if (positive.size === 0 && negated.size > 0 && replacements.size === 0 && !contradicted) {
     const remaining = pending.candidates
@@ -401,7 +511,7 @@ export function resolveDisambiguationReply(pending, replyText) {
   }
   if (positive.size === 0 && negated.size === 0 && replacements.size === 1 && !contradicted) {
     const [value] = [...replacements];
-    const corrected = buildCorrectedText(pending, value);
+    const corrected = buildCorrectedText(pending, value, replacementUnits.get(value) || null);
     if (corrected) {
       return {
         status: "resolved",
