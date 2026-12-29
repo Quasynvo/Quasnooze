@@ -27,6 +27,7 @@
     "supervise": "node scripts/supervise.js",
     "audit": "node scripts/audit.js",
     "bench": "node scripts/bench.js",
+    "growth:metrics": "node scripts/growth-metrics.js",
     "bench:check": "node scripts/bench.js --check",
     "benchmarks:svg": "node scripts/benchmarks-svg.js",
     "benchmarks:svg:check": "node scripts/benchmarks-svg.js --check",

@@ -1,1 +1,27 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Quasynvo orbital Q logo"><image width="512" height="512" href="apple-touch-icon.png"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+  <title id="title">Quasnooze mark</title>
+  <desc id="desc">A violet crescent moon with three signal arcs, on deep navy.</desc>
+  <defs>
+    <linearGradient id="moon" x1="0" y1="0" x2="0.7" y2="1">
+      <stop offset="0" stop-color="#6d28d9"/>
+      <stop offset="0.55" stop-color="#9333ea"/>
+      <stop offset="1" stop-color="#c084fc"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="110" fill="#120d2f"/>
+  <!-- crescent: outer arc left, inner arc back up -->
+  <path d="M338,108 A171,171 0 1,0 338,404 A150,150 0 1,1 338,108 Z"
+        fill="url(#moon)" stroke="#ddd6fe" stroke-width="5" stroke-linejoin="round"/>
+  <!-- signal arcs centred on the crescent -->
+  <g fill="none" stroke="#e9d5ff" stroke-width="17" stroke-linecap="round">
+    <path d="M327,178 A108,108 0 0 1 327,334"/>
+    <path d="M348,157 A138,138 0 0 1 348,355"/>
+    <path d="M369,135 A168,168 0 0 1 369,377"/>
+  </g>
+  <!-- cyan tips on the lower ends, as in the raster mark -->
+  <g fill="none" stroke="#22d3ee" stroke-width="17" stroke-linecap="round">
+    <path d="M345,310 A108,108 0 0 1 327,334"/>
+    <path d="M371,325 A138,138 0 0 1 348,355"/>
+    <path d="M397,340 A168,168 0 0 1 369,377"/>
+  </g>
+</svg>

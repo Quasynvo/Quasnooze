@@ -7,6 +7,9 @@ states; `assets/verify-demo.gif` is a scripted terminal). Record the sequence
 below on a real machine with the real app, then replace the placeholder block
 in `README.md`.
 
+Timed execution sheet (captions, voiceover lines, export checklist):
+[docs/submissions/demo-recording-script.md](submissions/demo-recording-script.md) (issue #497).
+
 ## Setup
 
 - Fresh checkout or npm install; `quasnooze verify` passes first.

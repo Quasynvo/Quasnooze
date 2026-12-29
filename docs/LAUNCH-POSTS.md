@@ -86,7 +86,7 @@ wrong-successes, and it runs with no model at all:
 
 Also: approval previews for anything state-changing (voice "yes" can't
 approve), cited local document search, reminders/schedules on disk,
-1,776 tests in CI.
+1,781 tests in CI.
 
 Limits up front: engineering preview, plaintext state by default
 (optional encryption), no OS sandbox — read the README's limitations
@@ -177,7 +177,7 @@ as Contradicted.]
 
 Everything in the clip is reproducible: `quasnooze verify` injects 20
 lying-tool faults and classifies them; the full regression suite is
-1,776 tests. I'd love your hardest questions, especially on where
+1,781 tests. I'd love your hardest questions, especially on where
 independent read-back isn't possible.
 ```
 
@@ -251,7 +251,7 @@ New project in the space: **Quasnooze** — local-first assistant
 (Node.js, zero runtime deps, MIT) that verifies tool results by reading
 them back (Verified / Contradicted / Unverified) instead of trusting
 return values. Ollama-default, approval previews for state changes,
-1,776 tests, and a no-model `quasnooze verify` proof you can rerun.
+1,781 tests, and a no-model `quasnooze verify` proof you can rerun.
 
 Engineering preview; limitations are in the README. Would value
 sceptical questions more than stars:

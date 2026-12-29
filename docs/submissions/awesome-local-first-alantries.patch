@@ -1,0 +1,12 @@
+diff --git a/README.md b/README.md
+index 7814945..389e466 100644
+--- a/README.md
++++ b/README.md
+@@ -104,6 +104,7 @@ Local-first software prioritizes local data storage and processing while enablin
+ - [**Rhizo**](https://rhizo.agentsmesh.app/en) - Local-first PDF, EPUB, and Markdown reading workspace with multi-parent concept maps, exact source backlinks, and built-in spaced repetition across Apple, Android, HarmonyOS, and Windows. Data stays on-device with no account required and optional iCloud, WebDAV, or S3 sync. (proprietary, freemium)
+ - [**Ripple**](https://ripplefocus.github.io/en/) - Local-only focus and parental control for Android and iOS 16+. Blocks short-video feeds while keeping chat. Parent unlock codes and anti-uninstall. No account, no cloud. Free APK/IPA.
+ - [**Orkas**](https://github.com/Orkas-AI/Orkas) - Open-source desktop AI workforce where a Commander coordinates specialist agents through one chat while conversations, files, agent configuration, and model keys stay on-device
++- [**Quasnooze**](https://github.com/Quasynvo/Quasnooze) - Local-first personal AI assistant with a local Ollama default, on-disk conversation state and an explicit approval gate for shell and file tools. (MIT)
+ - [**ResumeForge**](https://github.com/magicapple123/ResumeForge) - Local-first AI job-hunting suite: resume generation, job/application tracking, and interview prep. SQLite storage, no cloud, no account (MIT)
+ - [**ScopeForge**](https://scopeforge.app/) - Open-source, offline-ready B2B scope, proposal, invoice, and client portal suite with 150 templates and 152 global currencies. Runs entirely locally in the browser or as a standalone single-file HTML bundle with optional BYOK sync. (MIT)
+ - [**Notesnook**](https://github.com/streetwriters/notesnook) - Privacy-focused, end-to-end encrypted note-taking app

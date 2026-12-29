@@ -43,8 +43,10 @@ A launch only works if a visitor who arrives can convert in 10 seconds.
   `DEMO RECORDING PLACEHOLDER` block in `README.md`. A scripted GIF is
   honest but cannot travel like a real catch moment — this is the single
   highest-leverage asset left.
+- [x] ✅ **Social preview image prepared** — `assets/social-preview.png`
+  (1280×640, banner centred on the badge background colour).
 - [ ] 🔒 **Repo social preview** — Settings → General → Social preview →
-  upload `assets/banner.png` (makes every future share render a card).
+  upload `assets/social-preview.png` (makes every future share render a card).
 - [ ] 🔒 **Repo topics refresh** (Settings gear → About, or API `PUT
   /repos/Quasynvo/Quasnooze/topics`, max 20) — swap the two weakest
   current topics (`web-audio-api`, `audio-visualizer`) for the two
@@ -61,15 +63,21 @@ A launch only works if a visitor who arrives can convert in 10 seconds.
   Verbatim opening posts are in [LAUNCH-POSTS.md](LAUNCH-POSTS.md#appendix--discussion-seed-posts-paste-verbatim):
   one Announcement ("Welcome — start here"), one Q&A ("How to get help"),
   one Show-and-tell ("Show a verified task — or a caught lie").
-- [ ] 🔒 **Publish the 10 Developer Series gists** — restore bundles, then
+- [ ] 🔒 **Publish the 10 Developer Series gists** — **deferred by owner
+  decision (2026-12-25); revisit after the awesome-list submissions.** Restore bundles, then
   `scripts/publish-gists.sh` with a gist-scoped `gh` login (see
   [DISTRIBUTION-DRAFTS.md](DISTRIBUTION-DRAFTS.md)). Paste the printed
   URLs back into that file before linking them anywhere.
-- [ ] 🔒 **Submit the 3 awesome-list PRs**, spaced days apart, exactly as
-  written in [AWESOME-LISTS.md](AWESOME-LISTS.md) (entries and PR bodies
-  are already drafted and lint-checked; the npm install value and test
-  counts there were re-verified against the live registry/README when
-  this plan landed). Needs a token with public-repo write access.
+- [x] ✅ **Awesome-list patches prebuilt** — one-line patches + PR bodies
+  for all three lists in [docs/submissions/](submissions/README.md),
+  generated from fresh clones 2026-12-25 (Awesome-Ollama entry passes
+  its `lint.py`, 0 errors). Note list 2's target changed:
+  `royalpinto007/awesome-local-first` is gone (404); the patch targets
+  the live successor `alantriesagain/awesome-local-first`.
+- [ ] 🔒 **Submit the 3 awesome-list PRs**, spaced days apart, by applying
+  the prebuilt patches in [docs/submissions/](submissions/README.md)
+  (or the equivalent manual steps in [AWESOME-LISTS.md](AWESOME-LISTS.md)).
+  Needs a token with public-repo write access.
 
 ## Phase 1 — launch week (days 1–7 after the demo recording)
 
@@ -112,9 +120,11 @@ are results to quote. Copy for all of these is in
   (each directory lists what the server actually exposes — tools,
   transports, approval model — no capability claims beyond
   [CAPABILITIES.json](CAPABILITIES.json)).
-- [ ] 🔒 **Comparison/SEO pages** (tracked in issue #446): queries like
-  "local-first AI assistant", "Ollama assistant", "agent that verifies
-  its work". Every number links to [RESULTS.md](RESULTS.md) methods.
+- [x] ✅ **SEO content map** — [docs/SEO-CONTENT-MAP.md](SEO-CONTENT-MAP.md)
+  maps each long-tail query (#446) to its landing page or tracking issue.
+- [ ] 🔒 **Comparison/SEO pages** as their map rows graduate: every number
+  links to [RESULTS.md](RESULTS.md) methods; planned features stay
+  unclaimed until they ship.
 - [ ] 🔒 **Weekly community ritual** — answer Discussions Q&A, greet
   first-time PR authors (the Welcome workflow greets first-timers on
   PRs/issues; check it is actually firing after the Actions-policy fix),
