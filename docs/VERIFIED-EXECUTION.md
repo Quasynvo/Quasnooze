@@ -6,7 +6,7 @@ file that was nearly written. OpenAdapt is the one project in this category that
 took the obvious next step — read the result back from the system of record —
 and it does that inside a hand-recorded program.
 
-Here it is per action, in a conversation, with the result carried into the reply.
+Here is how supported actions are checked in a conversation, with the result carried into the reply.
 
 ```bash
 node --test test/verify.test.js   # the fault-injection suite
@@ -82,8 +82,8 @@ verified at all (`ok:false` is already the honest record).
 | arithmetic recomputation | 0.00 ms | 0.02 ms | 100 |
 
 The `skill-02` contract allowed 50 ms p95. The measurement is two orders of
-magnitude inside it, which is why verification runs on every action rather than
-on a sample.
+magnitude inside it, which is why read-back verification runs whenever a verifier
+is defined rather than on a sample; actions without one remain unverified.
 
 ## 5. Where the contradiction goes
 
