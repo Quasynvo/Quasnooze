@@ -28,7 +28,8 @@ test("fetchGrowth maps GitHub + npm shapes (subscribers_count is watchers)", asy
   const calls = [];
   const fakeFetch = async (url) => {
     calls.push(url);
-    if (url.includes("api.github.com")) {
+    const parsed = new URL(url);
+    if (parsed.hostname === "api.github.com") {
       return { ok: true, status: 200, json: async () => ({ stargazers_count: 42, subscribers_count: 7, watchers_count: 42, forks_count: 3 }) };
     }
     return { ok: true, status: 200, json: async () => ({ downloads: 1234, package: "@quasynvo/quasnooze" }) };
