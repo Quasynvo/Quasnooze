@@ -279,7 +279,7 @@ test("P1 #410: DesktopRuntime re-asks contradictory replies and honors correctio
   assert.equal(agentTexts.length, 0, "contradictory reply must not execute a guess");
   assert.ok(rt.pendingClarification, "pending clarification survives a re-ask");
 
-  r = await speak("not 4417", 0.95);
+  await speak("not 4417", 0.95);
   assert.equal(agentTexts.at(-1), "call 4471");
   assert.equal(rt.pendingClarification, null);
 
