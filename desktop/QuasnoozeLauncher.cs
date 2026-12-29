@@ -34,6 +34,7 @@ namespace QuasnoozeLauncher
         private static string _workspaceDir;
         private static readonly object LogLock = new object();
         private static volatile bool _shuttingDown;
+        private static volatile bool _stoppingNode;
 
         [STAThread]
         static int Main(string[] args)
@@ -276,17 +277,42 @@ namespace QuasnoozeLauncher
                 psi.EnvironmentVariables["QUASNOOZE_DATA"] = _dataDir;
                 psi.EnvironmentVariables["PINCH_WORKSPACE"] = _workspaceDir;
                 psi.EnvironmentVariables["QUASNOOZE_WORKSPACE"] = _workspaceDir;
-                psi.EnvironmentVariables["PINCH_KEY"] = "";
+                // Respect an operator-provided key (parity with scripts/desktop.js,
+                // which never touches PINCH_KEY); only clear when unset so config
+                // generates the per-boot desktop key.
+                if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("PINCH_KEY")))
+                {
+                    psi.EnvironmentVariables["PINCH_KEY"] = "";
+                }
                 psi.EnvironmentVariables["QUASNOOZE_PACKAGED_UNSIGNED"] = "1";
+                // Parity with scripts/desktop.js: without desktop mode the server
+                // binds 0.0.0.0 with no generated auth key and never starts the
+                // native companion (src/index.js gates it on desktopRequested).
+                psi.EnvironmentVariables["QUASNOOZE_DESKTOP"] = "1";
+                psi.EnvironmentVariables["PINCH_DESKTOP"] = "1";
                 // Default to mock mode ONLY if user hasn't set an explicit provider?
                 // Keep default ollama so real Ollama works automatically; deterministic routes work without a model.
 
                 _nodeProcess = new Process { StartInfo = psi, EnableRaisingEvents = true };
                 _nodeProcess.OutputDataReceived += (s, e) => { if (!string.IsNullOrEmpty(e.Data)) Log("[server] " + e.Data); };
                 _nodeProcess.ErrorDataReceived += (s, e) => { if (!string.IsNullOrEmpty(e.Data)) Log("[server:err] " + e.Data); };
+                _stoppingNode = false;
                 _nodeProcess.Start();
                 _nodeProcess.BeginOutputReadLine();
                 _nodeProcess.BeginErrorReadLine();
+                _nodeProcess.Exited += (s, e) =>
+                {
+                    if (_shuttingDown || _stoppingNode) return;
+                    int code = -1;
+                    try { var proc = s as Process; if (proc != null) code = proc.ExitCode; } catch { }
+                    Log("Node server exited unexpectedly (code " + code + ").");
+                    try
+                    {
+                        if (_tray != null) _tray.Text = "Quasnooze — stopped unexpectedly";
+                        if (_tray != null) _tray.ShowBalloonTip(5000, "Quasnooze", "The local assistant stopped unexpectedly. Right-click the tray icon and choose Restart Assistant, or reopen Quasnooze.", ToolTipIcon.Error);
+                    }
+                    catch { }
+                };
                 Log("Started bundled Node server PID=" + _nodeProcess.Id + " port=" + _port);
                 return true;
             }
@@ -475,6 +501,7 @@ namespace QuasnoozeLauncher
             {
                 if (_nodeProcess != null && !_nodeProcess.HasExited)
                 {
+                    _stoppingNode = true;
                     int pid = _nodeProcess.Id;
                     Log("Stopping Node server process tree PID=" + pid);
                     try

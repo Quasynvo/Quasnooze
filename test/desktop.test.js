@@ -432,3 +432,30 @@ test("a native request carries the five-stage clock, so its turn records every k
   }
   assert.ok(Number.isFinite(received.stageAnchor), "the anchor is what firstTokenMs is measured from");
 });
+
+test("the packaged launcher requests desktop mode and npm ships every native build source", () => {
+  // scripts/desktop.js sets both variables before importing src/index.js;
+  // the packaged Quasnooze.exe launcher must reach the same state, or
+  // src/index.js never starts the companion and config binds 0.0.0.0
+  // with an empty auth key.
+  const launcher = readFileSync(new URL("../desktop/QuasnoozeLauncher.cs", import.meta.url), "utf8");
+  assert.ok(launcher.includes('EnvironmentVariables["QUASNOOZE_DESKTOP"] = "1"'), "launcher must set QUASNOOZE_DESKTOP=1");
+  assert.ok(launcher.includes('EnvironmentVariables["PINCH_DESKTOP"] = "1"'), "launcher must set PINCH_DESKTOP=1 (legacy alias config still reads)");
+  assert.ok(launcher.includes('Environment.GetEnvironmentVariable("PINCH_KEY")'), "launcher must respect an operator-provided PINCH_KEY instead of clobbering it");
+
+  // Every source the Windows build scripts compile or stage must be in the
+  // npm `files` allowlist, or a package-based build cannot compile the
+  // companion (windows.ps1 compiles PulseBar.cs; the installer build
+  // compiles QuasnoozeLauncher.cs and embeds quasnooze.ico).
+  const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  const shipped = new Set(pkg.files);
+  const windowsPs1 = readFileSync(new URL("../desktop/windows.ps1", import.meta.url), "utf8");
+  const buildScript = readFileSync(new URL("../scripts/build-windows-installer.ps1", import.meta.url), "utf8");
+  const required = new Set();
+  for (const [, name] of windowsPs1.matchAll(/Join-Path \$PSScriptRoot '([^']+)'/g)) required.add(name);
+  for (const [, name] of buildScript.matchAll(/desktop\\([\w.\-]+)/g)) required.add(name);
+  assert.ok(required.has("PulseBar.cs") && required.has("QuasnoozeLauncher.cs"), "test setup: build scripts must name the native sources");
+  for (const name of required) {
+    assert.ok(shipped.has(`desktop/${name}`), `package.json files must ship desktop/${name} (required by the Windows build)`);
+  }
+});

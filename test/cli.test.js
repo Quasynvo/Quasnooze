@@ -74,7 +74,7 @@ function checkPackage(pack) {
   // Every statically dispatched CLI script must exist in the packed artifact.
   const entry = readFileSync(bin, 'utf8');
   for (const [, target] of entry.matchAll(/run\("([^"]+)"/g)) assert.ok(paths.includes(target), `missing CLI target: ${target}`);
-  for (const target of ['bin/quasnooze.js', 'src/config.js', 'public/index.html', 'desktop/windows.ps1', 'desktop/Companion.cs', 'desktop/SpeechDoctor.cs', 'desktop/startup.ps1', 'LICENSE', 'README.md']) {
+  for (const target of ['bin/quasnooze.js', 'src/config.js', 'public/index.html', 'desktop/windows.ps1', 'desktop/Companion.cs', 'desktop/PulseBar.cs', 'desktop/QuasnoozeLauncher.cs', 'desktop/quasnooze.ico', 'desktop/SpeechDoctor.cs', 'desktop/startup.ps1', 'LICENSE', 'README.md']) {
     assert.ok(paths.includes(target), `missing runtime file: ${target}`);
   }
 }
