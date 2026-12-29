@@ -24,12 +24,15 @@ public enum RibbonMode {
 
 public static class RibbonLogic {
     // Top-left origin for a ribbon of the given size: centred horizontally on the
-    // working area, 10px below its top edge, and kept fully inside it horizontally.
+    // working area, 10px below its top edge, and kept fully inside it on both axes
+    // (an oversized ribbon pins to the working area's origin corner).
     public static Point PlaceOnArea(Rectangle area, int w, int h) {
         int clampedW = Math.Max(1, w);
+        int clampedH = Math.Max(1, h);
         int x = area.Left + (area.Width - clampedW) / 2;
         int y = area.Top + 10;
         x = Math.Max(area.Left, Math.Min(x, area.Right - clampedW));
+        y = Math.Max(area.Top, Math.Min(y, area.Bottom - clampedH));
         return new Point(x, y);
     }
 
