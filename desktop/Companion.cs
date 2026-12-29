@@ -1271,7 +1271,7 @@ public static class QuasnoozeCompanion {
         for (int i = 0; i < kinds.Length; i++) {
             if (requested[i] != builtin[i]) {
                 string reason = "The selected " + kinds[i] + " engine \"" + requested[i] + "\" is not built into this companion. Install its local sidecar or choose a built-in engine; nothing was silently substituted.";
-                Emit(new { type = "result", id = id, ok = false, text = reason, code = "ENGINE_UNAVAILABLE", data = (object)null });
+                Emit(new { type = "result", id = id, ok = false, text = reason, code = "ENGINE_UNAVAILABLE", data = null });
                 Phase("attention", "Selected " + kinds[i] + " engine unavailable: " + requested[i] + ". Nothing was substituted.");
                 return;
             }
