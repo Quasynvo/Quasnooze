@@ -39,7 +39,7 @@
 
 <table align="center">
 <tr>
-<td align="center" width="25%"><h2>1771</h2><sub><strong>tests passing</strong></sub></td>
+<td align="center" width="25%"><h2>1772</h2><sub><strong>tests passing</strong></sub></td>
 <td align="center" width="25%"><h2>20/20</h2><sub><strong>verification scenarios correct</strong></sub></td>
 <td align="center" width="25%"><h2>4.3 ms</h2><sub><strong>median deterministic turn</strong></sub></td>
 <td align="center" width="25%"><h2>0</h2><sub><strong>telemetry by default</strong></sub></td>
@@ -354,7 +354,7 @@ Read these as seeded, reproducible evaluations: 4.3 ms is the deterministic fast
 | Retrieval — Recall@1 / Recall@5 · MRR@5 | **0.93 / 1.00 · 1.00** | 7 answerable + 3 no-answer queries | `node scripts/evaluate-retrieval.js` |
 | Speech command accuracy — clean / accented / noisy / numbers-&-names | **100% / 75.0% / 66.7% / 70.0%** | 48 synthetic text utterances | `npm run speech` |
 | Physical-microphone acceptance — Windows host | **withheld — not yet run on hardware** | 0 spoken trials | `npm run speech:hardware` |
-| Full regression suite | **1771/1771 passed** | 178 test files, ~44 s | `node --test --test-concurrency=4` |
+| Full regression suite | **1772/1772 passed** | 178 test files, ~44 s | `node --test --test-concurrency=4` |
 
 </details>
 

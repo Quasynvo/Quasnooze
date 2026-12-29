@@ -88,7 +88,7 @@ Node Windows bridge → resident runtime → local fast path / scoped approval /
                 command deck
 ```
 
-- `desktop/Companion.cs`: WinForms widget, tray, local recognition/TTS, fixed native actions and bounded UI Automation grounding. `desktop/ScreenOcr.cs` adds the local in-memory OCR fallback; `desktop/windows.ps1` compiles both; `desktop/startup.ps1` handles the per-user shortcut.
+- `desktop/Companion.cs`: WinForms widget, tray, local recognition/TTS, fixed native actions and bounded UI Automation grounding. `desktop/ScreenOcr.cs` adds the local in-memory OCR fallback; `desktop/PulseBar.cs` is the Signal Ribbon overlay; `desktop/windows.ps1` compiles all of them, and `desktop/QuasnoozeLauncher.cs` is the packaged tray launcher — it spawns the bundled Node runtime with desktop mode enabled (`QUASNOOZE_DESKTOP=1`/`PINCH_DESKTOP=1`, parity with `scripts/desktop.js`), so the installed app starts the resident companion instead of a browser-only server; `desktop/startup.ps1` handles the per-user shortcut.
 - `src/windows-companion.js`: child lifecycle, minimal child environment (no model/messaging credentials), UTF-8 stream decoding, bounded replies and expiring action IDs. Clipboard/URL confirmations are rechecked for expiry before acting.
 - `src/desktop.js`: serial resident request session, bounded file finder, local-model boundary, current-session approval IDs, queued reminders. Disconnect denies a pending desktop approval.
 - `/api/desktop`: authenticated GET snapshot and POST **one** command, control or approval. It cannot start the native host. Cookie-only API authentication remains refused; foreign Origin/Host protections remain in force.

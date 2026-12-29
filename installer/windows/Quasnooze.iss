@@ -53,14 +53,14 @@ Name: "startup"; Description: "Start Quasnooze automatically when I sign in to W
 Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\Quasnooze"; Filename: "{app}\Quasnooze.exe"; IconFilename: "{app}\desktop\quasnooze.ico"; Comment: "Launch Quasnooze local-first assistant"
+Name: "{group}\Quasnooze"; Filename: "{app}\Quasnooze.exe"; Parameters: "--no-browser"; IconFilename: "{app}\desktop\quasnooze.ico"; Comment: "Launch Quasnooze local-first assistant (tray icon; dashboard opens from the tray menu)"
 Name: "{group}\Quasnooze Setup Wizard"; Filename: "{app}\Quasnooze.exe"; IconFilename: "{app}\desktop\quasnooze.ico"
 Name: "{group}\Uninstall Quasnooze"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\Quasnooze"; Filename: "{app}\Quasnooze.exe"; IconFilename: "{app}\desktop\quasnooze.ico"; Tasks: desktopicon
+Name: "{autodesktop}\Quasnooze"; Filename: "{app}\Quasnooze.exe"; Parameters: "--no-browser"; IconFilename: "{app}\desktop\quasnooze.ico"; Tasks: desktopicon
 Name: "{userstartup}\Quasnooze"; Filename: "{app}\Quasnooze.exe"; Parameters: "--no-browser"; IconFilename: "{app}\desktop\quasnooze.ico"; Tasks: startup
 
 [Run]
-Filename: "{app}\Quasnooze.exe"; Description: "Launch Quasnooze now"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\Quasnooze.exe"; Parameters: "--no-browser"; Description: "Launch Quasnooze now (tray icon; dashboard opens from the tray menu)"; Flags: nowait postinstall skipifsilent
 
 [Code]
 procedure StopRunningQuasnooze();
