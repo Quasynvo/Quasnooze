@@ -1,14 +1,21 @@
 <a id="readme-top"></a>
-# Quasnooze
-
-**The local-first AI assistant that checks its work.**
-
-Quasnooze chats, remembers facts, manages tasks and reminders, and works with your files on your own machine. It asks before making changes, and reads results back instead of trusting a tool's say-so.
 
 <p align="center">
-  <a href="https://github.com/Quasynvo/Quasnooze/actions/workflows/ci.yml"><img alt="CI status" src="https://github.com/Quasynvo/Quasnooze/actions/workflows/ci.yml/badge.svg" /></a> <a href="https://www.npmjs.com/package/@quasynvo/quasnooze"><img alt="npm package version" src="https://img.shields.io/npm/v/@quasynvo/quasnooze?style=flat-square&labelColor=060810&color=54e5ff" /></a>
+  <img src="https://raw.githubusercontent.com/Quasynvo/Quasnooze/main/public/apple-touch-icon.png" width="96" alt="Quasnooze signal mark" />
+</p>
+
+<h1 align="center">Quasnooze</h1>
+
+<p align="center"><strong>The local-first AI assistant that checks its work.</strong></p>
+
+<p align="center">Quasnooze chats, remembers facts, manages tasks and reminders, and works with your files on your own machine.<br />It asks before making changes, and reads results back instead of trusting a tool's say-so.</p>
+
+<p align="center">
+  <a href="https://github.com/Quasynvo/Quasnooze"><img alt="GitHub stars" src="https://img.shields.io/github/stars/Quasynvo/Quasnooze?style=flat-square&labelColor=060810&color=54e5ff" /></a> <a href="https://github.com/Quasynvo/Quasnooze/actions/workflows/ci.yml"><img alt="CI status" src="https://github.com/Quasynvo/Quasnooze/actions/workflows/ci.yml/badge.svg" /></a> <a href="https://www.npmjs.com/package/@quasynvo/quasnooze"><img alt="npm package version" src="https://img.shields.io/npm/v/@quasynvo/quasnooze?style=flat-square&labelColor=060810&color=54e5ff" /></a>
   <img alt="Node.js 22 or newer" src="https://img.shields.io/badge/Node.js-22%2B-9b87ff?style=flat-square&labelColor=060810" /> <img alt="No required runtime dependencies" src="https://img.shields.io/badge/runtime%20deps-none%20required-52e5a4?style=flat-square&labelColor=060810" /> <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-54e5ff?style=flat-square&labelColor=060810" /></a>
 </p>
+
+<p align="center">⭐ <a href="https://github.com/Quasynvo/Quasnooze"><strong>Star Quasnooze</strong></a> if it's useful to you — a star helps others discover local-first AI that verifies its work.</p>
 
 > **Engineering preview** · Node.js 22+ · MIT license
 
@@ -21,6 +28,12 @@ Quasnooze chats, remembers facts, manages tasks and reminders, and works with yo
 </p>
 
 *Silent **scripted** preview of the five voice-engine states — not a recording of live speech or tool use. A recorded demo of the full flow (request → action preview → approval → Verified result) does not exist yet; see the [shot list](docs/DEMO-SHOTLIST.md). Meanwhile try the [scripted browser preview](https://quasynvo.github.io/Quasnooze/demo/) — no install, model, or microphone needed.*
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Quasynvo/Quasnooze/main/assets/verify-demo.gif" width="720" alt="Scripted terminal: quasnooze verify injects 20 dishonest-tool faults and classifies each verdict — 20/20 correct, 0 silent wrong-successes" />
+</p>
+
+*Scripted* terminal proof of the catch: `quasnooze verify` injects 20 dishonest-tool faults (dropped writes, corrupted sums like `2+2=5`, truncated reads) and classifies every verdict — 20/20 correct, 0 silent wrong-successes. Scripted faults, real classifier; reproduce it yourself with `quasnooze verify`.
 
 ## Install (3 commands)
 
