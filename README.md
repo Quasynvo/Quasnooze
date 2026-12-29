@@ -38,10 +38,10 @@
 
 <table align="center">
 <tr>
-<td align="center" width="25%"><strong><big>1770</big></strong><br /><sub>tests passing</sub></td>
-<td align="center" width="25%"><strong><big>20/20</big></strong><br /><sub>injected faults caught</sub></td>
-<td align="center" width="25%"><strong><big>4.3 ms</big></strong><br /><sub>median deterministic turn</sub></td>
-<td align="center" width="25%"><strong><big>0</big></strong><br /><sub>telemetry by default</sub></td>
+<td align="center" width="25%"><h2>1771</h2><sub><strong>tests passing</strong></sub></td>
+<td align="center" width="25%"><h2>20/20</h2><sub><strong>injected faults caught</strong></sub></td>
+<td align="center" width="25%"><h2>4.3 ms</h2><sub><strong>median deterministic turn</strong></sub></td>
+<td align="center" width="25%"><h2>0</h2><sub><strong>telemetry by default</strong></sub></td>
 </tr>
 </table>
 
@@ -150,8 +150,16 @@ $ node scripts/verify-demo.js
 ```bash
 git clone https://github.com/Quasynvo/Quasnooze.git
 cd Quasnooze
-npm run demo                  # scripted preview on localhost
-node scripts/verify-demo.js   # 10-second proof: 20/20 faults caught
+
+node scripts/verify-demo.js   # 10-second proof: 20/20 faults caught, no model needed
+npm run demo                  # scripted browser preview on localhost, zero setup
+
+# — or connect a real local AI model (start Ollama first, then uncomment) —
+# npm run setup     # pick model, workspace folder & access key
+# npm run doctor    # verify local setup & model availability
+# npm run brain     # test reasoning + tool calling
+# npm start         # web UI (http://localhost:7777) & channels
+# npm run desktop   # Windows widget; voice starts muted
 ```
 
 > [!IMPORTANT]
@@ -160,14 +168,7 @@ node scripts/verify-demo.js   # 10-second proof: 20/20 faults caught
 <details>
 <summary><strong>Connect a real local AI model (Ollama)</strong></summary>
 
-Start [Ollama](https://ollama.com/) and run:
-
-```bash
-npm run setup     # pick model, workspace folder & access key
-npm run doctor    # verify local setup & model availability
-npm run brain     # test reasoning + tool calling
-npm start         # launch web UI (http://localhost:7777) & channels
-```
+Start [Ollama](https://ollama.com/) locally, uncomment the commands in the block above, and run them in order: `npm run setup` → `npm run doctor` → `npm run brain` → `npm start`.
 
 | Your RAM | Recommended model | Approx. download |
 |---|---|---:|
@@ -192,6 +193,21 @@ npm start         # launch web UI (http://localhost:7777) & channels
 1. **Route.** Fast deterministic intents handle time, math, memory, tasks, and reminders — in English, Tamil, and Hindi (native script and Tanglish/Hinglish) — in **4.3 ms median**. Everything else goes to your model.
 2. **Approve.** Read-only commands such as `ls`, `cat`, `grep`, `git status` and friends run straight through. Sensitive writes, edits, and system commands pause for [explicit approval](docs/ACTION-PREVIEWS.md) or stay blocked. A spoken “yes” cannot approve them.
 3. **Verify.** Supported actions run an independent read-back check before Quasnooze reports success.
+
+```mermaid
+flowchart TD
+  A["You ask — web panel, voice, or a messaging channel"] --> B{"Sensitive action?"}
+  B -->|"Read-only"| C["Run it through"]
+  B -->|"Write, edit, or system command"| D["Pause for your explicit approval"]
+  D -->|"Approved"| C
+  D -->|"Denied"| X["Blocked — nothing runs"]
+  C --> E["Tool returns its claim"]
+  E --> F["Independent read-back"]
+  F --> G{"Read-back matches the claim?"}
+  G -->|"Yes"| H["Verified — safe to report done"]
+  G -->|"No"| I["Contradicted — warn immediately, never fake done"]
+  G -->|"Cannot confirm safely"| J["Unverified — inspect before relying on it"]
+```
 
 **Drop the verifier into any MCP agent:**
 
@@ -293,7 +309,7 @@ Also works over [Telegram, Discord, Slack, Matrix, or WhatsApp](docs/CHANNELS.md
 | Retrieval — Recall@1 / Recall@5 · MRR@5 | **0.93 / 1.00 · 1.00** | 7 answerable + 3 no-answer queries | `node scripts/evaluate-retrieval.js` |
 | Speech command accuracy — clean / accented / noisy / numbers-&-names | **100% / 75.0% / 66.7% / 70.0%** | 48 synthetic text utterances | `npm run speech` |
 | Physical-microphone acceptance — Windows host | **withheld — not yet run on hardware** | 0 spoken trials | `npm run speech:hardware` |
-| Full regression suite | **1770/1770 passed** | 178 test files, ~44 s | `node --test --test-concurrency=4` |
+| Full regression suite | **1771/1771 passed** | 178 test files, ~44 s | `node --test --test-concurrency=4` |
 
 </details>
 
