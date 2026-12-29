@@ -285,7 +285,7 @@ test("P1 #410: DesktopRuntime re-asks contradictory replies and honors correctio
 
   r = await speak("call 4417", 0.75);
   assert.equal(r.needsClarification, true);
-  r = await speak("make it 4499", 0.95);
+  await speak("make it 4499", 0.95);
   assert.equal(agentTexts.at(-1), "call 4499");
 
   // A genuinely new command supersedes the pending clarification.
