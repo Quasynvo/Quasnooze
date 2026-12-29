@@ -36,7 +36,9 @@ import { existsSync } from "node:fs";
 import { join, normalize, extname, resolve, sep } from "node:path";
 import { cpus, networkInterfaces, totalmem } from "node:os";
 import { computeAdaptiveBudget, resolveHardwareProfile } from "./hardware-profile.js";
-import { buildRecoveryPlan, formatRecoverySummary, validateRecoveryAction, executeRecoveryAction } from "./agent/recovery-plan.js";
+import { buildRecoveryPlan, formatRecoverySummary, validateRecoveryAction } from "./agent/recovery-plan.js";
+import { executeVerifiedRecovery, issueRecoveryApproval } from "./agent/recovery-executor.js";
+import { TOOL_MAP } from "./tools.js";
 import { listVoiceProviders, SUPPORTED_VOICE_LANGUAGES } from "./voice/providers.js";
 import { buildEscalationPreview } from "./cloud-escalation.js";
 import { verifySkillManifestSignature } from "./skills/sign.js";
@@ -1963,57 +1965,132 @@ async function handleApi(req, res, url) {
     return json(res, decision.allowed ? 200 : 409, decision);
   }
 
+  // ─── Verified recovery execution ───
+  // Plans are always rebuilt from the stored workflow execution — never from
+  // client-supplied receipts — and execution requires the single-use,
+  // digest-bound approval grant issued by /api/recovery-plan/analyze.
+  function planForStoredExecution(executionId) {
+    const state = loadWorkflowsState() || {};
+    const exec = (Array.isArray(state.executions) ? state.executions : []).find((e) => e.executionId === executionId);
+    if (!exec) return null;
+    const wf = (Array.isArray(state.workflows) ? state.workflows : []).find((w) => w.id === exec.workflowId) || null;
+    const receipts = (exec.stepResults || []).map((r, idx) => ({
+      stepIndex: idx,
+      tool: r.action,
+      label: r.label || r.action || `Step ${idx + 1}`,
+      ok: r.status === "completed",
+      status: r.status === "completed" ? (r.verified ? "verified" : "unverified") : r.status,
+      error: r.error || "",
+      journalId: r.status === "completed" && exec.undoBatchId ? exec.undoBatchId : null,
+    }));
+    const plannedSteps = ((wf?.steps) || []).map((s, idx) => ({
+      stepIndex: idx,
+      tool: s.action,
+      label: s.label || s.action || `Step ${idx + 1}`,
+    }));
+    const plan = buildRecoveryPlan({
+      receipts,
+      plannedSteps,
+      interrupted: exec.status === "RECOVERY_REQUIRED",
+    });
+    plan.executionId = exec.executionId;
+    plan.workflowId = exec.workflowId || null;
+    plan.executionStatus = exec.status || null;
+    return { exec, wf, plan };
+  }
+
+  function newestRestorableJournalBatchId() {
+    const journal = loadFileJournal();
+    for (let i = journal.length - 1; i >= 0; i -= 1) {
+      const entry = journal[i];
+      if (entry.kind === "apply" && (entry.status === "applied" || entry.status === "pending")) return entry.batchId;
+    }
+    return null;
+  }
+
+  function verifyRestoredPaths(batchId) {
+    const journal = loadFileJournal();
+    const undone = journal.filter((e) => e.batchId === batchId && e.status === "undone");
+    const missing = [];
+    let verified = 0;
+    for (const entry of undone) {
+      if (existsSync(entry.source)) verified += 1;
+      else missing.push(String(entry.source));
+    }
+    return { verified, missing };
+  }
+
+  async function resumeExecutionForRecovery({ executionId, workflowId, failedStepIndex }) {
+    try {
+      const found = planForStoredExecution(executionId);
+      if (!found?.wf) return { blocked: true, reason: "the workflow definition for this execution no longer exists" };
+      const catalog = new Map(ACTION_CATALOG.map((a) => [a.id, a]));
+      const remaining = (found.wf.steps || []).slice(Math.max(0, Number(failedStepIndex) || 0));
+      const gate = remaining.find((s) => s.action === "approval.gate");
+      if (gate) return { blocked: true, reason: `resume would pass through the approval gate "${gate.label || gate.action}", which needs its own fresh approval` };
+      const consequential = remaining.find((s) => catalog.get(s.action)?.consequential === true);
+      if (consequential) return { blocked: true, reason: `resume would run consequential step "${consequential.label || consequential.action}" (${consequential.action}); re-run the workflow with approval instead` };
+      const execution = await workflowStudio.executeWorkflow({
+        workflowId: workflowId || found.wf.id,
+        params: {},
+        approved: true,
+        dryRun: false,
+        triggerSource: "manual",
+        resumeExecutionId: executionId,
+        idempotencyKey: `recovery:${executionId}`,
+      });
+      return { execution };
+    } catch (err) {
+      return { blocked: true, reason: String(err?.message || err).slice(0, 240) };
+    }
+  }
+
+  function persistRecoveryReceipt(record) {
+    const state = loadWorkflowsState() || {};
+    const exec = (Array.isArray(state.executions) ? state.executions : []).find((e) => e.executionId === record.executionId);
+    if (!exec) throw new Error("execution not found for receipt persistence");
+    exec.recoveryReceipts = [...(Array.isArray(exec.recoveryReceipts) ? exec.recoveryReceipts : []), record].slice(-20);
+    saveWorkflowsState(state);
+  }
+
+  if (path === "/api/recovery-plan/analyze" && req.method === "POST") {
+    const body = await readBody(req, 64_000);
+    const executionId = String(body?.executionId || "").trim();
+    if (!executionId) return json(res, 400, { error: "executionId is required" });
+    const found = planForStoredExecution(executionId);
+    if (!found) return json(res, 404, { error: `No stored execution "${executionId}".` });
+    const approval = issueRecoveryApproval(found.plan);
+    return json(res, 200, { plan: found.plan, summary: formatRecoverySummary(found.plan), approval });
+  }
+
   if (path === "/api/recovery-plan/execute" && req.method === "POST") {
     const body = await readBody(req, 64_000);
-    const plan = body?.plan;
-    const actionId = String(body?.actionId || "");
-    if (!plan || typeof plan !== "object") {
-      return json(res, 400, { error: "recovery plan object is required" });
+    const executionId = String(body?.executionId || "").trim();
+    if (!executionId) return json(res, 400, { error: "executionId is required" });
+    const found = planForStoredExecution(executionId);
+    if (!found) return json(res, 404, { error: `No stored execution "${executionId}".` });
+    try {
+      const result = await executeVerifiedRecovery({
+        plan: found.plan,
+        executionId,
+        actionId: String(body?.actionId || ""),
+        approvalToken: String(body?.approvalToken || ""),
+        deps: {
+          newestRestorableBatchId: newestRestorableJournalBatchId,
+          verifyRestored: (batchId) => verifyRestoredPaths(batchId),
+          undoNewestBatch: async (ctx) => {
+            const tool = TOOL_MAP.get("undo_last");
+            if (!tool) throw new Error("undo_last tool is unavailable");
+            return tool.run({}, ctx);
+          },
+          resumeExecution: resumeExecutionForRecovery,
+          persistReceipt: persistRecoveryReceipt,
+        },
+      });
+      return json(res, result.ok ? 200 : 409, result);
+    } catch (err) {
+      return json(res, 500, { error: String(err?.message || err).slice(0, 300) });
     }
-    // Actions that mutate state require an explicit approval flag from the UI
-    // (the trust center confirms before calling this endpoint).
-    const decision = validateRecoveryAction(plan, actionId);
-    if (!decision.allowed) {
-      return json(res, 409, { error: decision.reason, allowed: false });
-    }
-    if (decision.requiresFreshApproval && body?.approval !== true) {
-      return json(res, 409, { error: "Fresh approval is required before executing this recovery action.", allowed: false, requiresFreshApproval: true });
-    }
-
-    // Wire real, verified handlers for file-organizer operations. The journal
-    // entry (looked up by the step's journalId) carries the batchId the
-    // organizer's undo/retry functions need; both verify SHA-256 themselves.
-    const journalEntryFor = (step) => {
-      const id = step?.journalId;
-      return typeof id === "string" && id ? loadFileJournal().find((e) => e.id === id) : null;
-    };
-    const fileUndo = async (step) => {
-      const entry = journalEntryFor(step);
-      if (!entry) return { ok: false, reason: `No journal entry for ${step.journalId}.` };
-      if (entry.status !== "applied") return { ok: false, reason: `Journal entry ${entry.id} is ${entry.status}, not applied.` };
-      const result = await fileOrganizer.undoBatch({ batchId: entry.batchId });
-      return { ok: result.verified !== false, verified: result.verified, result };
-    };
-    const fileRetry = async (step) => {
-      const entry = journalEntryFor(step);
-      if (!entry) return { ok: false, reason: `No journal entry for ${step.journalId}.` };
-      const result = await fileOrganizer.retryFailed(entry.batchId);
-      return { ok: result.succeeded > 0, verified: result.succeeded > 0 && result.failed === 0, result };
-    };
-    const undoHandlers = {
-      move_file: fileUndo,
-      rename_file: fileUndo,
-      organize_folder: fileUndo,
-      trash_file: fileUndo,
-    };
-    const executors = {
-      move_file: fileRetry,
-      rename_file: fileRetry,
-      organize_folder: fileRetry,
-      trash_file: fileRetry,
-    };
-    const result = await executeRecoveryAction(plan, actionId, { executors, undoHandlers });
-    return json(res, result.allowed ? 200 : 409, result);
   }
 
   if (path === "/api/cloud-escalation/preview" && req.method === "POST") {

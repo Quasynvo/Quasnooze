@@ -104,7 +104,12 @@ def build():
     logo.save(ROOT/'assets/quasynvo-logo.png',optimize=True)
     b64=base64.b64encode((ROOT/'assets/quasynvo-logo.png').read_bytes()).decode()
     org_svg=f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Quasynvo orbital Q logo"><image width="512" height="512" href="data:image/png;base64,{b64}"/></svg>'
-    for path in ['assets/mark.svg','public/mark.svg','site/favicon.svg']:(ROOT/path).write_text(org_svg)
+    # The public and site icons already ship the same logo. Reuse them through
+    # relative URLs instead of embedding a second large PNG in every SVG; the
+    # relative form also works when build-demo-site copies mark.svg to /demo/.
+    linked_svg=org_svg.replace(f'data:image/png;base64,{b64}', 'apple-touch-icon.png')
+    (ROOT/'assets/mark.svg').write_text(org_svg)
+    for path in ['public/mark.svg','site/favicon.svg']:(ROOT/path).write_text(linked_svg)
     for size,name in [(32,'favicon-32.png'),(180,'apple-touch-icon.png')]:logo.resize((size,size),Image.Resampling.LANCZOS).save(ROOT/'site'/name,optimize=True)
     logo.save(ROOT/'site/assets/quasynvo-logo.png',optimize=True)
     font_path='/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf';bold_path='/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'

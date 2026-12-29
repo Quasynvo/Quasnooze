@@ -89,12 +89,6 @@ async function handleRecoveryAction(actionId) {
       plan: lastRecoveryPlan,
       actionId,
     });
-    if (!decision.allowed) {
-      setBadge($("recoveryBadge"), "bad", "Blocked");
-      $("recoveryOut").textContent = decision.reason || "This recovery action is not available.";
-      announce(`Recovery action blocked: ${decision.reason || "not available"}.`);
-      return;
-    }
     if (decision.requiresFreshApproval) {
       const ok = window.confirm(`Confirm "${decision.action.label}"? Fresh explicit approval is required.`);
       if (!ok) {
@@ -102,23 +96,15 @@ async function handleRecoveryAction(actionId) {
         return;
       }
     }
-    // Execute the recovery action and show its own verified receipts.
-    const result = await postJson("/api/recovery-plan/execute", {
-      plan: lastRecoveryPlan,
-      actionId,
-      approval: decision.requiresFreshApproval ? true : undefined,
-    });
-    const ok = result.verified !== false;
-    setBadge($("recoveryBadge"), ok ? "ok" : "warn", actionId === "dismiss" ? "Kept work" : `Executed: ${result.outcome}`);
+    setBadge($("recoveryBadge"), "ok", actionId === "dismiss" ? "Kept work" : `Approved: ${actionId}`);
     $("recoveryOut").textContent = JSON.stringify({
       mode: "preview only — nothing was executed. Analyze a stored execution above to run recovery for real.",
       action: actionId,
-      outcome: result.outcome,
-      verified: result.verified,
-      summary: result.summary,
-      receipts: result.receipts,
+      allowed: decision.allowed,
+      requiresFreshApproval: decision.requiresFreshApproval,
+      summary: lastRecoveryPlan.summary || null,
     }, null, 2);
-    announce(`Recovery action "${actionId}" executed: ${result.outcome}.`);
+    announce(`Recovery action "${actionId}" validated (preview only).`);
   } catch (err) {
     setBadge($("recoveryBadge"), "bad", "Blocked");
     $("recoveryOut").textContent = err.message;

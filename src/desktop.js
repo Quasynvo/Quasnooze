@@ -357,22 +357,21 @@ export class DesktopRuntime {
           this.pendingClarification = null;
           resolvedText = resolution.text;
         }
+        if (resolution.status === "unmatched" && resolution.reask) {
+          // The reply tried to answer but did not settle it (contradictory,
+          // both numbers named, a rejected new number…). Re-ask the same
+          // question instead of executing a guess; the pending slot and its
+          // expiry stay in force.
+          const pending = this.pendingClarification;
+          this.update({ phase: "clarifying", text: pending.prompt });
+          this.bridge?.send({ op: "speaking", text: pending.prompt });
+          return { ok: true, reply: pending.prompt, acted: false, needsClarification: true, clarification: "reasked", candidates: pending.candidates, reason: pending.reason };
+        }
         if (resolution.status === "unmatched") {
-          // Uncertainty remains — the reply was neither a confirmation, a
-          // correction nor a cancellation. Re-ask instead of executing a
-          // partial or contradictory transcript (partial transcripts never
-          // execute an action).
-          this.update({ phase: "clarifying", text: this.pendingClarification.prompt });
-          this.bridge?.send({ op: "speaking", text: this.pendingClarification.prompt });
-          return {
-            ok: true,
-            reply: this.pendingClarification.prompt,
-            acted: false,
-            needsClarification: true,
-            candidates: this.pendingClarification.candidates,
-            reason: this.pendingClarification.reason,
-            clarification: "reasked",
-          };
+          // Not an answer to the clarification: a new command supersedes it.
+          // Clear the slot so the stale question cannot hijack a later
+          // utterance; the new text is analyzed and run below as usual.
+          this.pendingClarification = null;
         }
       }
     }

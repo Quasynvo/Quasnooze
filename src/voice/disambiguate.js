@@ -152,38 +152,28 @@ export function analyzeVoiceAmbiguity(text, confidence) {
   return { ambiguous: false };
 }
 
-/**
- * Build the corrected command when a user replies with a new number that is
- * not one of the offered candidates (e.g. "actually, make it twenty"). The
- * number already spoken in the original request is substituted in place, so
- * the resulting text is a complete command, never a fragment.
- */
-function buildReplacement(pending, newValue) {
-  const original = pending.originalText;
-  if (typeof original !== "string" || !original) return null;
-  const originalCandidate = pending.candidates.find((c) => c.resolvedText === original);
-  const origValue = originalCandidate ? originalCandidate.value : null;
-  if (!origValue) return null;
-  const escaped = String(origValue).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  try {
-    return original.replace(new RegExp(`\\b${escaped}\\b`), String(newValue));
-  } catch {
-    return null;
-  }
-}
+/* ─────────────────── spoken-number parsing (corrections) ─────────────────── */
 
-/**
- * Resolve a user's reply to a pending clarification. Understands negation,
- * corrections and replacements; never resolves to a candidate the user
- * rejected, and never lets a partial or contradictory reply through.
- *
- * Statuses: "cancelled" (explicit refusal), "resolved" (a candidate was
- * confirmed), "replaced" (a new command/number was given), "unmatched"
- * (uncertainty remains — the caller must ask again, never execute).
- */
-export function resolveDisambiguationReply(pending, replyText) {
-  if (!pending || !Array.isArray(pending.candidates) || pending.candidates.length === 0) {
-    return { status: "unmatched" };
+const ONES_WORDS = new Map([
+  ["zero", 0], ["one", 1], ["two", 2], ["three", 3], ["four", 4],
+  ["five", 5], ["six", 6], ["seven", 7], ["eight", 8], ["nine", 9],
+]);
+const TEEN_WORDS = new Map([
+  ["ten", 10], ["eleven", 11], ["twelve", 12], ["thirteen", 13], ["fourteen", 14],
+  ["fifteen", 15], ["sixteen", 16], ["seventeen", 17], ["eighteen", 18], ["nineteen", 19],
+]);
+const TENS_WORDS = new Map([
+  ["twenty", 20], ["thirty", 30], ["forty", 40], ["fifty", 50],
+  ["sixty", 60], ["seventy", 70], ["eighty", 80], ["ninety", 90],
+]);
+const WORD_NUMBERS = new Map([...ONES_WORDS, ...TEEN_WORDS, ...TENS_WORDS]);
+
+function numberAtTokens(tokens, i) {
+  const token = tokens[i];
+  if (token === undefined) return null;
+  if (/^\d+$/.test(token)) {
+    const value = Number(token);
+    return Number.isSafeInteger(value) ? { value, length: 1 } : null;
   }
   const ones = ONES_WORDS.get(token);
   // "<one> hundred [and] [<tens> [<ones>] | <teen> | <ones>]"
@@ -215,22 +205,53 @@ export function resolveDisambiguationReply(pending, replyText) {
   return null;
 }
 
-  // ── explicit cancellation ───────────────────────────────────────────────
-  if (/^(no|nope|cancel|stop|never ?mind|forget it|neither|stop it|forget)$/.test(raw)) {
-    return { status: "cancelled" };
+function tokenizeClauses(text) {
+  return String(text || "")
+    .toLowerCase()
+    .replace(/['’]/g, "")
+    .split(/[,;]+/)
+    .map((clause) => clause.replace(/[^a-z0-9\s-]/g, " ").replace(/-/g, " ").split(/\s+/).filter(Boolean))
+    .filter((tokens) => tokens.length > 0);
+}
+
+/** Every number (digits or words, incl. compounds like "twenty five") in text order. */
+export function parseSpokenNumbers(text) {
+  const tokens = tokenizeClauses(text).flat();
+  const values = [];
+  for (let i = 0; i < tokens.length;) {
+    const parsed = numberAtTokens(tokens, i);
+    if (parsed) { values.push(parsed.value); i += parsed.length; }
+    else i += 1;
   }
-  if (/^(cancel|stop|forget|never mind|neither)\b/.test(raw)) {
-    return { status: "cancelled" };
+  return values;
+}
+
+function numberToWords(value) {
+  const n = Number(value);
+  if (!Number.isSafeInteger(n) || n < 0) return null;
+  const wordFor = (map, v) => [...map.entries()].find(([, val]) => val === v)?.[0] ?? null;
+  if (n < 20) return wordFor(WORD_NUMBERS, n);
+  if (n < 100) {
+    const tensWord = wordFor(TENS_WORDS, Math.floor(n / 10) * 10);
+    const rest = n % 10;
+    if (!tensWord) return null;
+    return rest ? `${tensWord} ${wordFor(ONES_WORDS, rest)}` : tensWord;
+  }
+  if (n < 1000) {
+    const head = wordFor(ONES_WORDS, Math.floor(n / 100));
+    if (!head) return null;
+    const rest = n % 100;
+    const tail = rest ? numberToWords(rest) : null;
+    return tail ? `${head} hundred ${tail}` : `${head} hundred`;
   }
   return null;
 }
 
 const NEGATOR_TOKENS = new Set(["not", "never", "isnt", "wasnt", "dont", "didnt", "doesnt", "cant", "wont", "couldnt", "shouldnt"]);
 
-  // ── positional selection (first / second) ──────────────────────────────
-  if (/^(the )?(first|1st)( one)?$/.test(raw)) {
-    const pick = pending.candidates[0];
-    return pick.value === "cancel" ? { status: "cancelled" } : { status: "resolved", text: pick.resolvedText, selected: pick };
+function isNegatedMention(tokens, index) {
+  for (let j = Math.max(0, index - 2); j < index; j += 1) {
+    if (NEGATOR_TOKENS.has(tokens[j])) return true;
   }
   if (index >= 2 && tokens[index - 1] === "of" && tokens[index - 2] === "instead") return true;
   if (index >= 2 && tokens[index - 1] === "than" && tokens[index - 2] === "rather") return true;
@@ -276,40 +297,39 @@ function buildCorrectedText(pending, replacementValue) {
   return `${original.slice(0, start)}${replacementValue}${original.slice(end)}`;
 }
 
-  // ── low-confidence confirm ──────────────────────────────────────────────
-  if (pending.reason === "low_confidence" && /^(yes|yeah|yep|correct|confirm|proceed|go ahead|do it)$/.test(raw)) {
-    return { status: "resolved", text: pending.originalText, selected: pending.candidates[0] };
+/**
+ * Resolve a spoken reply to a pending clarification.
+ *
+ * Negation-aware: "not fifteen" picks the other candidate, "fifty, not
+ * fifteen" picks fifty, and a brand-new number ("make it twenty") corrects
+ * the original utterance instead of falling through unmatched. Contradictory
+ * or multi-candidate answers return `{status:"unmatched", reask:true}` so
+ * the caller re-asks rather than executing a guess; replies that look like
+ * a brand-new command return `reask:false` so the caller can supersede the
+ * clarification.
+ */
+export function resolveDisambiguationReply(pending, replyText) {
+  if (!pending || !Array.isArray(pending.candidates) || pending.candidates.length === 0) {
+    return { status: "unmatched", reask: false };
   }
+  const clauses = tokenizeClauses(replyText);
+  const tokens = clauses.flat();
+  if (!tokens.length) return { status: "unmatched", reask: false };
+  const joined = tokens.join(" ");
 
-  // ── number extraction with negation awareness ─────────────────────────
-  // Split on whitespace *and* commas so "Fifty, not fifteen" tokenises as
-  // fifty / not / fifteen and the comma cannot glue itself to a number.
-  const tokens = raw.split(/[\s,]+/).filter(Boolean);
-  const numbers = [];
-  for (let i = 0; i < tokens.length; i++) {
-    const t = tokens[i];
-    let value = null;
-    if (/^\d+$/.test(t)) value = t;
-    else if (WORD_TO_NUM.has(t)) value = String(WORD_TO_NUM.get(t));
-    if (value === null) continue;
-    const prev = i > 0 ? tokens[i - 1] : null;
-    // A number is rejected when the word immediately before it is a negation
-    // ("not fifteen", "fifty, not fifteen", "neither fifteen nor fifty").
-    const negated = Boolean(prev) && (NEGATION_WORDS.has(prev) || prev === "neither" || prev === "nor");
-    numbers.push({ value, negated, token: t });
+  if (/^(no|nope|cancel|stop|nevermind|never mind|forget it|forget that|neither|neither one|none|none of them|cancel it|cancel that)$/.test(joined)) {
+    return { status: "cancelled" };
   }
+  // Keep the branch's explicit refusal phrases ("forget the timer",
+  // "cancel that timer", …) without executing the pending action.
+  if (/^(cancel|stop|forget)\b/.test(joined)) return { status: "cancelled" };
 
-  // Every number mentioned was rejected — re-ask rather than act or guess.
-  if (numbers.length > 0 && numbers.every((n) => n.negated)) {
-    return { status: "unmatched" };
-  }
-  const positive = numbers.filter((n) => !n.negated);
-
-  // ── confirm a candidate the user did not reject ────────────────────────
-  for (const c of pending.candidates) {
-    if (c.value === "cancel") continue;
-    if (positive.some((n) => n.value === c.value)) {
-      return { status: "resolved", text: c.resolvedText, selected: c };
+  // Low-confidence confirm/cancel pendings: affirmation resolves the original,
+  // a fresh multi-word utterance replaces it, "not that" cancels.
+  if (pending.reason === "low_confidence") {
+    const affirmatives = ["yes", "yeah", "yep", "correct", "confirm", "proceed", "go ahead", "do it"];
+    if (affirmatives.includes(joined) || AFFIRMATIVE_STARTERS.has(tokens[0])) {
+      return { status: "resolved", text: pending.originalText, selected: pending.candidates[0] };
     }
     const NOT_THAT = new Set(["not", "no", "never", "that", "this", "one", "it", "do", "dont", "anything", "else"]);
     if (tokens.every((t) => NOT_THAT.has(t)) && tokens.some((t) => ["not", "never", "dont", "no"].includes(t))) {
@@ -322,23 +342,77 @@ function buildCorrectedText(pending, replacementValue) {
     return { status: "unmatched", reask: true };
   }
 
-  // ── correction: a new number that is not a candidate ──────────────────
-  if (positive.length > 0) {
-    // The last positive number mentioned wins ("make it twenty").
-    const replacement = buildReplacement(pending, positive[positive.length - 1].value);
-    if (replacement) return { status: "replaced", text: replacement };
+  // Collect mentions: candidate picks (positive/negated), ordinals, and
+  // brand-new numbers that could correct the original utterance.
+  const positive = new Set();
+  const negated = new Set();
+  const replacements = new Set();
+  let sawNegation = false;
+
+  const candidateIndexForValue = (value) =>
+    pending.candidates.findIndex((c) => /^\d+$/.test(String(c?.value ?? "")) && Number(c.value) === value);
+
+  for (const clauseTokens of clauses) {
+    for (let i = 0; i < clauseTokens.length;) {
+      const negatedMention = isNegatedMention(clauseTokens, i);
+      if (negatedMention) sawNegation = true;
+      const parsed = numberAtTokens(clauseTokens, i);
+      if (parsed) {
+        const ci = candidateIndexForValue(parsed.value);
+        if (ci >= 0) (negatedMention ? negated : positive).add(ci);
+        else if (!negatedMention) replacements.add(parsed.value);
+        i += parsed.length;
+        continue;
+      }
+      const ordinal = ORDINAL_INDEX.get(clauseTokens[i]);
+      if (ordinal !== undefined && pending.candidates[ordinal]) {
+        (negatedMention ? negated : positive).add(ordinal);
+        i += 1;
+        // "the second one": the trailing "one" is part of the ordinal phrase,
+        // not the number 1 competing as a replacement value.
+        if (clauseTokens[i] === "one") i += 1;
+        continue;
+      }
+      i += 1;
+    }
   }
 
-  // ── low-confidence new command ──────────────────────────────────────────
-  if (pending.reason === "low_confidence" && raw.length >= 3 && raw.split(/\s+/).length >= 2) {
-    return { status: "replaced", text: String(replyText || "").trim() };
+  // Contradictory mentions of the same candidate ("fifteen, not fifteen"):
+  // never guess — re-ask.
+  let contradicted = false;
+  for (const idx of [...positive]) {
+    if (negated.has(idx)) { positive.delete(idx); negated.delete(idx); contradicted = true; }
   }
 
-  // ── a clear new command, distinguished from a clarification answer ────
-  if (isConsequentialVoiceText(raw)) {
-    return { status: "replaced", text: String(replyText || "").trim() };
+  const resolved = (candidate) =>
+    candidate.value === "cancel"
+      ? { status: "cancelled" }
+      : { status: "resolved", text: candidate.resolvedText, selected: candidate };
+
+  if (positive.size === 1 && replacements.size === 0 && !contradicted) {
+    return resolved(pending.candidates[[...positive][0]]);
+  }
+  if (positive.size === 0 && negated.size > 0 && replacements.size === 0 && !contradicted) {
+    const remaining = pending.candidates
+      .map((c, idx) => idx)
+      .filter((idx) => !negated.has(idx) && /^\d+$/.test(String(pending.candidates[idx]?.value ?? "")));
+    if (remaining.length === 1) return resolved(pending.candidates[remaining[0]]);
+    if (remaining.length === 0) return { status: "cancelled" };
+  }
+  if (positive.size === 0 && negated.size === 0 && replacements.size === 1 && !contradicted) {
+    const [value] = [...replacements];
+    const corrected = buildCorrectedText(pending, value);
+    if (corrected) {
+      return {
+        status: "resolved",
+        text: corrected,
+        selected: { value: String(value), label: String(value), resolvedText: corrected, corrected: true },
+      };
+    }
   }
 
-  // ── uncertainty remains: ask again, never execute a partial reply ─────
-  return { status: "unmatched" };
+  const attemptedAnswer =
+    contradicted || sawNegation || positive.size > 0 || negated.size > 0 || replacements.size > 0 ||
+    tokens.every((t) => ANSWERISH_TOKENS.has(t) || WORD_NUMBERS.has(t) || /^\d+$/.test(t));
+  return { status: "unmatched", reask: attemptedAnswer };
 }

@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { fit } from "../src/budget.js";
-import { analyzeVoiceAmbiguity, resolveDisambiguationReply } from "../src/voice/disambiguate.js";
+import { analyzeVoiceAmbiguity, resolveDisambiguationReply, parseSpokenNumbers } from "../src/voice/disambiguate.js";
 import { buildRecoveryPlan, executeRecoveryAction } from "../src/agent/recovery-plan.js";
 import { DesktopRuntime } from "../src/desktop.js";
 
@@ -178,7 +178,7 @@ test("P0 #3: DesktopRuntime clarifies ambiguous spoken timer and resolves on nat
   assert.equal(agentCalls, 0);
 });
 
-test("P0 #3b: clarification understands negation, corrections and replacements", () => {
+test("P0 #3b: clarification understands negation, corrections and cancellation", () => {
   const pending = analyzeVoiceAmbiguity("set a timer for 15 minutes", 0.7);
 
   // "No, I meant fifty." — the negation rejects the previous offer, fifty wins.
@@ -189,19 +189,21 @@ test("P0 #3b: clarification understands negation, corrections and replacements",
   assert.equal(r2.text, "set a timer for 50 minutes");
   // "Neither." — explicit refusal.
   assert.equal(resolveDisambiguationReply(pending, "Neither.").status, "cancelled");
-  // "Actually, make it twenty." — a new number replaces the original.
+  // #411 represents a corrected number as a resolved, marked correction.
   const r4 = resolveDisambiguationReply(pending, "Actually, make it twenty.");
-  assert.equal(r4.status, "replaced");
+  assert.equal(r4.status, "resolved");
   assert.equal(r4.text, "set a timer for 20 minutes");
-  // "Cancel that." / "Forget the timer." — cancellation.
+  assert.equal(r4.selected.corrected, true);
+  // "Cancel that." / "Forget the timer." — cancellation, never execution.
   assert.equal(resolveDisambiguationReply(pending, "Cancel that.").status, "cancelled");
   assert.equal(resolveDisambiguationReply(pending, "Forget the timer.").status, "cancelled");
-  // "Start a different timer." — a new command, not a clarification answer.
+  // A genuinely new command is not an answer to the pending question. The
+  // desktop runtime supersedes the slot; the resolver must not guess an answer.
   const r7 = resolveDisambiguationReply(pending, "Start a different timer.");
-  assert.equal(r7.status, "replaced");
-  // "Not fifteen" — rejects fifteen without saying what was wanted: re-ask,
-  // never silently execute the rejected fifteen.
-  assert.equal(resolveDisambiguationReply(pending, "Not fifteen").status, "unmatched");
+  assert.equal(r7.status, "unmatched");
+  assert.equal(r7.reask, false);
+  // "Not fifteen" selects the other offered candidate, never fifteen.
+  assert.equal(resolveDisambiguationReply(pending, "Not fifteen").text, "set a timer for 50 minutes");
 
   // Plain confirmations still work unchanged.
   assert.equal(resolveDisambiguationReply(pending, "fifteen").text, "set a timer for 15 minutes");
@@ -217,12 +219,12 @@ test("P0 #3c: DesktopRuntime re-asks on an unclear clarification reply and never
   assert.equal(ask.needsClarification, true);
   assert.equal(rt.timers.length, 0);
 
-  // "Not fifteen" must not start a 15-minute timer — it re-asks.
-  rt.state.speech = { text: "not fifteen", confidence: 0.95 };
-  const reask = await rt.request("not fifteen");
+  // A contradictory answer must re-ask and must not start either timer.
+  rt.state.speech = { text: "fifteen, not fifteen", confidence: 0.95 };
+  const reask = await rt.request("fifteen, not fifteen");
   assert.equal(reask.needsClarification, true);
   assert.equal(reask.clarification, "reasked");
-  assert.equal(rt.timers.length, 0, "a rejected candidate must never execute");
+  assert.equal(rt.timers.length, 0, "a contradictory candidate must never execute");
   assert.equal(agentCalls, 0);
 
   // A correction on the re-asked clarification then resolves.
@@ -400,7 +402,7 @@ test("P1 #4c: recovery execution refuses without approval and reports not_execut
   assert.equal(refused.receipts.length, 0);
 });
 
-test("P1 #4d: /api/recovery-plan/execute runs dismiss and gates mutating actions on approval", async () => {
+test("P1 #4d: client-supplied recovery plans cannot bypass verified execution", async () => {
   const tmp = mkdtempSync(join(tmpdir(), "qn-rec-exec-"));
   const port = 18000 + Math.floor(Math.random() * 1500);
   const child = spawn(process.execPath, [join(ROOT, "src/index.js")], {
@@ -435,42 +437,26 @@ test("P1 #4d: /api/recovery-plan/execute runs dismiss and gates mutating actions
     });
     const plan = await planRes.json();
 
-    // dismiss executes immediately (no approval needed) and keeps the work.
-    const dismissRes = await fetch(`http://127.0.0.1:${port}/api/recovery-plan/execute`, {
+    // The old client-plan payload is not an execution grant. It must be
+    // rejected instead of being allowed to dismiss or mutate anything.
+    const clientPlanRes = await fetch(`http://127.0.0.1:${port}/api/recovery-plan/execute`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ plan, actionId: "dismiss" }),
     });
-    const dismiss = await dismissRes.json();
-    assert.equal(dismissRes.status, 200);
-    assert.equal(dismiss.verified, true);
-    assert.equal(dismiss.receipts[0].status, "kept");
+    const clientPlan = await clientPlanRes.json();
+    assert.equal(clientPlanRes.status, 400);
+    assert.match(clientPlan.error, /executionId/);
 
-    // undo_applied mutates state: without approval it must be refused.
-    const noApprovalRes = await fetch(`http://127.0.0.1:${port}/api/recovery-plan/execute`, {
+    // A forged stored-execution id/token is refused as well; only the
+    // single-use grant issued by /api/recovery-plan/analyze can authorize work.
+    const forgedRes = await fetch(`http://127.0.0.1:${port}/api/recovery-plan/execute`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ plan, actionId: "undo_applied" }),
+      body: JSON.stringify({ executionId: "not-stored", actionId: "dismiss", approvalToken: "forged" }),
     });
-    assert.equal(noApprovalRes.status, 409);
-    const noApproval = await noApprovalRes.json();
-    assert.equal(noApproval.requiresFreshApproval, true);
-
-    // With approval it executes; the synthetic journalId is not in the real
-    // journal, so the receipt is an honest not_executable — never a false done.
-    const approvedRes = await fetch(`http://127.0.0.1:${port}/api/recovery-plan/execute`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ plan, actionId: "undo_applied", approval: true }),
-    });
-    const approved = await approvedRes.json();
-    assert.equal(approvedRes.status, 200);
-    assert.equal(approved.allowed, true);
-    assert.equal(approved.verified, false, "a step with no real journal entry must not claim verified");
-    // The file-organizer handler runs but finds no journal entry — an honest
-    // failure receipt, never a false "undone".
-    assert.equal(approved.receipts[0].status, "undo_failed");
-    assert.match(approved.receipts[0].result.reason, /No journal entry/);
+    assert.equal(forgedRes.status, 404);
+    assert.match((await forgedRes.json()).error, /No stored execution/);
   } finally {
     child.kill();
     rmSync(tmp, { recursive: true, force: true });
