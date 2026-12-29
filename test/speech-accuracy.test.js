@@ -225,3 +225,31 @@ test("the docs point at the report and separate it from hardware acceptance", as
   assert.match(section, /command accuracy/i);
   assert.match(section, /not.*hardware acceptance|hardware acceptance/i);
 });
+
+/* ─────────────────────────────── CLI help ──────────────────────────────── */
+
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+
+test("evaluate-speech --help/-h prints usage, exits 0, and runs no evaluation", async () => {
+  const script = new URL("../scripts/evaluate-speech.js", import.meta.url).pathname;
+  const watched = [
+    "../test-fixtures/speech/v1/corpus.json",
+    "../docs/SPEECH-BASELINE-V1.md",
+  ];
+  const hash = async (rel) =>
+    createHash("sha256").update(await readFile(new URL(rel, import.meta.url))).digest("hex");
+  const before = await Promise.all(watched.map(hash));
+  for (const flag of ["--help", "-h"]) {
+    const result = spawnSync(process.execPath, [script, flag], { encoding: "utf8", timeout: 10000 });
+    assert.ifError(result.error);
+    assert.equal(result.status, 0, flag);
+    assert.match(result.stdout, /Usage: node scripts\/evaluate-speech\.js/);
+    assert.match(result.stdout, /--json/);
+    assert.match(result.stdout, /do not measure microphone quality/);
+    assert.match(result.stdout, /Examples:/);
+    assert.doesNotMatch(result.stdout, /\| Condition \|/);
+    assert.doesNotMatch(result.stdout, /Speech accuracy evaluation/);
+  }
+  assert.deepEqual(await Promise.all(watched.map(hash)), before);
+});
