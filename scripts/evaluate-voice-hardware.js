@@ -534,13 +534,13 @@ Examples:
 const invokedDirectly = process.argv[1] && process.argv[1].endsWith("evaluate-voice-hardware.js");
 if (invokedDirectly) {
   const argv = process.argv.slice(2);
-  const help = argv.some((flag) => flag === "--help" || flag === "-h");
+  const help = argv.some((flag) => CLI_FLAGS.includes(flag) && (flag === "--help" || flag === "-h"));
   try {
     if (help) {
       console.log(printHelp());
       process.exit(0);
     }
-    const json = argv.includes("--json");
+    const json = CLI_FLAGS.includes("--json") && argv.includes("--json");
     const report = await evaluateVoiceHardware();
     console.log(json ? JSON.stringify(report, null, 2) : renderVoiceHardware(report));
     process.exit(report.corpusErrors.length ? 1 : 0);
