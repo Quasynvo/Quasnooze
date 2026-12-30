@@ -21,6 +21,8 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/Quasynvo/Quasnooze/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/Quasynvo/Quasnooze?style=flat-square&labelColor=080d19&color=a78bfa" /></a>
+  <a href="https://github.com/Quasynvo/Quasnooze/forks"><img alt="GitHub forks" src="https://img.shields.io/github/forks/Quasynvo/Quasnooze?style=flat-square&labelColor=080d19&color=6ee7f9" /></a>
   <a href="https://github.com/Quasynvo/Quasnooze/actions/workflows/ci.yml"><img alt="CI status" src="https://github.com/Quasynvo/Quasnooze/actions/workflows/ci.yml/badge.svg" /></a>
   <a href="https://www.npmjs.com/package/@quasynvo/quasnooze"><img alt="npm package version" src="https://img.shields.io/npm/v/@quasynvo/quasnooze?style=flat-square&labelColor=080d19&color=6ee7f9" /></a>
   <img alt="Node.js 22 or newer" src="https://img.shields.io/badge/Node.js-22%2B-a78bfa?style=flat-square&labelColor=080d19" />
@@ -35,6 +37,8 @@
     </picture>
   </a>
 </p>
+
+<p align="center">⭐ <b><a href="https://github.com/Quasynvo/Quasnooze">Star this repo</a></b> — stars help others discover Quasnooze.</p>
 
 > **Engineering preview** · Node.js 22+ · MIT license · local by default; cloud providers and channels are opt-in.
 
