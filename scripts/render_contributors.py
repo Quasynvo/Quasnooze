@@ -2,10 +2,11 @@
 """Render the README contributor grid as a transparent PNG and animated GIF.
 
 Input is the deterministic manifest written by scripts/contributors.js. Avatar
- downloads are restricted to GitHub hosts and are decoded with Pillow; a
- generated-initials avatar is used when an image cannot be retrieved.
+downloads are restricted to GitHub hosts and are decoded with Pillow; a
+generated-initials avatar is used when an image cannot be retrieved.
 
-Requires Pillow (developer/workflow dependency, not an npm runtime dependency):
+Requires Pillow and requests (developer/workflow dependencies, not npm runtime
+dependencies):
     python3 scripts/render_contributors.py \
       --manifest site/data/contributors.json --output-dir assets
 """
@@ -20,10 +21,10 @@ import os
 import re
 import tempfile
 import urllib.parse
-import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
+import requests
 from PIL import Image, ImageChops, ImageDraw, ImageFont, ImageOps
 
 COLUMNS = 6
@@ -54,21 +55,32 @@ def checked_avatar_url(url: str) -> str:
 
 
 def fetch_avatar(url: str) -> bytes:
-    """Download a public avatar without forwarding any API token."""
+    """Download a public avatar without forwarding any API token.
+
+    The URL is allowlist-validated before the request (https + GitHub hosts
+    only) and the final URL is re-validated after redirects; the body is
+    streamed with a hard size cap and no credentials are ever attached.
+    """
     checked_avatar_url(url)
-    request = urllib.request.Request(
+    response = requests.get(
         url,
         headers={"User-Agent": "quasnooze-contributors-renderer", "Accept": "image/*"},
+        timeout=25,
+        stream=True,
     )
-    # `url` passed the allowlist check above (https + GitHub hosts only, so
-    # no file:// or internal scheme can reach urllib), the post-redirect URL
-    # is re-validated below, and no credentials are attached to the request.
-    with urllib.request.urlopen(request, timeout=25) as response:  # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected
-        checked_avatar_url(response.geturl())
-        data = response.read(MAX_AVATAR_BYTES + 1)
-    if len(data) > MAX_AVATAR_BYTES:
-        raise ValueError("avatar exceeds the download size limit")
-    return data
+    response.raise_for_status()
+    try:
+        checked_avatar_url(response.url)
+        chunks: list[bytes] = []
+        total = 0
+        for chunk in response.iter_content(64 * 1024):
+            total += len(chunk)
+            if total > MAX_AVATAR_BYTES:
+                raise ValueError("avatar exceeds the download size limit")
+            chunks.append(chunk)
+        return b"".join(chunks)
+    finally:
+        response.close()
 
 
 def circular_avatar(data: bytes) -> Image.Image:

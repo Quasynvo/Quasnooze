@@ -37,8 +37,8 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install the GIF renderer dependency
-        run: python3 -m pip install --disable-pip-version-check pillow
+      - name: Install the GIF renderer dependencies
+        run: python3 -m pip install --disable-pip-version-check pillow requests
 
       - name: Regenerate contributor data and artwork
         env:

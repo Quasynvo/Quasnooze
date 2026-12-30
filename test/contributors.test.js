@@ -191,15 +191,17 @@ test("Community page hydrates contributors with reduced-motion-safe animation ho
   assert.match(css, /body\.reduce-motion \.contributor-chip/);
 });
 
-test("the avatar-fetch Semgrep suppression stays tied to its URL allowlist validation", () => {
+test("avatar fetch stays behind the URL allowlist with timeout and size cap", () => {
   const py = read("scripts/render_contributors.py");
-  // The urlopen call carries a targeted suppression for
-  // dynamic-urllib-use-detected. That is only sound while the URL is
-  // allowlist-validated before the fetch (https + GitHub hosts) and the
-  // post-redirect URL is re-validated — pin both so the suppression can
-  // never silently outlive its justification.
+  // fetch_avatar must never become an open proxy: the URL is
+  // allowlist-validated before the request (https + GitHub hosts), the
+  // post-redirect URL is re-validated, and the download is time-boxed and
+  // size-capped with no credentials attached. Pin all of it.
   assert.match(py, /ALLOWED_AVATAR_HOSTS = \{[^}]*"github\.com"[^}]*"avatars\.githubusercontent\.com"/);
   assert.match(py, /checked_avatar_url\(url\)/);
-  assert.match(py, /checked_avatar_url\(response\.geturl\(\)\)/);
-  assert.ok(py.includes("# nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected"));
+  assert.match(py, /checked_avatar_url\(response\.url\)/);
+  assert.match(py, /requests\.get\(/);
+  assert.match(py, /timeout=25/);
+  assert.match(py, /MAX_AVATAR_BYTES/);
+  assert.doesNotMatch(py, /urllib\.request\.urlopen/);
 });
