@@ -4,7 +4,6 @@ import { promisify } from 'node:util';
 import { randomBytes, createHash } from 'node:crypto';
 import { lstatSync, statSync, realpathSync, opendirSync, mkdirSync } from 'node:fs';
 import { resolve, join, relative, isAbsolute, delimiter } from 'node:path';
-import { devNull } from 'node:os';
 import { config } from '../config.js';
 import { resolveInWorkspace } from '../tools.js';
 
@@ -12,6 +11,7 @@ const exec = promisify(execFile);
 const offers = new WeakMap();
 const sessions = new Map();
 const createdWorktrees = new WeakSet();
+const devNull = process.platform === 'win32' ? 'NUL' : '/dev/null';
 const LIMIT = 1024 * 1024;
 const MAX_CHANGES = 200;
 const digest = (s) => createHash('sha256').update(s).digest('hex');

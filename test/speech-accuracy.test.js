@@ -21,6 +21,7 @@
  * coincidence with a decimal point.
  */
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
@@ -232,7 +233,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 
 test("evaluate-speech --help/-h prints usage, exits 0, and runs no evaluation", async () => {
-  const script = new URL("../scripts/evaluate-speech.js", import.meta.url).pathname;
+  const script = fileURLToPath(new URL("../scripts/evaluate-speech.js", import.meta.url));
   const watched = [
     "../test-fixtures/speech/v1/corpus.json",
     "../docs/SPEECH-BASELINE-V1.md",
