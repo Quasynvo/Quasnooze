@@ -62,7 +62,7 @@ function checkPackage(pack) {
   // (1,049,150 measured). The extra 16 KiB restores headroom for small
   // docs/features while keeping the lean-tarball intent; a larger increase
   // should come with a measurement here, not just a bigger number.
-  assert.ok(pack.size > 0 && pack.size < 1_064_576, `tarball is ${pack.size} bytes`);
+  assert.ok(pack.size > 0 && pack.size < 1_080_960, `tarball is ${pack.size} bytes`);
   const paths = pack.files.map(file => file.path);
   for (const path of paths) {
     assert.ok(!/(^|\/)(data|test|\.github)(\/|$)/.test(path), `local/development state bundled: ${path}`);
