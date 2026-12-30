@@ -20,7 +20,7 @@ The repository also keeps a 2026-10-30 corpus in [market-snapshot.json](market-s
 
 | README section | Research-informed change |
 |---|---|
-| Hero | Use a self-contained **Fluid Motion** logo lockup rather than substituting the organization's Q mark. Keep one sentence of positioning, four functional badges, and direct demo/docs links. Remove the badge wall and star CTA. |
+| Hero | Use a self-contained **Speech Bubble** repository lockup rather than substituting the organization's Q mark. Keep one sentence of positioning, four functional badges, and direct demo/docs links. Remove the badge wall and star CTA. |
 | Quick start | Move the shortest install path before the long demo. Keep the no-model verification step, expected output, source fallback, and demo-mode warning visible. |
 | See it in action | Follow the demo patterns in Open WebUI, Khoj, and AnythingLLM, but do not disguise synthetic material as a live recording. Use larger, clearly labelled scripted GIFs and provide static alternatives. |
 | Explore the site | Keep the useful site map, but shorten each description so the page is easier to scan. |
@@ -36,7 +36,7 @@ The repository also keeps a 2026-10-30 corpus in [market-snapshot.json](market-s
 
 ## Asset and honesty checks
 
-- `assets/quasnooze-logo.svg` and `.png` are a new Fluid Motion lockup. The organization mark remains separate.
+- `assets/quasnooze-logo.svg` and `.png` are the selected **Speech Bubble** repository lockup. The SVG wordmark is converted to vector paths, and `assets/quasnooze-speech-mark.svg` / `.png` provide the icon-only assistant mark. The Fluid Motion ribbons remain the voice-engine visualizer identity; the organization mark remains separate.
 - `assets/banner.svg` is vector artwork; `assets/banner.png` is its static raster counterpart. The banner is 1200×500 with larger type and stronger contrast.
 - `assets/quasnooze-showcase.gif` and `assets/demo.gif` remain byte-identical, silent, scripted five-state previews. They are not live AI, audio, or tool recordings.
 - `assets/verify-demo.gif` is rendered from real `quasnooze verify` output with scripted faults. `assets/verify-demo.png` is the same final frame for reduced-motion/fallback use.
@@ -46,7 +46,8 @@ The repository also keeps a 2026-10-30 corpus in [market-snapshot.json](market-s
 ## Reproduce / validate
 
 ```bash
-python3 scripts/build-brand-assets.py   # Python 3 + Pillow; developer asset build
+python3 scripts/build-repo-logo.py      # selected logo; Python 3 + fontTools + resvg
+python3 scripts/build-brand-assets.py   # Python 3 + Pillow; Fluid Motion asset build
 python3 scripts/verify-gif.py           # real verifier output + static frame
 npm run contributors:check
 npm run site:data:check
@@ -55,4 +56,4 @@ npm run bench:check
 node --test --test-concurrency=4
 ```
 
-The asset build also refreshes the shared site/social copies. Generated contributor content must only be changed through `npm run contributors`.
+The Fluid Motion asset build also refreshes the shared site/social copies; it deliberately does not overwrite the selected repository lockup. Generated contributor content must only be changed through `npm run contributors`.
