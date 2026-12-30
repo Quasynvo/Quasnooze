@@ -4,10 +4,14 @@
 Companion to render_contributors.py (which renders the grid further down
 the README — that section and its assets are untouched). This renders the
 same manifest's avatars on two fixed elliptical rings around the
-Quasnooze logo, as a transparent animated GIF plus a static PNG for
-prefers-reduced-motion. The contributors never move: the only motion in
-the GIF is a slow, subtle breathing of the centre logo and its halo over
-a long loop, so the banner is calm to look at. Avatar fetching and
+Quasnooze logo, as animated GIFs plus static PNGs for
+prefers-reduced-motion. Light and dark variants carry baked-in
+backgrounds matching GitHub's light canvas (#ffffff) and dark canvas
+(#0d1117), so the banner blends into the page in either theme instead
+of showing whatever the page background happens to be through a
+transparent image — the dark variant also uses brighter rings that stay
+visible on black. The contributors never move: the only motion in the
+GIFs is a slow, subtle breathing of the centre logo over a long loop, so the banner is calm to look at. Avatar fetching and
 caching are reused from render_contributors.py.
 
 Requires Pillow and requests (developer/workflow dependencies, not npm
@@ -38,6 +42,23 @@ DEFAULT_FRAMES = 36
 DEFAULT_DURATION_MS = 250
 REPO_ROOT = Path(__file__).resolve().parent.parent
 RING_RGB = (118, 6, 254)
+# Output suffix -> theme. The "" (light) variant keeps the original
+# filenames; "-dark" matches GitHub's dark page background (#0d1117) and
+# uses a lighter ring colour so the orbit lines survive on black.
+THEMES = {
+    "": {
+        "background": (255, 255, 255, 255),
+        "ring_rgba": (118, 6, 254, 72),
+        "halo_rgb": RING_RGB,
+        "halo_peak": 16,
+    },
+    "-dark": {
+        "background": (13, 17, 23, 255),
+        "ring_rgba": (176, 148, 255, 124),
+        "halo_rgb": (150, 105, 255),
+        "halo_peak": 28,
+    },
+}
 
 
 def ellipse_arc_table(radii: tuple[int, int], samples: int = 720) -> list[float]:
@@ -98,26 +119,38 @@ def render_frame(
     avatars: dict[str, Image.Image],
     logo: Image.Image,
     phase: float,
+    theme: dict,
 ) -> Image.Image:
-    """One frame. phase is 0..1 of the loop; only the logo/halo breathe."""
+    """One frame. phase is 0..1 of the loop; only the logo/halo breathe.
+
+    Rings and halo are drawn on a transparent overlay and composited:
+    ImageDraw replaces pixels rather than blending them, so drawing
+    translucent ink straight onto the opaque themed background would
+    punch see-through holes in it.
+    """
     breath = math.sin(2 * math.pi * phase)
-    canvas = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(canvas)
+    canvas = Image.new("RGBA", (WIDTH, HEIGHT), theme["background"])
+    overlay = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(overlay)
     for radii in (OUTER_RADII, INNER_RADII):
         draw.ellipse(
             (CX - radii[0], CY - radii[1], CX + radii[0], CY + radii[1]),
-            outline=(*RING_RGB, 56),
+            outline=theme["ring_rgba"],
             width=2,
         )
-    # Soft glow behind the logo so the mark lifts off busy avatars. Its
-    # opacity rises and falls gently with the logo's breathing.
-    halo_alpha = max(1, round(3 + 1.5 * breath))
+    # Soft glow behind the logo so the mark lifts off busy avatars.
+    # The halo itself is static (alpha grows toward the centre for a
+    # graded falloff) — only the logo breathes, which also keeps the
+    # GIF frames nearly identical outside the logo and small on disk.
+    halo_peak = theme["halo_peak"]
     for step in range(8, 0, -1):
         radius = round(LOGO_PX * 0.40) + step * 7
+        alpha = max(1, round(halo_peak * (9 - step) / 8))
         draw.ellipse(
             (CX - radius, CY - radius, CX + radius, CY + radius),
-            fill=(*RING_RGB, halo_alpha),
+            fill=(*theme["halo_rgb"], alpha),
         )
+    canvas.alpha_composite(overlay)
     pulse = 1 + 0.01 * breath
     logo_size = round(LOGO_PX * pulse)
     logo_image = logo.resize((logo_size, logo_size), Image.Resampling.LANCZOS)
@@ -125,10 +158,18 @@ def render_frame(
     for author, (x, y), size in placed:
         avatar = avatars[author["login"]].resize((size, size), Image.Resampling.LANCZOS)
         left, top = round(x - size / 2), round(y - size / 2)
-        draw.ellipse((left - 4, top - 4, left + size + 4, top + size + 4), outline=(*RING_RGB, 210), width=3)
         canvas.alpha_composite(avatar, (left, top))
+    outlines = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
+    outline_draw = ImageDraw.Draw(outlines)
+    for _author, (x, y), size in placed:
+        left, top = round(x - size / 2), round(y - size / 2)
+        outline_draw.ellipse(
+            (left - 4, top - 4, left + size + 4, top + size + 4),
+            outline=(*theme["ring_rgba"][:3], 225),
+            width=3,
+        )
+    canvas.alpha_composite(outlines)
     return canvas
-
 
 def to_gif_frame(image: Image.Image, palette: Image.Image) -> Image.Image:
     """Map a frame onto the shared palette (index 255 = transparency).
@@ -167,32 +208,38 @@ def main() -> None:
     placed = fixed_placements(outer, inner)
     args.output_dir.mkdir(parents=True, exist_ok=True)
 
-    static = render_frame(placed, avatars, logo, 0.0)
-    static.save(args.output_dir / "contributors-orbit.png", optimize=True)
+    variants = {}
+    for suffix, theme in THEMES.items():
+        static = render_frame(placed, avatars, logo, 0.0, theme)
+        png_path = args.output_dir / f"contributors-orbit{suffix}.png"
+        static.save(png_path, optimize=True)
 
-    palette = static.convert("RGB").quantize(colors=255, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
-    frames = [
-        to_gif_frame(render_frame(placed, avatars, logo, index / args.frames), palette)
-        for index in range(args.frames)
-    ]
-    gif_path = args.output_dir / "contributors-orbit.gif"
-    frames[0].save(
-        gif_path,
-        save_all=True,
-        append_images=frames[1:],
-        loop=0,
-        duration=args.duration,
-        transparency=255,
-        disposal=2,
-        optimize=True,
-    )
+        palette = static.convert("RGB").quantize(colors=255, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+        frames = [
+            to_gif_frame(render_frame(placed, avatars, logo, index / args.frames, theme), palette)
+            for index in range(args.frames)
+        ]
+        gif_path = args.output_dir / f"contributors-orbit{suffix}.gif"
+        frames[0].save(
+            gif_path,
+            save_all=True,
+            append_images=frames[1:],
+            loop=0,
+            duration=args.duration,
+            transparency=255,
+            disposal=2,
+            optimize=True,
+        )
+        variants[suffix or "light"] = {
+            "gifBytes": gif_path.stat().st_size,
+            "pngBytes": png_path.stat().st_size,
+        }
     print(json.dumps({
         "authors": len(authors),
         "width": WIDTH,
         "height": HEIGHT,
         "frames": args.frames,
-        "gifBytes": gif_path.stat().st_size,
-        "pngBytes": (args.output_dir / "contributors-orbit.png").stat().st_size,
+        "variants": variants,
     }))
 
 
