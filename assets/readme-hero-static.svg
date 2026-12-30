@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 240" role="img" aria-labelledby="title desc">
+<title id="title">Quasnooze — Ask. Approve. Verify.</title>
+<desc id="desc">Crescent moon with pulsing signal waves, orbiting interference ribbons around a dark core, and twinkling stars on a cosmic field — the Quasnooze site theme as an animated strip.</desc>
+<defs>
+  <linearGradient id="sky" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#080d19"/><stop offset=".55" stop-color="#0d1526"/><stop offset="1" stop-color="#181233"/>
+  </linearGradient>
+  <radialGradient id="nebula" cx=".5" cy=".5" r=".5">
+    <stop offset="0" stop-color="#a78bfa" stop-opacity=".28"/><stop offset="1" stop-color="#a78bfa" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="nebula2" cx=".5" cy=".5" r=".5">
+    <stop offset="0" stop-color="#6ee7f9" stop-opacity=".20"/><stop offset="1" stop-color="#6ee7f9" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="spectrum" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#6ee7f9"/><stop offset=".55" stop-color="#a78bfa"/><stop offset="1" stop-color="#f0abfc"/>
+  </linearGradient>
+  <radialGradient id="core" cx=".5" cy=".42" r=".65">
+    <stop offset="0" stop-color="#1c3048"/><stop offset="1" stop-color="#080d19"/>
+  </radialGradient>
+  <linearGradient id="moon" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#a5eff4"/><stop offset="1" stop-color="#6ee7f9"/>
+  </linearGradient>
+  <mask id="crescentCut">
+    <rect x="0" y="0" width="1200" height="240" fill="#fff"/>
+    <circle cx="168" cy="104" r="37" fill="#000"/>
+  </mask>
+</defs>
+
+<rect width="1200" height="240" rx="28" fill="url(#sky)"/>
+<circle cx="990" cy="120" r="150" fill="url(#nebula)"/>
+<circle cx="150" cy="120" r="120" fill="url(#nebula2)"/>
+
+<!-- twinkling stars -->
+<g fill="#cfe9ff">
+  <circle cx="60" cy="42" r="1.8"></circle>
+  <circle cx="180" cy="196" r="1.4"></circle>
+  <circle cx="310" cy="58" r="2.1"></circle>
+  <circle cx="430" cy="188" r="1.5"></circle>
+  <circle cx="560" cy="44" r="1.7"></circle>
+  <circle cx="690" cy="202" r="1.3"></circle>
+  <circle cx="820" cy="66" r="2"></circle>
+  <circle cx="1130" cy="190" r="1.6"></circle>
+  <circle cx="1150" cy="52" r="1.3"></circle>
+  <circle cx="250" cy="120" r="1.2"></circle>
+  <circle cx="640" cy="120" r="1.8"></circle>
+  <circle cx="90" cy="150" r="1.4"></circle>
+</g>
+
+<!-- crescent moon + signal waves -->
+<circle cx="150" cy="120" r="46" fill="url(#moon)" mask="url(#crescentCut)"/>
+<g fill="none" stroke="#6ee7f9" stroke-width="5" stroke-linecap="round">
+  <path d="M216 96a34 34 0 0 1 0 48"></path>
+  <path d="M236 82a52 52 0 0 1 0 76"></path>
+  <path d="M256 68a70 70 0 0 1 0 104"></path>
+</g>
+
+<!-- headline -->
+<text x="400" y="116" font-family="system-ui,-apple-system,'Segoe UI',Roboto,sans-serif" font-size="35" font-weight="700" letter-spacing="5" fill="#edf4ff">ASK · APPROVE · VERIFY</text>
+<text x="402" y="154" font-family="system-ui,-apple-system,'Segoe UI',Roboto,sans-serif" font-size="16" letter-spacing="1" fill="#8b9db7">Local-first AI that checks its work</text>
+
+<!-- interference ribbons around the core -->
+<g>
+  
+  <ellipse cx="990" cy="120" rx="122" ry="46" fill="none" stroke="url(#spectrum)" stroke-width="9" opacity=".9" transform="rotate(-18 990 120)"/>
+  <ellipse cx="990" cy="120" rx="122" ry="46" fill="none" stroke="url(#spectrum)" stroke-width="9" opacity=".65" transform="rotate(42 990 120)"/>
+  <ellipse cx="990" cy="120" rx="122" ry="46" fill="none" stroke="url(#spectrum)" stroke-width="9" opacity=".45" transform="rotate(102 990 120)"/>
+</g>
+<g>
+  
+  <ellipse cx="990" cy="120" rx="138" ry="54" fill="none" stroke="#6ee7f9" stroke-width="2.5" stroke-dasharray="3 11" opacity=".55"/>
+</g>
+<circle cx="990" cy="120" r="56" fill="url(#core)" stroke="#29364d" stroke-width="1.5"/>
+<circle cx="990" cy="120" r="10" fill="#6ee7f9">
+  
+</circle>
+</svg>

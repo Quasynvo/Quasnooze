@@ -105,17 +105,35 @@ jobs:
             echo "a contributors refresh PR is already open for $BRANCH" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          PR_URL="$(gh pr create \
-            --title "chore(contributors): refresh animated contributor grid" \
-            --base main --head "$BRANCH" \
-            --body "Automated refresh from the scheduled contributors workflow.
+          PR_BODY="$(cat <<'EOF'
+          Automated refresh from the scheduled contributors workflow.
 
-          **What changed:** regenerated \`README.md\` contributor block, \`assets/contributors.gif\`/\`assets/contributors.png\`, \`site/data/contributors.json\`, and \`site/data/site-data.json\` from the live pulls API via \`scripts/contributors.js\` and \`scripts/render_contributors.py\`.
+          **What changed:** regenerated `README.md` contributor block, `assets/contributors.gif`/`assets/contributors.png`, `site/data/contributors.json`, and `site/data/site-data.json` from the live pulls API via `scripts/contributors.js` and `scripts/render_contributors.py`.
 
           **Why:** new pull-request authors should appear in the animated contributor grid automatically — no hand edits to the generated block.
 
-          Safe to merge unattended: every changed file is machine-generated from the same manifest."
+          Safe to merge unattended: every changed file is machine-generated from the same manifest.
+          EOF
           )"
+
+          # `gh pr create` can briefly fail on a just-pushed branch while the
+          # ref propagates — retry a few times before giving up, and reuse
+          # the PR if an earlier attempt actually landed server-side.
+          PR_URL=""
+          for attempt in 1 2 3; do
+            if PR_URL="$(gh pr create --title "chore(contributors): refresh animated contributor grid" --base main --head "$BRANCH" --body "$PR_BODY")"; then
+              break
+            fi
+            echo "::warning::gh pr create attempt $attempt failed — retrying in 10s"
+            sleep 10
+          done
+          if [ -z "$PR_URL" ]; then
+            PR_URL="$(gh pr view "$BRANCH" --json url --jq .url 2>/dev/null || true)"
+          fi
+          if [ -z "$PR_URL" ]; then
+            echo "::error::gh pr create failed after 3 attempts"
+            exit 1
+          fi
           echo "opened a contributors refresh PR: $PR_URL" >> "$GITHUB_STEP_SUMMARY"
 
           # Land it without a human when the repo allows auto-merge: the PR
