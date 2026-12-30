@@ -12,7 +12,8 @@ export function initSiteChrome({ onMotionChange } = {}) {
     if (themeBtn) {
       themeBtn.setAttribute("aria-pressed", String(theme === "light"));
       themeBtn.setAttribute("aria-label", theme === "light" ? "Switch to dark theme" : "Switch to light theme");
-      themeBtn.textContent = theme === "light" ? "☾" : "☀";
+      const next = theme === "light" ? { icon: "☾", label: "Dark theme" } : { icon: "☀", label: "Light theme" };
+      themeBtn.textContent = themeBtn.classList.contains("icon-btn") ? next.icon : next.label;
     }
   };
   let savedTheme = "dark";
