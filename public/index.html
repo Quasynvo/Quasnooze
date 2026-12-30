@@ -301,6 +301,12 @@
         <span id="voiceHint">🎙️ voice · 🔈 spoken replies</span>
         <span id="wakeGate" class="gate off" data-gate="off" aria-live="polite">gate: off</span>
       </div>
+      <div class="hint" id="condRow">
+        <span id="condState" aria-live="polite">Mic conditioning: applies at mic start</span>
+        <label title="Browser noise suppression (reported honestly when the browser has none)"><input type="checkbox" id="condNS" checked> noise suppr.</label>
+        <label title="Browser automatic gain control"><input type="checkbox" id="condAGC" checked> auto-gain</label>
+        <label title="Browser echo cancellation"><input type="checkbox" id="condEcho" checked> echo cancel</label>
+      </div>
     </div>
   </main>
 </div>
@@ -666,6 +672,57 @@ streamCapabilityCached()
 // and clears it; typing resets it.
 let speechOriginConfidence;
 
+// Issue #185 — mic conditioning toggles (browser constraints, default on)
+// plus the session's honest effective state, shown next to the mic. The
+// toggles apply to the next capture; the state line only ever claims what
+// getSettings() reported ("unavailable" ≠ on).
+const COND_KEY = "quasnooze.voice.conditioning";
+function readCondPrefs() {
+  const d = { noiseSuppression: true, autoGainControl: true, echoCancellation: true };
+  try {
+    const p = JSON.parse(localStorage.getItem(COND_KEY) || "{}");
+    for (const k of Object.keys(d)) if (typeof p[k] === "boolean") d[k] = p[k];
+  } catch { /* defaults stand */ }
+  return d;
+}
+function renderCondState(cond) {
+  const el = $("condState");
+  if (!el) return;
+  const names = { noiseSuppression: "NS", autoGainControl: "AGC", echoCancellation: "Echo" };
+  const bits = [];
+  if (cond?.constraints) {
+    for (const [k, label] of Object.entries(names)) {
+      const c = cond.constraints[k];
+      bits.push(`${label}: ${c?.effective === null || c?.effective === undefined ? "unavailable" : c.effective ? "on" : "off"}`);
+    }
+    bits.push(cond.mode === "conditioned" ? "HP+gain on" : "raw (no conditioning)");
+  } else {
+    const prefs = readCondPrefs();
+    for (const [k, label] of Object.entries(names)) bits.push(`${label}: ${prefs[k] ? "requested" : "off"}`);
+    bits.push("applies at mic start");
+  }
+  el.textContent = `Mic conditioning · ${bits.join(" · ")}`;
+}
+{
+  const prefs = readCondPrefs();
+  const box = { noiseSuppression: $("condNS"), autoGainControl: $("condAGC"), echoCancellation: $("condEcho") };
+  for (const [k, el] of Object.entries(box)) if (el) el.checked = prefs[k];
+  const persist = () => {
+    const next = {};
+    for (const [k, el] of Object.entries(box)) next[k] = el ? el.checked : prefs[k];
+    try { localStorage.setItem(COND_KEY, JSON.stringify(next)); } catch {}
+    renderCondState();
+  };
+  for (const el of Object.values(box)) el?.addEventListener("change", persist);
+  window.addEventListener("storage", (e) => {
+    if (e.key !== COND_KEY) return;
+    const fresh = readCondPrefs();
+    for (const [k, el] of Object.entries(box)) if (el) el.checked = fresh[k];
+    renderCondState();
+  });
+  renderCondState();
+}
+
 const MIC_LANG_KEY = "pinch.miclang";
 const micLang = $("micLang");
 micLang.value = localStorage.getItem(MIC_LANG_KEY) || "en-IN";
@@ -908,8 +965,9 @@ async function toggleLocalSpeechStream() {
   const { startAudioAnalysis: analyse } = await import("/audio-input.js");
   try {
     mic.begin();
-    session = await analyse({ onEnded: () => { mic.fail("the microphone stopped"); toast("The microphone stopped. Check the OS input device.", 7000); } });
-    recorder = new MediaRecorder(session.stream, { mimeType: "audio/webm" });
+    session = await analyse({ constraints: readCondPrefs(), onEnded: () => { mic.fail("the microphone stopped"); toast("The microphone stopped. Check the OS input device.", 7000); } });
+    renderCondState(session.conditioning);
+    recorder = new MediaRecorder(session.recordStream || session.stream, { mimeType: "audio/webm" });
   } catch (error) {
     mic.fail(error?.message || error);
     toast(String(error?.message || error), 7000);
@@ -978,8 +1036,9 @@ async function toggleLocalDictation() {
   // Imported on demand: a missing audio module must not take the chat panel down.
   const { startAudioAnalysis, startLocalDictation } = await import("/audio-input.js");
   try {
-    session = await startAudioAnalysis({ onEnded: () => toast("The microphone stopped. Check the OS input device.", 7000) });
-    recorder = new MediaRecorder(session.stream, { mimeType: "audio/webm" });
+    session = await startAudioAnalysis({ constraints: readCondPrefs(), onEnded: () => toast("The microphone stopped. Check the OS input device.", 7000) });
+    renderCondState(session.conditioning);
+    recorder = new MediaRecorder(session.recordStream || session.stream, { mimeType: "audio/webm" });
   } catch (error) {
     toast(String(error?.message || error), 7000);
     return;
@@ -1139,8 +1198,9 @@ async function startGateSession() {
   async function openGateCapture() {
     const { startAudioAnalysis: analyse, startWakeListening: listen } = await wakeGateLib();
     if (!session) {
-      session = await analyse({ onEnded: () => stopGateSession("device-ended") });
-      recorder = new MediaRecorder(session.stream, { mimeType: "audio/webm" });
+      session = await analyse({ constraints: readCondPrefs(), onEnded: () => stopGateSession("device-ended") });
+      renderCondState(session.conditioning);
+      recorder = new MediaRecorder(session.recordStream || session.stream, { mimeType: "audio/webm" });
       recorder.ondataavailable = (event) => { if (event.data?.size) chunks.push(event.data); };
       recorder.start(1000);
     }

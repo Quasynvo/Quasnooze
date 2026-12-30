@@ -3,7 +3,12 @@
  * Call startAudioAnalysis() directly from a user gesture on HTTPS or loopback HTTP.
  * The caller owns the returned session and MUST call stop() on mute/unmount.
  */
-export async function startAudioAnalysis({ fftSize = 1024, deviceId, signal, onEnded } = {}) {
+import {
+  CONDITIONING_CONSTRAINTS, createConditioner, describeConstraintState,
+  planConditioning, buildConditioningGraph,
+} from "./audio-conditioning.js";
+
+export async function startAudioAnalysis({ fftSize = 1024, deviceId, constraints, conditioning = true, signal, onEnded } = {}) {
   if (!globalThis.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
     throw new Error("Microphone analysis needs HTTPS or a trustworthy loopback origin and a browser with Web Audio support.");
   }
@@ -11,6 +16,11 @@ export async function startAudioAnalysis({ fftSize = 1024, deviceId, signal, onE
   if (!AudioContextClass) throw new Error("This browser does not support Web Audio analysis.");
   if (![512, 1024, 2048, 4096].includes(fftSize)) throw new RangeError("fftSize must be 512, 1024, 2048 or 4096.");
   let stream, context, source, analyser, stopped = false;
+  let graph = null, conditioner = null, lastSampleAt = 0;
+  const wanted = {
+    noiseSuppression: true, autoGainControl: true, echoCancellation: true,
+    ...(constraints && typeof constraints === "object" ? constraints : {}),
+  };
   const bands = new Float32Array(48);
   const abort = () => cleanup();
   const cleanup = () => {
@@ -18,7 +28,8 @@ export async function startAudioAnalysis({ fftSize = 1024, deviceId, signal, onE
     stopped = true;
     signal?.removeEventListener("abort", abort);
     stream?.getTracks().forEach(track => { track.onended = null; track.stop(); });
-    source?.disconnect(); analyser?.disconnect();
+    if (graph) graph.disconnect(); else source?.disconnect();
+    analyser?.disconnect();
     if (context && context.state !== "closed") context.close().catch(() => {});
   };
   try {
@@ -28,8 +39,15 @@ export async function startAudioAnalysis({ fftSize = 1024, deviceId, signal, onE
     context = new AudioContextClass();
     let resumeFailure;
     const resumed = context.resume().catch(error => { resumeFailure = error; });
+    // The three browser constraints are the caller's toggles (defaults on).
+    // Bare booleans, as before: an unsupported constraint must not fail capture.
     stream = await navigator.mediaDevices.getUserMedia({
-      audio: { ...(deviceId ? { deviceId: { exact: deviceId } } : {}), echoCancellation: true, noiseSuppression: true, autoGainControl: false },
+      audio: {
+        ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
+        echoCancellation: !!wanted.echoCancellation,
+        noiseSuppression: !!wanted.noiseSuppression,
+        autoGainControl: !!wanted.autoGainControl,
+      },
       video: false,
     });
     await resumed;
@@ -41,12 +59,41 @@ export async function startAudioAnalysis({ fftSize = 1024, deviceId, signal, onE
     analyser.minDecibels = -85;
     analyser.maxDecibels = -20;
     source = context.createMediaStreamSource(stream);
-    source.connect(analyser); // Deliberately NOT connected to destination: no mic monitoring/feedback.
+    const track = stream.getAudioTracks()[0];
+    // Conditioning graph (issue #185): source → high-pass → adaptive gain →
+    // recorder tap, with the analyser on the pre-gain hop. Deliberately never
+    // connected to context.destination: no mic monitoring/feedback. Any
+    // failure degrades to the previous raw graph — capture never fails for
+    // conditioning's sake — and the session says so in `conditioning`.
+    const graphPlan = planConditioning({ enabled: conditioning !== false, context });
+    let graphError = null;
+    if (graphPlan.mode === "conditioned") {
+      try {
+        graph = buildConditioningGraph(context, source);
+        graph.connectAnalyser(analyser);
+        conditioner = createConditioner({ sampleRate: context.sampleRate });
+      } catch (error) {
+        graph = null; conditioner = null; graphError = error;
+        source.connect(analyser);
+      }
+    } else {
+      source.connect(analyser); // raw graph, exactly as before conditioning existed
+    }
+    const settings = (() => { try { return track?.getSettings?.() || {}; } catch { return {}; } })();
+    const conditioningState = Object.freeze({
+      mode: graph ? "conditioned" : "raw",
+      degraded: conditioning !== false && !graph,
+      detail: graph
+        ? "high-pass + adaptive gain in this page; browser constraint state is as getSettings() reports it"
+        : (graphError ? `conditioning graph unavailable (${graphError?.message || graphError}); recording the raw stream` : graphPlan.reason),
+      constraints: Object.freeze(Object.fromEntries(
+        CONDITIONING_CONSTRAINTS.map((name) => [name, describeConstraintState(name, wanted[name], settings)]),
+      )),
+    });
     const bytes = new Uint8Array(analyser.frequencyBinCount);
     const samples = new Float32Array(analyser.fftSize);
     const hzPerBin = context.sampleRate / fftSize;
     const edges = Array.from({ length: 49 }, (_, i) => 60 * Math.pow(8000 / 60, i / 48));
-    const track = stream.getAudioTracks()[0];
     const session = {
       sample() {
         if (stopped || track?.readyState !== "live" || context.state !== "running") return null;
@@ -55,6 +102,14 @@ export async function startAudioAnalysis({ fftSize = 1024, deviceId, signal, onE
         let sum = 0;
         for (const value of samples) sum += value * value;
         const rms = Math.sqrt(sum / samples.length);
+        // Steer the adaptive gain from the (pre-gain) level. The conditioner
+        // freezes below its gate, so silence never pumps the room tone up.
+        if (conditioner && graph) {
+          const now = performance.now();
+          conditioner.update(rms, lastSampleAt ? now - lastSampleAt : 16);
+          lastSampleAt = now;
+          graph.setGain(conditioner.gain);
+        }
         for (let band = 0; band < 48; band++) {
           const low = Math.max(1, Math.floor(edges[band] / hzPerBin));
           const high = Math.min(bytes.length - 1, Math.max(low, Math.ceil(edges[band + 1] / hzPerBin)));
@@ -83,6 +138,14 @@ export async function startAudioAnalysis({ fftSize = 1024, deviceId, signal, onE
       // the second getUserMedia fails, and on the others the user sees two
       // permission prompts for one button.
       get stream() { return stream; },
+      // What a recorder should tap: the conditioned stream when the graph
+      // built, the raw mic stream when it degraded. Either way there is
+      // exactly one getUserMedia and one permission prompt per session.
+      get recordStream() { return graph ? graph.stream : stream; },
+      // Honest conditioning state for the UI: effective constraint values as
+      // getSettings() reports them (null = browser doesn't say), graph mode,
+      // and why it degraded when it did. Never a claim the browser didn't make.
+      conditioning: conditioningState,
     };
     if (track) track.onended = () => { cleanup(); onEnded?.(); };
     return session;
