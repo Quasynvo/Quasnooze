@@ -131,6 +131,25 @@ $selfTestOut = & $launcherOut --self-test | Out-String
 if ($LASTEXITCODE -ne 0) { throw "Quasnooze.exe --self-test failed: $selfTestOut" }
 Write-Host "Quasnooze.exe compiled & self-tested OK"
 
+# Precompile the native companion into the stage so installed launches
+# never invoke csc at runtime (windows.ps1 -Stable prefers the staged DLL
+# when its source stamp matches).
+Write-Host "Precompiling native companion..."
+$warmDir = Join-Path $stageAbs ".companion-cache"
+New-Item -ItemType Directory -Path $warmDir -Force | Out-Null
+$oldLocalAppData = $env:LOCALAPPDATA
+$env:LOCALAPPDATA = $warmDir
+try {
+    & powershell.exe -NoProfile -NonInteractive -STA -ExecutionPolicy Bypass -File (Join-Path $repoRoot "desktop\windows.ps1") -Stable -CheckOnly
+    if ($LASTEXITCODE -ne 0) { throw "Native companion precompile failed (exit $LASTEXITCODE)." }
+} finally {
+    $env:LOCALAPPDATA = $oldLocalAppData
+}
+Copy-Item (Join-Path $warmDir "Quasnooze\QuasnoozeCompanion.dll") (Join-Path (Join-Path $stageAbs "desktop") "QuasnoozeCompanion.dll") -Force
+Copy-Item (Join-Path $warmDir "Quasnooze\QuasnoozeCompanion.sha256") (Join-Path (Join-Path $stageAbs "desktop") "QuasnoozeCompanion.sha256") -Force
+Remove-Item -LiteralPath $warmDir -Recurse -Force
+Write-Host "Native companion precompiled into the stage."
+
 # 5. Measure staged footprint
 $stageFiles = Get-ChildItem -LiteralPath $stageAbs -Recurse -File
 $stageBytes = ($stageFiles | Measure-Object -Property Length -Sum).Sum

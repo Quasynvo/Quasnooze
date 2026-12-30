@@ -21,3 +21,7 @@ __pycache__/
 
 # contributor manifest is a checked-in generated artifact (like site-data.json)
 !site/data/contributors.json
+
+# build-generated native companion (precompiled by the Windows installer build; never committed)
+desktop/QuasnoozeCompanion.dll
+desktop/QuasnoozeCompanion.sha256

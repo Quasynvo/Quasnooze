@@ -22,7 +22,9 @@ Requirements:
 - A microphone and a compatible **English desktop System.Speech recognizer** for voice. Quasnooze prefers en-IN, then en-US, then another installed English recognizer. Modern Windows voice-access support alone does not prove that the classic desktop recognizer is installed. If none is available, use typing and install the appropriate English speech components in Windows Settings before restarting. There is no silent browser/cloud fallback.
 - For general reasoning, a working loopback Ollama installation and an installed model. Native quick actions do not require a model. Hardware/model size determine inference speed; no universal RAM requirement or response-time promise is made here.
 
-From the repository directory:
+Installed-app path (no clone, no Node install): a release build's `Quasnooze-Setup.exe` bundles Node and a **precompiled** native companion, creates shortcuts, and launches straight into the resident assistant — one tray icon owned by the launcher; summoning foregrounds the native window instead of opening a browser.
+
+Developer/from-source path. From the repository directory:
 
 ```powershell
 npm run setup

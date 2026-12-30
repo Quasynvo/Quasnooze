@@ -110,6 +110,13 @@ if ($Stable) {
     New-Item -ItemType Directory -Path $cacheDir -Force | Out-Null
     $stamp = ((Get-FileHash -LiteralPath $sources -Algorithm SHA256 | ForEach-Object { $_.Hash }) -join '')
     $useCache = (Test-Path -LiteralPath $assemblyPath) -and (Test-Path -LiteralPath $stampPath) -and (((Get-Content -LiteralPath $stampPath -Raw).Trim()) -eq $stamp)
+    $companionDllName = 'QuasnoozeCompanion.dll'
+    $prebuiltDll = Join-Path $PSScriptRoot $companionDllName
+    $prebuiltStamp = Join-Path $PSScriptRoot ($companionDllName + '.sha256')
+    if ((Test-Path -LiteralPath $prebuiltDll) -and (Test-Path -LiteralPath $prebuiltStamp) -and (((Get-Content -LiteralPath $prebuiltStamp -Raw).Trim()) -eq $stamp)) {
+        $assemblyPath = $prebuiltDll
+        $useCache = $true
+    }
 }
 if (-not $useCache) {
 $compilerArguments = @('/nologo', '/codepage:65001', '/noconfig', '/nostdlib+', '/target:library', ('/out:"' + $assemblyPath + '"'))
