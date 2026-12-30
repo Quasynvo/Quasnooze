@@ -1,7 +1,11 @@
 <a id="readme-top"></a>
 
 <h1 align="center">
-  <img src="assets/quasnooze-tech-logo.png" width="192" height="192" alt="Quasnooze — violet isometric technology logo" />
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="assets/quasnooze-tech-logo.png" type="image/png" />
+    <source srcset="assets/quasnooze-tech-logo.gif" type="image/gif" />
+    <img src="assets/quasnooze-tech-logo.png" width="192" height="192" alt="Quasnooze — violet isometric technology logo" />
+  </picture>
 </h1>
 
 <p align="center"><strong>Local-first AI that checks its work.</strong></p>
