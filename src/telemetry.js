@@ -86,6 +86,15 @@ export function mergeStages(into, from) {
 /** The last few hundred records, kept in memory so /api/health is a read of RAM. */
 const ring = [];
 let loaded = false;
+/**
+ * Lines THIS process has appended to FILE (reset when rotation starts a fresh
+ * file). loadTail skips exactly that many trailing file lines: they are
+ * already in the ring via record(), and re-reading them would double-count
+ * every early turn in the stage waterfall and the speculative counters.
+ * (A second process writing the same file was never supported — the tail
+ * read already assumed a single writer.)
+ */
+let ownFileLines = 0;
 
 function loadTail() {
   if (loaded) return;
@@ -107,8 +116,12 @@ function loadTail() {
     const buf = Buffer.alloc(size - start);
     readSync(fd, buf, 0, buf.length, start);
     const lines = buf.toString("utf8").split("\n").filter(Boolean);
-    // The first line is very likely a partial record after a tail read.
-    for (const line of lines.slice(start === 0 ? 0 : 1).slice(-RING)) {
+    // The first line is very likely a partial record after a tail read. The
+    // trailing ownFileLines lines were written by this process and are
+    // already in the ring — loading them again counted them twice.
+    const own = Math.min(ownFileLines, lines.length);
+    const loadable = lines.slice(start === 0 ? 0 : 1, lines.length - own);
+    for (const line of loadable.slice(-RING)) {
       try {
         ring.push(JSON.parse(line));
       } catch {
@@ -137,6 +150,7 @@ function rotate() {
       }
     }
     renameSync(FILE, `${FILE}.1`);
+    ownFileLines = 0; // fresh file: nothing in it is ours yet
   } catch {
     /* if rotation fails we just keep appending */
   }
@@ -172,6 +186,7 @@ export function record(event) {
   try {
     rotate();
     appendFileSync(FILE, `${JSON.stringify(entry)}\n`);
+    ownFileLines += 1;
   } catch {
     /* a full disk is the user's problem, not this turn's */
   }
@@ -230,6 +245,51 @@ export function stageStats(records) {
 }
 
 /** The block `quasnooze health --json` prints. Local measurements, one machine. */
+/**
+ * The speculative-prefetch counters (issue #179): started / adopted /
+ * discarded / capped. The server records one delta event per outcome
+ * (`{ kind: "speculative", speculativeStarted: 1 }` and friends, counters
+ * only — never a transcript or an answer), so the honest aggregate is a sum
+ * over the ring. Sums, not last-wins: a snapshot-shaped record would still
+ * add, but nothing in the server path writes one.
+ *
+ * Rates are `null` until something has actually started: an adoption rate
+ * over zero starts is not 0%, it is unmeasured — the same rule as a missing
+ * stage mark. The discard rate is the honest cost of the feature (wasted
+ * provisional calls per started call), and the capped count is how often the
+ * per-minute ceiling refused a start, so the cap is visible here rather than
+ * only in the cache that enforced it.
+ */
+export const SPECULATIVE_COUNTERS = Object.freeze([
+  "speculativeStarted",
+  "speculativeAdopted",
+  "speculativeDiscarded",
+  "speculativeCapped",
+]);
+
+export function speculativeStats(records) {
+  const source = Array.isArray(records) ? records : (loadTail(), ring);
+  const totals = {
+    speculativeStarted: 0,
+    speculativeAdopted: 0,
+    speculativeDiscarded: 0,
+    speculativeCapped: 0,
+  };
+  for (const record of source) {
+    if (record?.kind !== "speculative") continue;
+    for (const key of SPECULATIVE_COUNTERS) {
+      const value = record[key];
+      if (typeof value === "number" && Number.isFinite(value) && value >= 0) totals[key] += value;
+    }
+  }
+  const ratio = (num, den) => (den > 0 ? Math.round((num / den) * 1000) / 1000 : null);
+  return {
+    ...totals,
+    adoptionRate: ratio(totals.speculativeAdopted, totals.speculativeStarted),
+    discardRate: ratio(totals.speculativeDiscarded, totals.speculativeStarted),
+  };
+}
+
 export function latencyReport() {
   const turns = recentTurns();
   const stages = stageStats(turns);
@@ -251,6 +311,11 @@ export function latencyReport() {
     marked: turns.filter((turn) => STAGES.some((stage) => typeof turn.stages?.[stage] === "number")).length,
     stages,
     slowest,
+    // Issue #179: what speculation did alongside the turns above — started,
+    // adopted, discarded, capped. Summed over the whole loaded ring rather
+    // than the 50-turn stage window: speculative events are sparse, and a
+    // rate over the last 50 *turns* would mostly measure their absence.
+    speculative: speculativeStats(),
   };
 }
 

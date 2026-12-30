@@ -44,6 +44,7 @@
     "evaluate:indic": "node scripts/evaluate-indic-fast-path.js",
     "indic:corpus": "node scripts/indic-corpus.js",
     "evaluate:acceptance": "node scripts/evaluate-acceptance.js",
+    "speculative:eval": "node scripts/evaluate-speculative.js",
     "validate:product": "node scripts/validate-product.js",
     "validate:windows": "node scripts/validate-windows.js",
     "soak": "node scripts/soak-beta.js",
