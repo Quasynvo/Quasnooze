@@ -178,6 +178,9 @@
   @keyframes pulse{0%,100%{box-shadow:0 0 0 0 #83f5ed55}50%{box-shadow:0 0 0 10px #83f5ed00}}
   .hint{max-width:760px;margin:7px auto 0;font-size:.68rem;color:var(--faint);display:flex;gap:10px;flex-wrap:wrap}
   .hint kbd{background:#131d30;border:1px solid var(--line);border-radius:5px;padding:1px 5px;font-family:var(--mono);font-size:.65rem}
+  /* Native checkboxes compute to black `color` unless told otherwise, which
+     fails the dark-theme contrast gate (issue #185 toggles). */
+  #condRow input[type="checkbox"]{color:var(--ink);accent-color:var(--teal)}
 
   /* ── drawer ── */
   .drawer{position:fixed;inset:0;z-index:120;display:none}
