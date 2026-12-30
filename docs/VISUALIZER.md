@@ -32,7 +32,7 @@ public/
   cosmic.js              # Conversation state adapter; historical route filename
   brand/voice-engine.svg # Static vector fallback
 assets/
-  quasnooze-showcase.gif # Silent five-state README walkthrough
+  quasnooze-showcase.gif # Silent five-state preview (demo.gif twin; no longer embedded in the README)
   banner.svg/png         # Static alternatives
   architecture.svg      # Request, permission and presentation boundaries
 scripts/
