@@ -27,6 +27,7 @@ import net from "node:net";
 import os from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
+import { fileURLToPath } from "node:url";
 import { computeThroughput, percentile } from "./benchmark-real.js";
 import { localEvalFetch, serializeEvaluationReport } from "./eval-http.js";
 import {
@@ -1064,7 +1065,7 @@ async function main() {
   }, null, 2));
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main().catch((err) => {
     console.error(err);
     process.exitCode = 1;

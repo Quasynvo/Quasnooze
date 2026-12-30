@@ -44,6 +44,7 @@ const OUT = join(ROOT, "site", "demo");
 const ASSETS = [
   "app-shell.js",
   "approval-preview.js",
+  "audio-conditioning.js",
   "audio-input.js",
   "cosmic.css",
   "cosmic.js",
@@ -217,7 +218,7 @@ function build(outDir) {
   // either names a file that is here or it does not. Resolving it into a path
   // and then asking the filesystem asked the same question, in a way that made
   // the build script a file-existence oracle for whatever HTML it was given.
-  const publishedFiles = new Set(readdirSync(outDir, { recursive: true }).map(String));
+  const publishedFiles = new Set(readdirSync(outDir, { recursive: true }).map((file) => file.replaceAll("\\", "/")));
 
   // Every reference must resolve to a file that is really here. This is the
   // check that catches `/visualizer.css` on a project Pages site, and the one

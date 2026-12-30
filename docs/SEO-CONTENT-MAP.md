@@ -10,7 +10,7 @@ prove the claim with a rerunnable command or a linked measured result
 | Long-tail query | Intent | Landing page (exists today) | Status |
 |---|---|---|---|
 | local-first AI assistant nodejs | find a self-hosted/local assistant | README hero + [OVERVIEW.md](OVERVIEW.md) | ✅ exists |
-| ollama assistant no api key | run an assistant against local Ollama | README *Install* + [PROVIDERS.md](PROVIDERS.md) | ✅ exists |
+| ollama assistant no api key | run an assistant against local Ollama | README *Quick start* + [PROVIDERS.md](PROVIDERS.md) | ✅ exists |
 | ai agent verifies tool results read-back | check an agent's work actually happened | README *Why Quasnooze* + [VERIFIED-EXECUTION.md](VERIFIED-EXECUTION.md); proof: `quasnooze verify` | ✅ exists |
 | mcp server verify agent actions | give any MCP host a verification tool | `quasnooze verify-mcp` (`src/verifier-mcp.js`); listing packet: [submissions/mcp-directory-listing.md](submissions/mcp-directory-listing.md) | 🟡 server exists; directory listings pending (owner session) |
 | zero dependency mcp server node | stdio MCP server with no installs | same as above | 🟡 pending listings |

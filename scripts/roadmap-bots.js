@@ -308,7 +308,7 @@ function readOptionalUtf8(filePath) {
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [sub, ...rest] = process.argv.slice(2);
   if (sub === "status") {
     const issuesFile = argValue(rest, "--issues-json") || argValue(rest, "--issues");

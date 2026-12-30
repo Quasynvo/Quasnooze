@@ -11,7 +11,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync, chmodSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import { buildArgs, resolveExecutable, startCustomTools, toTool } from "../src/custom-tools.js";
 import { DANGEROUS, TOOL_MAP, registerTool, toolSchemas } from "../src/tools.js";
 
@@ -300,8 +300,33 @@ test("custom tools: no PINCH_TOOLS means nothing is discovered implicitly", asyn
 
 test("custom tools: a bare command is resolved to an absolute path at load", () => {
   const resolved = resolveExecutable("node");
-  assert.ok(resolved.startsWith("/"), `expected an absolute path, got ${resolved}`);
+  assert.ok(isAbsolute(resolved), `expected an absolute path, got ${resolved}`);
   assert.throws(() => resolveExecutable("definitely-not-a-real-binary-xyz"), /not found on PATH/);
+});
+
+test("custom tools: Windows resolves .exe names and refuses batch files", { skip: process.platform !== "win32" }, () => {
+  const { dir, done } = tempDir();
+  try {
+    writeFileSync(join(dir, "tool"), "#!/bin/sh\n");
+    writeFileSync(join(dir, "tool.exe"), "");
+    assert.equal(basename(resolveExecutable("tool", { path: `C:\\missing;${dir}` })), "tool.exe");
+    assert.equal(resolveExecutable(join(dir, "tool.exe")), join(dir, "tool.exe"));
+    assert.throws(() => resolveExecutable("tool.cmd", { path: dir }), /batch file/);
+    assert.throws(() => resolveExecutable(join(dir, "tool.bat")), /batch file/);
+  } finally {
+    done();
+  }
+});
+
+test("custom tools: the workspace check ignores case on Windows", { skip: process.platform !== "win32" }, () => {
+  assert.throws(
+    () =>
+      toTool(
+        { name: "local", description: "Runs from the workspace", command: NODE, args: [] },
+        { workspaceRoots: [dirname(NODE).toUpperCase()] },
+      ),
+    /inside the workspace/,
+  );
 });
 
 test("buildArgs drops a placeholder that has no value instead of emitting 'undefined'", () => {

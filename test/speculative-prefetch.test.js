@@ -14,6 +14,7 @@ import assert from "node:assert/strict";
 
 import {
   SpeculativePrefetch,
+  adoptionMessagesJson,
   normalizedEditDistance,
   normalizeTranscript,
   isToolCallFree,
@@ -51,6 +52,24 @@ test("isToolCallFree only accepts pure-text results", () => {
   assert.equal(isToolCallFree({ content: "hi" }), true);
   assert.equal(isToolCallFree({ content: "hi", toolCalls: [{ id: "1", name: "x" }] }), false);
   assert.equal(isToolCallFree(null), false);
+  // Adoption serialisation ignores only the system prompt's clock lines (the
+  // CI flake where a second ticked between preview and final turn).
+  const at = (clock) => [
+    { role: "system", content: `prompt\nTime: ${clock} (UTC). Channel: web.\nmore` },
+    { role: "user", content: "what is the weather?" },
+  ];
+  assert.equal(adoptionMessagesJson(at("11:32:57")), adoptionMessagesJson(at("11:32:58")));
+  assert.equal(
+    adoptionMessagesJson([{ role: "system", content: "- Date and time: 11:32:57 (UTC)\nx" }]),
+    adoptionMessagesJson([{ role: "system", content: "- Date and time: 11:33:01 (UTC)\nx" }]),
+  );
+  // …but any real context difference still compares unequal, and a clock-like
+  // line in user content is user content, never normalised away.
+  assert.notEqual(adoptionMessagesJson(at("11:32:57")), adoptionMessagesJson([
+    { role: "system", content: "prompt\nTime: 11:32:57 (UTC). Channel: web.\nmore" },
+    { role: "user", content: "why is the sky blue?" },
+  ]));
+  assert.notEqual(adoptionMessagesJson([{ role: "user", content: "Time: 11:32:57" }]), adoptionMessagesJson([{ role: "user", content: "Time: 11:32:58" }]));
 });
 
 test("adopts a provisional result when the final transcript matches and is tool-free", async () => {

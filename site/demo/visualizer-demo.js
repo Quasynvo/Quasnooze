@@ -50,7 +50,7 @@ $("micButton").onclick = async () => {
   $("micButton").textContent = "Cancel microphone request";
   $("micNotice").textContent = "Waiting for microphone permission. You can cancel or continue with text.";
   try {
-    const next = await startAudioAnalysis({ signal: captureAbort.signal, onEnded: () => {
+    const next = await startAudioAnalysis({ conditioning: false, signal: captureAbort.signal, onEnded: () => {
       if (ticket !== generation) return;
       stopMic("Microphone disconnected or released by the OS. Reconnect it and try again.");
       state = "error"; render(); $("stateDetail").textContent = "Microphone input ended. No audio is retained.";

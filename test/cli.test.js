@@ -55,14 +55,18 @@ const npmPack = async (cwd, dryRun = true) => {
 };
 function checkPackage(pack) {
   assert.equal(pack.name, '@quasynvo/quasnooze');
-  // Budget is 1 MiB + 16 KiB. History: main alone packed at 995,089 bytes,
+  // Budget is 1 MiB + 32 KiB. History: main alone packed at 995,089 bytes,
   // so a decimal-1MB cap left <5 KB headroom and the budget became 1 MiB.
   // The merged tree then packed at 1,047,995 bytes — 581 bytes under that
   // cap — and the README contributor wall (PR #399) adds ~1.2 KB packed
-  // (1,049,150 measured). The extra 16 KiB restores headroom for small
-  // docs/features while keeping the lean-tarball intent; a larger increase
-  // should come with a measurement here, not just a bigger number.
-  assert.ok(pack.size > 0 && pack.size < 1_080_960, `tarball is ${pack.size} bytes`);
+  // (1,049,150 measured). The extra 16 KiB restored headroom for small
+  // docs/features. Two voice features since (#181 local-process STT, packed
+  // at 1,064,5xx after trimming to fit; #185 mic conditioning) measured
+  // 1,069,597 bytes untrimmed — over the old cap by design of shipping, not
+  // bloat. The budget rises to 1 MiB + 32 KiB with that measurement recorded
+  // here; a larger increase should come with a measurement too, not just a
+  // bigger number.
+  assert.ok(pack.size > 0 && pack.size < 1_081_344, `tarball is ${pack.size} bytes`);
   const paths = pack.files.map(file => file.path);
   for (const path of paths) {
     assert.ok(!/(^|\/)(data|test|\.github)(\/|$)/.test(path), `local/development state bundled: ${path}`);

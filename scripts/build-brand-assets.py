@@ -114,36 +114,96 @@ def build():
     logo.save(ROOT/'site/assets/quasynvo-logo.png',optimize=True)
     font_path='/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf';bold_path='/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'
     font=lambda size,bold=False:ImageFont.truetype(bold_path if bold else font_path,size)
-    def banner(state,phase,level):
-        im=Image.new('RGB',(1200,440),'#080d19')
-        # Subtle backglow, hairline frame, and a glass state readout.
+    def banner(state,phase,level,animated=False):
+        """A high-contrast 1200×500 hero; larger type survives GitHub scaling."""
+        im=Image.new('RGB',(1200,500),'#080d19')
         glow=Image.new('RGB',im.size,'#080d19');gd=ImageDraw.Draw(glow)
-        gd.ellipse((670,10,1170,460),fill='#15243c');gd.ellipse((950,-170,1400,230),fill='#201733')
-        im=Image.blend(im,glow.filter(ImageFilter.GaussianBlur(80)),.65);d=ImageDraw.Draw(im)
-        d.rounded_rectangle((1,1,1198,438),radius=18,outline='#26334a')
-        d.text((52,38),'Q U A S Y N V O  /  L O C A L - F I R S T  A I',font=font(11),fill='#a8bbce')
-        d.text((48,101),'Quasnooze',font=font(66,True),fill='#edf4ff')
-        d.text((52,191),'Fluid Motion Voice Engine',font=font(27),fill='#a5eff4')
-        d.text((52,238),'Your voice. Your tools. Your permission.',font=font(16),fill='#b4c5db')
-        labels={'idle':'01  IDLE','listening':'02  LISTENING','thinking':'03  PROCESSING','speaking':'04  SPEAKING','error':'05  INTERRUPTED'}
-        d.rounded_rectangle((52,295,472,341),radius=10,fill='#111d30',outline='#34445e')
-        d.ellipse((69,314,77,322),fill=PALETTES[state][0]);d.text((92,310),labels[state],font=font(12,True),fill='#e1edf9')
-        d.text((52,389),'SILENT STATE WALKTHROUGH · NOT LIVE AI OR AUDIO',font=font(10),fill='#9aadc6')
-        art=engine(440,state,phase,level);im.paste(art,(704,0),art)
-        d.text((785,405),'THREE RIBBONS. ONE SIGNAL.',font=font(9),fill='#9aadc6')
+        gd.ellipse((730,-120,1320,470),fill='#142b45')
+        gd.ellipse((960,-180,1390,230),fill='#281a3e')
+        im=Image.blend(im,glow.filter(ImageFilter.GaussianBlur(70)),.55);d=ImageDraw.Draw(im)
+        d.rounded_rectangle((1,1,1198,498),radius=24,outline='#2b3b55',width=2)
+        d.rounded_rectangle((48,42,54,78),radius=3,fill=PALETTES[state][0])
+        d.text((70,44),'QUASNOOZE  /  FLUID MOTION',font=font(15,True),fill='#a8bbce')
+        d.text((64,102),'Quasnooze',font=font(76,True),fill='#f5f8ff')
+        d.text((68,202),'Your voice. Your tools. Your permission.',font=font(28),fill='#9beaf2')
+        d.text((68,253),'Local-first AI that reads results back',font=font(21),fill='#d5e1ef')
+        d.text((68,286),'and labels every action with evidence.',font=font(21),fill='#d5e1ef')
+        if animated:
+            labels={'idle':'01  READY','listening':'02  LISTENING','thinking':'03  PROCESSING','speaking':'04  SPEAKING','error':'05  INTERRUPTED'}
+            descriptions={
+                'idle':'Ready · microphone off',
+                'listening':'Listening · explicit capture, never automatic approval',
+                'thinking':'Processing · no fabricated progress',
+                'speaking':'Speaking · decorative spectrum, not measured output',
+                'error':'Interrupted · the request stopped safely',
+            }
+            d.rounded_rectangle((68,340,548,392),radius=14,fill='#111d30',outline=PALETTES[state][0],width=2)
+            d.ellipse((88,360,102,374),fill=PALETTES[state][0])
+            d.text((118,354),labels[state],font=font(18,True),fill='#ffffff')
+            d.text((68,408),descriptions[state],font=font(16),fill='#d5e1ef')
+            d.text((68,455),'SILENT SCRIPTED PREVIEW · NOT LIVE AI OR AUDIO',font=font(14),fill='#b4c5db')
+        else:
+            pills=[('LOCAL BY DEFAULT',68,190),('APPROVAL FIRST',276,180),('EVIDENCE OVER CLAIMS',484,224)]
+            for label,x,w in pills:
+                d.rounded_rectangle((x,342,x+w,384),radius=12,fill='#111d30',outline='#34445e')
+                d.text((x+14,356),label,font=font(12,True),fill='#d5e1ef')
+            d.text((68,438),'LOCAL INTELLIGENCE · VISIBLE SIGNAL · YOUR PERMISSION, FIRST',font=font(14),fill='#b4c5db')
+        # Keep the signal in its own glass panel so the wordmark stays crisp.
+        d.rounded_rectangle((792,54,1152,414),radius=32,fill='#0d1729',outline='#2b3b55',width=2)
+        art=engine(320,state,phase,level);im.paste(art,(812,94),art)
+        d.text((840,448),'THREE RIBBONS. ONE SIGNAL.',font=font(13,True),fill='#a8bbce')
         return im
-    frames=[banner(state,2.4+i*.17,.2+.22*(math.sin(i*.5)+1)) for state in STATES for i in range(15)]
+
+    def logo_lockup():
+        """A compact, self-contained logo that works on light and dark GitHub."""
+        im=Image.new('RGB',(1000,220),'#080d19');d=ImageDraw.Draw(im)
+        d.rounded_rectangle((1,1,998,218),radius=28,outline='#2b3b55',width=2)
+        art=engine(180,'idle',2.4,.2);im.paste(art,(30,20),art)
+        d.text((250,48),'Quasnooze',font=font(76,True),fill='#f5f8ff')
+        d.text((254,151),'Fluid Motion Voice Engine',font=font(27),fill='#9beaf2')
+        return im
+
+    def svg_engine_group(cx,cy,radius):
+        """Vector version of the same three-ribbon mark, without a raster embed."""
+        layers=[]
+        for ribbon in range(3):
+            pts=ribbon_points(cx,cy,radius,2.4,ribbon,'idle',0)
+            path='M'+' L'.join(f'{x:.2f},{y:.2f}' for x,y in pts)+' Z'
+            layers.append(f'<path d="{path}" stroke="url(#spectrum)" stroke-opacity="{.9-ribbon*.14:.2f}" stroke-width="{max(1.2,radius/55):.2f}"/>')
+        wave1=f'M{cx-radius*.38:.2f} {cy-radius*.08:.2f}Q{cx-radius*.12:.2f} {cy-radius*.28:.2f} {cx:.2f} {cy-radius*.08:.2f}T{cx+radius*.38:.2f} {cy-radius*.08:.2f}'
+        wave2=f'M{cx-radius*.38:.2f} {cy+radius*.12:.2f}Q{cx-radius*.12:.2f} {cy-radius*.08:.2f} {cx:.2f} {cy+radius*.12:.2f}T{cx+radius*.38:.2f} {cy+radius*.12:.2f}'
+        return (f'<circle cx="{cx}" cy="{cy}" r="{radius*1.35:.2f}" fill="url(#aura)"/>'
+                f'<circle cx="{cx}" cy="{cy}" r="{radius*.86:.2f}" fill="url(#core)"/>'
+                '<g fill="none" stroke-linecap="round">'+''.join(layers)+
+                f'<path d="{wave1}" stroke="url(#spectrum)" stroke-width="{max(1.1,radius/70):.2f}"/>'
+                f'<path d="{wave2}" stroke="url(#spectrum)" stroke-width="{max(1.1,radius/70):.2f}"/></g>')
+
+    def svg_defs():
+        return '''<defs><linearGradient id="spectrum" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#6ee7f9"/><stop offset=".55" stop-color="#a78bfa"/><stop offset="1" stop-color="#f0abfc"/></linearGradient><radialGradient id="core"><stop stop-color="#1c3048"/><stop offset="1" stop-color="#080d19"/></radialGradient><radialGradient id="aura"><stop stop-color="#a78bfa" stop-opacity=".22"/><stop offset="1" stop-color="#6ee7f9" stop-opacity="0"/></radialGradient></defs>'''
+
+    def logo_svg():
+        font_stack='DejaVu Sans, Segoe UI, Arial, sans-serif'
+        return f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 220" role="img" aria-labelledby="title desc"><title id="title">Quasnooze — Fluid Motion Voice Engine</title><desc id="desc">Three cyan and violet interference ribbons beside the Quasnooze wordmark. Local-first, verification-first.</desc>{svg_defs()}<rect x="1" y="1" width="998" height="218" rx="28" fill="#080d19" stroke="#2b3b55" stroke-width="2"/>{svg_engine_group(120,110,72)}<text x="250" y="134" font-family="{font_stack}" font-size="76" font-weight="700" fill="#f5f8ff">Quasnooze</text><text x="254" y="183" font-family="{font_stack}" font-size="27" fill="#9beaf2">Fluid Motion Voice Engine</text></svg>'''
+
+    def banner_svg():
+        font_stack='DejaVu Sans, Segoe UI, Arial, sans-serif'
+        pills=[('LOCAL BY DEFAULT',68,190),('APPROVAL FIRST',276,180),('EVIDENCE OVER CLAIMS',484,224)]
+        pill_svg=''.join(f'<g><rect x="{x}" y="342" width="{w}" height="42" rx="12" fill="#111d30" stroke="#34445e"/><text x="{x+14}" y="369" font-family="{font_stack}" font-size="12" font-weight="700" fill="#d5e1ef">{label}</text></g>' for label,x,w in pills)
+        return f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 500" role="img" aria-labelledby="title desc"><title id="title">Quasnooze — local-first AI that checks its work</title><desc id="desc">Your voice, your tools, your permission. Fluid Motion interference ribbons, approval first, and evidence over claims.</desc>{svg_defs()}<rect x="1" y="1" width="1198" height="498" rx="24" fill="#080d19" stroke="#2b3b55" stroke-width="2"/><rect x="48" y="42" width="6" height="36" rx="3" fill="#6ee7f9"/><text x="70" y="63" font-family="{font_stack}" font-size="15" font-weight="700" fill="#a8bbce">QUASNOOZE  /  FLUID MOTION</text><text x="64" y="189" font-family="{font_stack}" font-size="76" font-weight="700" fill="#f5f8ff">Quasnooze</text><text x="68" y="234" font-family="{font_stack}" font-size="28" fill="#9beaf2">Your voice. Your tools. Your permission.</text><text x="68" y="279" font-family="{font_stack}" font-size="21" fill="#d5e1ef">Local-first AI that reads results back</text><text x="68" y="312" font-family="{font_stack}" font-size="21" fill="#d5e1ef">and labels every action with evidence.</text>{pill_svg}<text x="68" y="454" font-family="{font_stack}" font-size="14" fill="#b4c5db">LOCAL INTELLIGENCE · VISIBLE SIGNAL · YOUR PERMISSION, FIRST</text><rect x="792" y="54" width="360" height="360" rx="32" fill="#0d1729" stroke="#2b3b55" stroke-width="2"/>{svg_engine_group(972,234,135)}<text x="840" y="463" font-family="{font_stack}" font-size="13" font-weight="700" fill="#a8bbce">THREE RIBBONS. ONE SIGNAL.</text></svg>'''
+
+    # The assistant mark is the Fluid Motion signal, never the organization's Q.
+    logo_lockup().save(ROOT/'assets/quasnooze-logo.png',optimize=True)
+    (ROOT/'assets/quasnooze-logo.svg').write_text(logo_svg())
+    frames=[banner(state,2.4+i*.17,.2+.22*(math.sin(i*.5)+1),animated=True) for state in STATES for i in range(12)]
     palette=frames[0].quantize(colors=128)
     animation=[frame.quantize(palette=palette,dither=Image.Dither.NONE) for frame in frames]
-    animation[0].save(ROOT/'assets/quasnooze-showcase.gif',save_all=True,append_images=animation[1:],duration=100,loop=0,optimize=True,disposal=1)
+    animation[0].save(ROOT/'assets/quasnooze-showcase.gif',save_all=True,append_images=animation[1:],duration=160,loop=0,optimize=True,disposal=1)
     shutil.copyfile(ROOT/'assets/quasnooze-showcase.gif',ROOT/'assets/demo.gif')
-    frames[0].save(ROOT/'assets/banner.png',optimize=True)
-    # A genuinely static SVG alternative for animation-sensitive readers.
-    b64=base64.b64encode((ROOT/'assets/banner.png').read_bytes()).decode()
-    (ROOT/'assets/banner.svg').write_text(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 440" role="img" aria-label="Quasnooze Fluid Motion Voice Engine — static preview"><image width="1200" height="440" href="data:image/png;base64,{b64}"/></svg>')
-    social=Image.new('RGB',(1200,630),'#080d19');social.paste(frames[0],(0,95));ImageDraw.Draw(social).text((52,565),'LOCAL INTELLIGENCE. VISIBLE SIGNAL. YOUR PERMISSION, FIRST.',font=font(13),fill='#b4c5db')
+    banner('idle',2.4,.2,animated=False).save(ROOT/'assets/banner.png',optimize=True)
+    (ROOT/'assets/banner.svg').write_text(banner_svg())
+    social=Image.new('RGB',(1200,630),'#080d19');social.paste(banner('idle',2.4,.2,animated=False),(0,65));ImageDraw.Draw(social).text((52,600),'LOCAL INTELLIGENCE. VISIBLE SIGNAL. YOUR PERMISSION, FIRST.',font=font(13),fill='#b4c5db')
     social.save(ROOT/'site/og-image.png',optimize=True);social.save(ROOT/'docs/brand/quasnooze-social.jpg',quality=91)
-    print('Built Fluid Motion SVG, native PNG, static banner and five-state GIF.')
+    print('Built Fluid Motion SVG, logo lockup, native PNG, static banner and five-state GIF.')
     print('GIF bytes:',(ROOT/'assets/quasnooze-showcase.gif').stat().st_size)
 
 if __name__=='__main__':build()

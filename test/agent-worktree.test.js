@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, symlinkSync, chmodSync, renameSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { execFileSync, spawn } from 'node:child_process';
 
 const sandbox = mkdtempSync(join(tmpdir(), 'quasnooze-worktree-'));
@@ -261,7 +262,7 @@ test('terminal previews the offer and can deny its approval while the turn waits
   const { path } = fixture('cli-repo');
   const script = new URL('../src/cli.js', import.meta.url);
   const output = await new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [script.pathname, 'ask', `/coding prepare ${path}`], {
+    const child = spawn(process.execPath, [fileURLToPath(script), 'ask', `/coding prepare ${path}`], {
       env: { ...process.env, QUASNOOZE_TOOLS_DIR: '' }, stdio: ['pipe', 'pipe', 'pipe'],
     });
     let text = '', errors = '', answered = false;
