@@ -29,10 +29,10 @@ from render_contributors import load_avatars
 
 WIDTH, HEIGHT = 1080, 540
 CX, CY = WIDTH // 2, HEIGHT // 2
-OUTER_RADII = (468, 215)
-INNER_RADII = (315, 132)
-OUTER_SIZE, INNER_SIZE = 96, 80
-LOGO_PX = 176
+OUTER_RADII = (478, 222)
+INNER_RADII = (362, 160)
+OUTER_SIZE, INNER_SIZE = 64, 52
+LOGO_PX = 272
 OUTER_COUNT = 14
 DEFAULT_FRAMES = 36
 DEFAULT_DURATION_MS = 250
@@ -53,14 +53,20 @@ def ellipse_arc_table(radii: tuple[int, int], samples: int = 720) -> list[float]
     return table
 
 
-def ring_positions(count: int, radii: tuple[int, int], table: list[float]) -> list[tuple[float, float]]:
-    """Fixed, evenly arc-spaced points on the ring (never animated)."""
+def ring_positions(
+    count: int, radii: tuple[int, int], table: list[float], start: float = 0.0
+) -> list[tuple[float, float]]:
+    """Fixed, evenly arc-spaced points on the ring (never animated).
+
+    `start` offsets the first point by that fraction of the full lap, so
+    the inner ring staggers between the outer ring's avatars.
+    """
     rx, ry = radii
     total = table[-1]
     samples = len(table) - 1
     positions = []
     for index in range(count):
-        target = total * index / count
+        target = (start * total + total * index / count) % total
         lo, hi = 0, samples
         while lo < hi:
             mid = (lo + hi) // 2
@@ -82,7 +88,7 @@ def fixed_placements(
     inner_table = ellipse_arc_table(INNER_RADII)
     for author, point in zip(outer, ring_positions(len(outer), OUTER_RADII, outer_table)):
         placed.append((author, point, OUTER_SIZE))
-    for author, point in zip(inner, ring_positions(len(inner), INNER_RADII, inner_table)):
+    for author, point in zip(inner, ring_positions(len(inner), INNER_RADII, inner_table, start=0.022)):
         placed.append((author, point, INNER_SIZE))
     return placed
 
@@ -107,7 +113,7 @@ def render_frame(
     # opacity rises and falls gently with the logo's breathing.
     halo_alpha = max(1, round(3 + 1.5 * breath))
     for step in range(8, 0, -1):
-        radius = 84 + step * 8
+        radius = round(LOGO_PX * 0.40) + step * 7
         draw.ellipse(
             (CX - radius, CY - radius, CX + radius, CY + radius),
             fill=(*RING_RGB, halo_alpha),
