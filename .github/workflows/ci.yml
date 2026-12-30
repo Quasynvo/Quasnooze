@@ -196,6 +196,10 @@ jobs:
           node-version: "22"
       - name: Unit and agent tests
         run: npm test
+        env:
+          # The runner's demo Postgres password is "root", which the redaction
+          # would then strip out of ordinary sentences.
+          PGPASSWORD: ""
 
   windows-desktop:
     name: Windows companion compile and contract tests

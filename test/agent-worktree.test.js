@@ -1,13 +1,14 @@
 /** Tests written before the coding-worktree implementation (issue #148). */
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, symlinkSync, chmodSync, renameSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, symlinkSync, chmodSync, renameSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync, spawn } from 'node:child_process';
 
-const sandbox = mkdtempSync(join(tmpdir(), 'quasnooze-worktree-'));
+// Windows may hand out a short 8.3 temp path; use the long one the code resolves to.
+const sandbox = realpathSync.native(mkdtempSync(join(tmpdir(), 'quasnooze-worktree-')));
 const repo = join(sandbox, 'repo');
 mkdirSync(repo);
 process.env.QUASNOOZE_WORKSPACE = sandbox;

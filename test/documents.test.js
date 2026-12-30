@@ -3,9 +3,12 @@ import assert from "node:assert/strict";
 import { mkdtemp, writeFile, mkdir, symlink, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative, isAbsolute } from "node:path";
-import { searchDocuments, DOCUMENT_LIMITS } from "../src/documents.js";
-import { TOOL_MAP } from "../src/tools.js";
-import { createSources } from "../src/sources.js";
+
+// The checkout can sit outside the home folder, which is the default workspace.
+process.env.QUASNOOZE_WORKSPACE = process.cwd();
+const { searchDocuments, DOCUMENT_LIMITS } = await import("../src/documents.js");
+const { TOOL_MAP } = await import("../src/tools.js");
+const { createSources } = await import("../src/sources.js");
 
 async function fixture(fn) {
   const root = await mkdtemp(join(tmpdir(), "pinch-docs-"));
