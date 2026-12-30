@@ -2,7 +2,8 @@
 /**
  * scripts/install-desktop.js — one-command Windows install for the resident
  * assistant: dependencies, a warm stable compile of the native host, and
- * shortcuts (Desktop + Start Menu + sign-in autostart). The assistant itself
+ * shortcuts (Desktop + Start Menu; sign-in autostart only with --autostart,
+ * matching the packaged installer's unchecked-by-default startup task).
  * is native WinForms; the browser panel stays an optional control surface.
  *
  *   quasnooze install [--no-autostart] [--no-launch] [--uninstall]
@@ -15,7 +16,7 @@ import { fileURLToPath } from "node:url";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
 const uninstall = args.includes("--uninstall");
-const noAutostart = args.includes("--no-autostart") || uninstall;
+const noAutostart = !args.includes("--autostart") || uninstall;
 const noLaunch = args.includes("--no-launch") || uninstall;
 
 function fail(message) {
@@ -85,6 +86,10 @@ runPowershell(["-ShortcutDir", "Desktop"], "Creating the Desktop shortcut");
 runPowershell(["-ShortcutDir", "StartMenu"], "Creating the Start Menu shortcut");
 if (!noAutostart) {
   runPowershell(["-ShortcutDir", "Startup"], "Starting Quasnooze at sign-in (microphone still starts muted)");
+}
+
+if (noAutostart && !uninstall) {
+  console.log("• Autostart is off by default (explicit opt-in): re-run with --autostart to start Quasnooze at sign-in.");
 }
 
 if (!existsSync(join(root, ".env"))) {

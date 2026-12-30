@@ -497,8 +497,8 @@ test("desktop install is one command and the ribbon falls back to silent typing 
   assert.ok(ribbon.includes("hoverPulse"), "voice-down pill pulses gently on hover only");
   const companion = readFileSync(new URL("../desktop/Companion.cs", import.meta.url), "utf8");
   assert.ok(companion.includes("static void Summon()"), "native summon-to-type must exist");
-  assert.ok(companion.includes("Window.Hotkey = SummonOrListen"), "Ctrl+Alt+P must summon (type box when voice down, Talk otherwise)");
-  assert.ok(companion.includes("pulseRibbon.OnPrimaryClick = SummonOrListen"), "pill click must summon");
+  assert.ok(companion.includes("Window.Hotkey = () => ShowChat();"), "Ctrl+Alt+P must open native chat");
+  assert.ok(companion.includes("pulseRibbon.OnPrimaryClick = () => ShowChat();"), "pill click must open native chat");
 });
 
 test("phase 22 slice: one tray owner, native history, configurable summon, precompiled companion", () => {
@@ -539,4 +539,36 @@ test("manual stop cancels speech and settles the ribbon instead of leaving it st
   assert.ok(companion.includes("Action stopVoice = () => StopSpeaking();"), "widget/ribbon stop must settle UI state");
   assert.ok(companion.includes('case "stop-voice": StopSpeaking(); break;'), "backend stop-voice must settle UI state");
   assert.ok(companion.includes("stop.Click += (s, e) => StopSpeaking();"), "chat Stop must settle UI state");
+});
+
+test("phase 22.1: click opens chat (never mic), native settings + voice modes, launcher tray is native-first", () => {
+  const companion = readFileSync(new URL("../desktop/Companion.cs", import.meta.url), "utf8");
+  assert.ok(!companion.includes("SummonOrListen"), "click/hotkey must never implicitly start listening");
+  assert.ok(companion.includes("pulseRibbon.OnPrimaryClick = () => ShowChat();"), "pill click opens native chat");
+  assert.ok(companion.includes("Window.Hotkey = () => ShowChat();"), "summon shortcut opens native chat");
+  assert.ok(companion.includes("static void ShowSettings()"), "native settings window must exist");
+  assert.ok(companion.includes('SetVoiceMode("hands-free")'), "hands-free opt-in must be a settings choice");
+  assert.ok(companion.includes("voice-mode.txt"), "voice mode must persist");
+  assert.ok(companion.includes('case "chat": ShowChat(); break;'), "chat op must open native chat");
+  assert.ok(companion.includes("static void ClearHistory()"), "new conversation must clear native history");
+  assert.ok(companion.includes("chat-history.log"), "history must persist across restarts");
+  assert.ok(companion.includes("AttachFileToChat"), "chat must offer native file attachment");
+  assert.ok(companion.includes("SetChatDraft"), "streaming drafts must surface in native chat");
+  const launcher = readFileSync(new URL("../desktop/QuasnoozeLauncher.cs", import.meta.url), "utf8");
+  assert.ok(launcher.includes('SendControl("chat")'), "launcher tray must route to native chat");
+  assert.ok(launcher.includes('"Advanced dashboard (browser)"'), "browser must be one explicit advanced tray entry");
+  assert.ok(!launcher.includes("Voice Calibration"), "launcher must not open browser voice pages");
+  assert.ok(!launcher.includes("if (!noBrowser) OpenBrowser(startUrl)"), "first launch must not auto-open a browser");
+  const installer = readFileSync(new URL("../scripts/install-desktop.js", import.meta.url), "utf8");
+  assert.ok(installer.includes('!args.includes("--autostart")'), "autostart must be explicit opt-in like the packaged installer");
+});
+
+test("desktop control ops for chat/settings/new-chat reach the native companion", () => {
+  const runtime = new DesktopRuntime();
+  const native = bridge();
+  runtime.attach(native);
+  for (const op of ["chat", "settings", "new-chat"]) {
+    runtime.control(op);
+    assert.ok(native.messages.some((m) => m.op === op), `control ${op} must be sent to the companion`);
+  }
 });

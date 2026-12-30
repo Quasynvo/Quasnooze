@@ -42,6 +42,22 @@
 
 > **Engineering preview** · Node.js 22+ · MIT license · local by default; cloud providers and channels are opt-in.
 
+## Windows desktop app
+
+The primary experience is the native Windows assistant: a small cosmic pill sits at the top-center of your screen, waiting. Click it (or press **Ctrl+Alt+P**) to open the native chat, press **Talk** or say "Hey Quasnooze" to speak — no browser or terminal needed for ordinary use.
+
+Release builds attach `Quasnooze-Setup-<version>-win-x64.exe` (unsigned engineering preview) to GitHub Releases when a release is cut. Until the next release, or if you prefer building from source:
+
+```powershell
+git clone https://github.com/Quasynvo/Quasnooze.git
+cd Quasnooze
+npm install
+npm run setup
+npm run desktop:install
+```
+
+Then launch from the Desktop/Start Menu shortcut (or `npm run desktop`).
+
 ## Quick start
 
 Requires [Node.js 22 or newer](https://nodejs.org/).

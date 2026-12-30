@@ -66,7 +66,11 @@ function checkPackage(pack) {
   // bloat. The budget rises to 1 MiB + 32 KiB with that measurement recorded
   // here; a larger increase should come with a measurement too, not just a
   // bigger number.
-  assert.ok(pack.size > 0 && pack.size < 1_081_344, `tarball is ${pack.size} bytes`);
+  // Phase 22.1 (native settings window, voice modes, persistent chat
+  // history, launcher native tray routing) measured 1,081,421 bytes —
+  // 77 bytes over the previous cap. The budget rises to 1 MiB + 48 KiB
+  // with that measurement recorded here.
+  assert.ok(pack.size > 0 && pack.size < 1_097_728, `tarball is ${pack.size} bytes`);
   const paths = pack.files.map(file => file.path);
   for (const path of paths) {
     assert.ok(!/(^|\/)(data|test|\.github)(\/|$)/.test(path), `local/development state bundled: ${path}`);

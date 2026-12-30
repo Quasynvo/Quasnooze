@@ -205,7 +205,7 @@ export function startWindowsCompanion({ onQuit = () => process.emit("SIGINT"), l
         if (event.type === "ready") {
           if (context.ready) continue;
           context.ready = true; clear(context.timer);
-          if (!send({ op: "init", owner: config.ownerName, panel: `http://127.0.0.1:${config.port}/desktop.html?key=${encodeURIComponent(config.authKey)}`, node: process.execPath, launcher: join(ROOT, "scripts", "desktop.js"), root: ROOT, summonModifiers: config.summonKey.modifiers, summonKey: config.summonKey.key, summonLabel: config.summonKey.label })) return;
+          if (!send({ op: "init", owner: config.ownerName, panel: `http://127.0.0.1:${config.port}/desktop.html?key=${encodeURIComponent(config.authKey)}`, node: process.execPath, launcher: join(ROOT, "scripts", "desktop.js"), root: ROOT, summonModifiers: config.summonKey.modifiers, summonKey: config.summonKey.key, summonLabel: config.summonKey.label, brainProvider: config.llm.presetLabel || config.llm.provider, brainModel: config.llm.provider === "ollama" ? config.llm.ollamaModel : config.llm.openaiModel, brainLocal: config.llm.presetLocal ? "local" : "configured provider" })) return;
           runtime.attach(bridge); runtime.update({ retryAvailable: false, recoveryAttempts: attempts });
         } else if (!context.ready) continue;
         else if (event.type === "command" && typeof event.text === "string" && event.text.length <= 2000) {

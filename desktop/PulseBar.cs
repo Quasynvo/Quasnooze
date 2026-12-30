@@ -561,7 +561,7 @@ public sealed class QuasnoozePulseBar : Form {
             PaintChip(g, chip, countdown, RibbonLogic.IceBlue, false, true);
             rightEdge = chip.Left - 6;
         }
-        string text = Hovered ? "Say \"" + WakeLabel + "\" · Click" : WakeLabel + " · READY";
+        string text = Hovered ? "Click to chat · Talk to speak" : WakeLabel + " · READY";
         Rectangle textRect = new Rectangle(29, 0, Math.Max(10, rightEdge - 29), h);
         TextRenderer.DrawText(g, text, LabelFont, textRect, RibbonLogic.TextPrimary,
             TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
@@ -590,7 +590,7 @@ public sealed class QuasnoozePulseBar : Form {
         using (SolidBrush dot = new SolidBrush(VoiceDown ? RibbonLogic.Amber : (Hovered ? RibbonLogic.Emerald : RibbonLogic.TextMuted))) {
             g.FillEllipse(dot, 12, cy - 4, 8, 8);
         }
-        string text = VoiceDown ? (Hovered ? "Click to type a command" : "TYPE A COMMAND · CLICK") : (Hovered ? "Say \"" + WakeLabel + "\" · Click" : WakeLabel + " · MUTED");
+        string text = VoiceDown ? (Hovered ? "Click to type a command" : "TYPE A COMMAND · CLICK") : (Hovered ? "Click to chat" : WakeLabel + " · MUTED");
         Rectangle textRect = new Rectangle(28, 0, Math.Max(10, w - 52), h);
         TextRenderer.DrawText(g, text, LabelFont, textRect, Hovered ? RibbonLogic.TextPrimary : RibbonLogic.TextMuted,
             TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
