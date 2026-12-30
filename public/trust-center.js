@@ -287,6 +287,103 @@ async function loadTelemetryPreview() {
   }
 }
 
+function renderSkillsLibrary(skills, container, { onToggle } = {}) {
+  container.textContent = "";
+  if (!skills.length) {
+    const empty = document.createElement("p");
+    empty.className = "muted";
+    empty.textContent = "No installed skills found.";
+    container.appendChild(empty);
+    return;
+  }
+
+  for (const skill of skills) {
+    const card = document.createElement("article");
+    card.className = "skill-card";
+
+    const header = document.createElement("div");
+    header.className = "skill-card-head";
+
+    const title = document.createElement("h3");
+    title.textContent = skill.name || skill.id;
+    header.appendChild(title);
+
+    const badge = document.createElement("span");
+    const cls = skill.signatureStatus === "VERIFIED_SIGNED"
+      ? "ok"
+      : skill.signatureStatus === "LOCAL_UNSIGNED"
+        ? "warn"
+        : "bad";
+    badge.className = `badge ${cls}`;
+    badge.textContent = skill.signatureStatus;
+    header.appendChild(badge);
+    card.appendChild(header);
+
+    const meta = document.createElement("p");
+    meta.className = "muted";
+    meta.textContent = `${skill.publisher || "local"} · v${skill.version || "0.0.0"} · ${skill.locality || "local-only"}`;
+    card.appendChild(meta);
+
+    if (skill.description) {
+      const desc = document.createElement("p");
+      desc.textContent = skill.description;
+      card.appendChild(desc);
+    }
+
+    if (skill.permissions?.length) {
+      const perms = document.createElement("p");
+      perms.textContent = `Permissions: ${skill.permissions.join(", ")}`;
+      card.appendChild(perms);
+    }
+
+    if (skill.exampleUtterances?.length) {
+      const examples = document.createElement("p");
+      examples.textContent = `Triggers: ${skill.exampleUtterances.join(", ")}`;
+      card.appendChild(examples);
+    }
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    const isInvalid = skill.signatureStatus === "INVALID_SIGNATURE";
+    btn.disabled = isInvalid;
+    btn.textContent = isInvalid
+      ? "Blocked (Invalid Signature)"
+      : skill.enabled
+        ? "Disable"
+        : "Enable";
+    if (!isInvalid && onToggle) {
+      btn.onclick = () => onToggle(skill);
+    }
+    card.appendChild(btn);
+    container.appendChild(card);
+  }
+}
+
+async function loadSkillsLibrary() {
+  const container = $("skillsLibraryList");
+  if (!container) return;
+  const params = new URLSearchParams(window.location.search);
+  if (document.documentElement.dataset.preview === "true" || params.get("demo") === "1") {
+    return;
+  }
+  try {
+    const res = await fetch("/api/skills");
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    renderSkillsLibrary(data.skills || [], container, {
+      onToggle: async (skill) => {
+        const endpoint = skill.enabled ? "/api/skills/disable" : "/api/skills/enable";
+        await postJson(endpoint, { id: skill.id });
+        await loadSkillsLibrary();
+      },
+    });
+  } catch (err) {
+    container.textContent = `Could not load skills: ${err.message}`;
+  }
+}
+
+loadSkillsLibrary();
+
 loadHardware();
 loadCapabilities();
 loadTelemetryPreview();
