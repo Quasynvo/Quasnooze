@@ -520,3 +520,23 @@ test("phase 22 slice: one tray owner, native history, configurable summon, preco
   const desktopJs = readFileSync(new URL("../src/desktop.js", import.meta.url), "utf8");
   assert.ok(desktopJs.includes('"summon"'), "desktop control must allow summon");
 });
+
+test("deck opens the compact native chat window; browser dashboard stays an explicit tray choice", () => {
+  const companion = readFileSync(new URL("../desktop/Companion.cs", import.meta.url), "utf8");
+  assert.ok(companion.includes("static void ShowChat()"), "native chat window must exist");
+  assert.ok(companion.includes('ButtonAt("Deck", 367, 296, 68, ShowChat)'), "widget Deck must open native chat, not the browser");
+  assert.ok(companion.includes("pulseRibbon.OnDeckClick = () => ShowChat();"), "ribbon deck chip must open native chat");
+  assert.ok(companion.includes('"Full dashboard (browser)"'), "browser dashboard must remain an explicit tray choice");
+  assert.ok(companion.includes("static bool SendCommand(string raw)"), "native chat must reuse the shared command path");
+  assert.ok(companion.includes("HistoryLines"), "widget and chat must share one history");
+  const ribbon = readFileSync(new URL("../desktop/PulseBar.cs", import.meta.url), "utf8");
+  assert.ok(!ribbon.includes("w - 62") && !ribbon.includes("rightEdge - 34"), "pill text must get the wider rect (no truncation)");
+});
+
+test("manual stop cancels speech and settles the ribbon instead of leaving it stuck in SPEAKING", () => {
+  const companion = readFileSync(new URL("../desktop/Companion.cs", import.meta.url), "utf8");
+  assert.ok(companion.includes("static void StopSpeaking()"), "UI-settling stop must exist");
+  assert.ok(companion.includes("Action stopVoice = () => StopSpeaking();"), "widget/ribbon stop must settle UI state");
+  assert.ok(companion.includes('case "stop-voice": StopSpeaking(); break;'), "backend stop-voice must settle UI state");
+  assert.ok(companion.includes("stop.Click += (s, e) => StopSpeaking();"), "chat Stop must settle UI state");
+});
