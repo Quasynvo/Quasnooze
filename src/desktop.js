@@ -150,7 +150,7 @@ export class DesktopRuntime {
   control(action) {
     if (action === "retry" && this.retryHost) { this.retryHost(); return this.snapshot(); }
     if (!this.bridge) throw Object.assign(new Error("Windows companion is not running."), { status: 503 });
-    if (!["mute", "listen", "dictate", "stop-voice", "show"].includes(action)) throw Object.assign(new Error("Unknown desktop control."), { status: 400 });
+    if (!["mute", "listen", "dictate", "stop-voice", "show", "summon"].includes(action)) throw Object.assign(new Error("Unknown desktop control."), { status: 400 });
     this.bridge.send({ op: action });
     return this.snapshot();
   }

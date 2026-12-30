@@ -27,6 +27,7 @@ namespace QuasnoozeLauncher
         private static Process _nodeProcess;
         private static NotifyIcon _tray;
         private static int _port = DefaultPort;
+        private static string _desktopKey = "";
         private static string _appDir;
         private static string _dataDir;
         private static string _logDir;
@@ -104,8 +105,8 @@ namespace QuasnoozeLauncher
                 {
                     int activePort = ReadActivePort();
                     if (activePort > 0) _port = activePort;
-                    Log("Second instance detected; opening existing Quasnooze window on port " + _port + ".");
-                    if (!noBrowser) OpenBrowser(ChooseStartUrl());
+                    Log("Second instance detected; summoning the existing assistant on port " + _port + ".");
+                    SummonAssistant();
                     return 0;
                 }
 
@@ -278,11 +279,17 @@ namespace QuasnoozeLauncher
                 psi.EnvironmentVariables["PINCH_WORKSPACE"] = _workspaceDir;
                 psi.EnvironmentVariables["QUASNOOZE_WORKSPACE"] = _workspaceDir;
                 // Respect an operator-provided key (parity with scripts/desktop.js,
-                // which never touches PINCH_KEY); only clear when unset so config
-                // generates the per-boot desktop key.
+                // which never touches PINCH_KEY). When unset, generate the per-boot
+                // key here and remember it so tray summon can authenticate.
                 if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("PINCH_KEY")))
                 {
-                    psi.EnvironmentVariables["PINCH_KEY"] = "";
+                    _desktopKey = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N");
+                    psi.EnvironmentVariables["PINCH_KEY"] = _desktopKey;
+                    Log("Generated per-boot desktop access key for launcher summon.");
+                }
+                else
+                {
+                    _desktopKey = Environment.GetEnvironmentVariable("PINCH_KEY");
                 }
                 psi.EnvironmentVariables["QUASNOOZE_PACKAGED_UNSIGNED"] = "1";
                 // Parity with scripts/desktop.js: without desktop mode the server
@@ -347,6 +354,30 @@ namespace QuasnoozeLauncher
             }
         }
 
+        private static void SummonAssistant()
+        {
+            try
+            {
+                var req = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:" + _port + "/api/desktop");
+                req.Method = "POST";
+                req.Timeout = 2500;
+                req.ReadWriteTimeout = 2500;
+                req.ContentType = "application/json";
+                if (!string.IsNullOrEmpty(_desktopKey)) req.Headers["x-quasnooze-key"] = _desktopKey;
+                byte[] body = Encoding.UTF8.GetBytes("{\"control\":\"summon\"}");
+                req.ContentLength = body.Length;
+                using (var s = req.GetRequestStream()) s.Write(body, 0, body.Length);
+                using (var res = (HttpWebResponse)req.GetResponse())
+                {
+                    Log("Summon requested; native assistant responding (" + (int)res.StatusCode + ").");
+                }
+            }
+            catch (Exception ex)
+            {
+                Log("Summon failed: " + ex.Message);
+            }
+        }
+
         private static bool WaitForHealth(int port, TimeSpan timeout)
         {
             var sw = Stopwatch.StartNew();
@@ -391,6 +422,7 @@ namespace QuasnoozeLauncher
             catch { }
 
             var menu = new ContextMenuStrip();
+            menu.Items.Add("Summon Assistant", null, (s, e) => SummonAssistant());
             menu.Items.Add("Open Command Deck", null, (s, e) => OpenBrowser("http://127.0.0.1:" + _port + "/desktop.html"));
             menu.Items.Add("Open Full Chat", null, (s, e) => OpenBrowser("http://127.0.0.1:" + _port + "/index.html"));
             menu.Items.Add("Voice Calibration", null, (s, e) => OpenBrowser("http://127.0.0.1:" + _port + "/voice-setup.html"));
@@ -409,7 +441,7 @@ namespace QuasnoozeLauncher
                 ContextMenuStrip = menu,
                 Visible = true,
             };
-            _tray.DoubleClick += (s, e) => OpenBrowser(ChooseStartUrl());
+            _tray.DoubleClick += (s, e) => SummonAssistant();
         }
 
         private static void RestartServer()

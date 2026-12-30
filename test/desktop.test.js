@@ -15,6 +15,7 @@ process.env.LLM_PROVIDER = "mock";
 const { DesktopRuntime, desktopIntent, findDesktopFiles } = await import("../src/desktop.js");
 const { resolveModelChoice } = await import("../src/model-choice.js");
 const { companionEnv } = await import("../src/windows-companion.js");
+const { parseSummonKey } = await import("../src/config.js");
 const { ensureData, pendingReminders } = await import("../src/store.js");
 const { createApproval } = await import("../src/agent.js");
 ensureData();
@@ -473,4 +474,49 @@ test("signal ribbon is placed on the monitor under the pointer, not PrimaryScree
   assert.ok(ribbonSrc.includes("RibbonLogic.PlaceOnArea(area, clampedW, clampedH)"), "ApplyBounds must position the ribbon with the pure RibbonLogic.PlaceOnArea helper");
   assert.match(ribbonSrc, /public static Point PlaceOnArea\(Rectangle area, int w, int h\)[\s\S]*?x = Math\.Max\(area\.Left, Math\.Min\(x, area\.Right - clampedW\)\);/, "PlaceOnArea must clamp x inside the working area");
   assert.match(ribbonSrc, /y = Math\.Max\(area\.Top, Math\.Min\(y, area\.Bottom - clampedH\)\);/, "PlaceOnArea must also clamp y inside the working area");
+});
+
+test("desktop install is one command and the ribbon falls back to silent typing when voice is down", () => {
+  const bin = readFileSync(new URL("../bin/quasnooze.js", import.meta.url), "utf8");
+  assert.ok(bin.includes('case "install":'), "CLI must expose `quasnooze install`");
+  assert.ok(bin.includes('run("scripts/install-desktop.js", rest)'), "install must dispatch to scripts/install-desktop.js");
+  const installer = readFileSync(new URL("../scripts/install-desktop.js", import.meta.url), "utf8");
+  assert.match(installer, /"-ShortcutDir", "Desktop"/);
+  assert.match(installer, /"-ShortcutDir", "StartMenu"/);
+  assert.match(installer, /"-Stable", "-CheckOnly"/, "install must warm the stable compile cache at install time");
+  const windowsPs1 = readFileSync(new URL("../desktop/windows.ps1", import.meta.url), "utf8");
+  assert.match(windowsPs1, /\[switch\]\$Stable/, "windows.ps1 must accept -Stable for the cached compile");
+  assert.match(windowsPs1, /QuasnoozeCompanion\.dll/, "stable compile must target a fixed cache path");
+  assert.match(windowsPs1, /\$useCache/, "stable compile must skip csc when the source stamp matches");
+  const startupPs1 = readFileSync(new URL("../desktop/startup.ps1", import.meta.url), "utf8");
+  assert.match(startupPs1, /\[string\]\$ShortcutDir/, "startup.ps1 must accept a shortcut directory");
+  assert.match(startupPs1, /GetFolderPath\('DesktopDirectory'\)/);
+  const ribbon = readFileSync(new URL("../desktop/PulseBar.cs", import.meta.url), "utf8");
+  assert.ok(ribbon.includes('MapPhase("voice unavailable") != RibbonMode.Muted'), "voice-down must rest as the silent pill, not a loud alert");
+  assert.ok(ribbon.includes("TYPE A COMMAND"), "resting pill must invite typing when voice is down");
+  assert.ok(ribbon.includes("hoverPulse"), "voice-down pill pulses gently on hover only");
+  const companion = readFileSync(new URL("../desktop/Companion.cs", import.meta.url), "utf8");
+  assert.ok(companion.includes("static void Summon()"), "native summon-to-type must exist");
+  assert.ok(companion.includes("Window.Hotkey = SummonOrListen"), "Ctrl+Alt+P must summon (type box when voice down, Talk otherwise)");
+  assert.ok(companion.includes("pulseRibbon.OnPrimaryClick = SummonOrListen"), "pill click must summon");
+});
+
+test("phase 22 slice: one tray owner, native history, configurable summon, precompiled companion", () => {
+  assert.deepEqual(parseSummonKey(""), { modifiers: 0x0003, key: "P", label: "Ctrl+Alt+P" });
+  assert.deepEqual(parseSummonKey("ctrl+alt+k"), { modifiers: 0x0003, key: "K", label: "Ctrl+Alt+K" });
+  assert.deepEqual(parseSummonKey("Win+Shift+F5"), { modifiers: 0x000c, key: "F5", label: "Win+Shift+F5" });
+  assert.deepEqual(parseSummonKey("bogus++"), { modifiers: 0x0003, key: "P", label: "Ctrl+Alt+P" });
+  assert.deepEqual(parseSummonKey("Ctrl+Alt+P+K"), { modifiers: 0x0003, key: "P", label: "Ctrl+Alt+P" });
+  const companion = readFileSync(new URL("../desktop/Companion.cs", import.meta.url), "utf8");
+  assert.ok(companion.includes("launcherOwnsTray"), "companion must defer its tray icon to the launcher when packaged");
+  assert.ok(companion.includes("static ListBox History"), "native widget must carry conversation history");
+  assert.ok(companion.includes("static Keys SummonVk()"), "summon shortcut must be configurable");
+  assert.ok(companion.includes('case "summon": Summon(); break;'), "summon op must open the native conversation");
+  const launcher = readFileSync(new URL("../desktop/QuasnoozeLauncher.cs", import.meta.url), "utf8");
+  assert.ok(launcher.includes("SummonAssistant"), "launcher must summon the native assistant on tray/second launch instead of opening a browser");
+  assert.ok(launcher.includes("x-quasnooze-key"), "launcher summon must authenticate with the desktop key");
+  const windowsPs1 = readFileSync(new URL("../desktop/windows.ps1", import.meta.url), "utf8");
+  assert.match(windowsPs1, /\$prebuiltDll/, "stable launch must prefer the precompiled companion shipped in the stage");
+  const desktopJs = readFileSync(new URL("../src/desktop.js", import.meta.url), "utf8");
+  assert.ok(desktopJs.includes('"summon"'), "desktop control must allow summon");
 });

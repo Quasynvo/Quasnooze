@@ -169,7 +169,7 @@ export function startWindowsCompanion({ onQuit = () => process.emit("SIGINT"), l
       } };
     try {
       const systemRoot = process.env.SystemRoot || "C:\\Windows";
-      context.child = spawnChild(join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), ["-NoProfile", "-NonInteractive", "-STA", "-ExecutionPolicy", "Bypass", "-File", join(ROOT, "desktop", "windows.ps1")], {
+      context.child = spawnChild(join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), ["-NoProfile", "-NonInteractive", "-STA", "-ExecutionPolicy", "Bypass", "-File", join(ROOT, "desktop", "windows.ps1"), "-Stable"], {
         shell: false, windowsHide: true, stdio: ["pipe", "pipe", "pipe"], env: companionEnv(),
       });
     } catch { fail(); return; }
@@ -205,7 +205,7 @@ export function startWindowsCompanion({ onQuit = () => process.emit("SIGINT"), l
         if (event.type === "ready") {
           if (context.ready) continue;
           context.ready = true; clear(context.timer);
-          if (!send({ op: "init", owner: config.ownerName, panel: `http://127.0.0.1:${config.port}/desktop.html?key=${encodeURIComponent(config.authKey)}`, node: process.execPath, launcher: join(ROOT, "scripts", "desktop.js"), root: ROOT })) return;
+          if (!send({ op: "init", owner: config.ownerName, panel: `http://127.0.0.1:${config.port}/desktop.html?key=${encodeURIComponent(config.authKey)}`, node: process.execPath, launcher: join(ROOT, "scripts", "desktop.js"), root: ROOT, summonModifiers: config.summonKey.modifiers, summonKey: config.summonKey.key, summonLabel: config.summonKey.label })) return;
           runtime.attach(bridge); runtime.update({ retryAvailable: false, recoveryAttempts: attempts });
         } else if (!context.ready) continue;
         else if (event.type === "command" && typeof event.text === "string" && event.text.length <= 2000) {

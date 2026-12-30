@@ -45,6 +45,30 @@ export function loadEnv(root = ROOT) {
   return { ...normalizeBrandEnv(fromFile), ...normalizeBrandEnv(process.env), __loadedFromFile: fromFile };
 }
 
+export function parseSummonKey(raw) {
+  const fallback = { modifiers: 0x0003, key: "P", label: "Ctrl+Alt+P" }; // MOD_CONTROL|MOD_ALT
+  if (!raw || typeof raw !== "string") return fallback;
+  const parts = raw.split("+").map((s) => s.trim()).filter(Boolean);
+  if (!parts.length || parts.length > 4) return fallback;
+  let modifiers = 0;
+  let key = null;
+  const labels = [];
+  for (const part of parts) {
+    const p = part.toLowerCase();
+    if (p === "ctrl" || p === "control") { modifiers |= 0x0002; labels.push("Ctrl"); }
+    else if (p === "alt") { modifiers |= 0x0001; labels.push("Alt"); }
+    else if (p === "shift") { modifiers |= 0x0004; labels.push("Shift"); }
+    else if (p === "win" || p === "meta" || p === "super") { modifiers |= 0x0008; labels.push("Win"); }
+    else if (/^[a-z0-9]$/i.test(part) || /^f([1-9]|1[0-2])$/i.test(part)) {
+      if (key) return fallback;
+      key = part.toUpperCase();
+      labels.push(key);
+    } else return fallback;
+  }
+  if (!key) return fallback;
+  return { modifiers, key, label: labels.join("+") };
+}
+
 const env = loadEnv();
 const statePaths = resolveStatePaths({ root: ROOT });
 const dataDir = env.PINCH_DATA || statePaths.dataDir;
@@ -130,6 +154,7 @@ export const config = Object.freeze({
   workflow: bool(env.PINCH_WORKFLOW, false),
   // Worktree coding mode is an explicit owner opt-in, separate from workflow designs.
   codingMode: bool(env.QUASNOOZE_CODING_MODE, false),
+  summonKey: parseSummonKey(env.QUASNOOZE_SUMMON_KEY),
   autoApprove: desktopRequested ? false : bool(env.PINCH_AUTO_APPROVE, false),
   // Read-only shell commands run without a prompt; everything else still asks.
   // Off restores "ask for every shell command", which is the old behaviour.
