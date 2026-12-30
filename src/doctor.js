@@ -18,6 +18,7 @@ import { mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSyn
 import { join } from "node:path";
 import { classify } from "./failure.js";
 import { deriveReadiness } from "./readiness.js";
+import { localEngineDoctorLine } from "./voice/local-stt.js";
 
 export const SCHEMA_VERSION = 1;
 
@@ -320,7 +321,21 @@ export async function runDoctor({
   if (!network) {
     checks.push(check("voice", "Voice transcription", STATUS.SKIP, "network checks disabled (--no-network)"));
   } else if (!cfg.whisperUrl) {
-    checks.push(check("voice", "Voice transcription", STATUS.SKIP, "no WHISPER_URL configured (optional)"));
+    // No HTTP transcription configured: report the on-device engine from
+    // filesystem detection alone (never launched); selected-but-missing warns
+    // with the fix named, unselected stays a quiet skip.
+    const [voiceStatus, voiceMessage] = localEngineDoctorLine({
+      engine: cfg.localSttEngine || "",
+      binary: cfg.localSttBinary || null,
+      model: cfg.localSttModel || null,
+    });
+    checks.push(check(
+      "voice",
+      "Voice transcription",
+      voiceStatus === "ok" ? STATUS.OK : voiceStatus === "warn" ? STATUS.WARN : STATUS.SKIP,
+      voiceStatus === "skip" ? "no WHISPER_URL configured (optional)" : voiceMessage,
+      voiceStatus === "warn" ? "Falls back to buffered/typed until the engine is installed." : undefined,
+    ));
   } else {
     const voice = await probes.voice(cfg);
     checks.push(

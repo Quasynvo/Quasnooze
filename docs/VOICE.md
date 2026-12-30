@@ -228,21 +228,25 @@ is a slogan.
   cross-device benchmark, not a comparison with another product, and not a
   promise about your hardware — the model, the CPU and the operating system's
   voices all move them.
-## Two speech paths, and which one leaves the device
+## Three speech paths, and which one leaves the device
 
-There have always been two ways to talk to this thing, and they have different
-privacy properties. Naming them in a table is the point: "fast" and "local" used
-to be different products.
+There are three ways to talk to this thing, and they have different privacy
+properties. Naming them in a table is the point: "fast" and "local" used to be
+different products, and the on-device path now exists so they do not have to be.
 
 | Path | Who recognises the speech | Where the audio goes | Needs |
 |---|---|---|---|
 | **Browser recognition** (`SpeechRecognition` in the deck) | the browser, or its vendor | **may leave the device** — Chrome and Safari are entitled to send audio to their speech service | a browser that ships a recogniser; an explicit per-page opt-in |
 | **Local dictation** | this machine: `AnalyserNode` for endpointing, `MediaRecorder` for audio, `WHISPER_URL` for the transcript | the page → **your own server** (`/api/transcribe`) → the transcription endpoint **you configured** | `WHISPER_URL` pointed at an OpenAI-compatible local server (whisper.cpp, faster-whisper) |
 | **Local streaming speech** (opt-in, off by default) | this machine, chunk by chunk | the page → **your own server** (`/api/voice/stream`) → a **loopback-only** endpoint you named | `QUASNOOZE_VOICE_STREAM=on` and a loopback `QUASNOOZE_VOICE_STREAM_URL` |
+| **On-device streaming** (issue #181, off by default) | this machine: a **child process you installed** (whisper.cpp `whisper-cli` or sherpa-onnx `sherpa-onnx-offline`) plus your own model files | the page → **your own server** (`/api/voice/stream`) → a temporary WAV file fed to the local binary, deleted straight after. **Zero network calls** — the transport has no HTTP client in it | `QUASNOOZE_LOCAL_STT_ENGINE` + `QUASNOOZE_LOCAL_STT_MODEL`; the binary and model are never bundled or downloaded |
 
-Nothing is persisted in either path: no recording is written to disk, and no
-audio is stored in `data/`. The local path never contacts a browser vendor, and
-the browser path remains opt-in and labelled — the deck asks before it enables it.
+Nothing is persisted on the HTTP paths: no recording is written to disk, and no
+audio is stored in `data/`. The on-device path writes one temporary WAV per
+engine run under the OS temp directory and removes it immediately after that
+run; it is never kept in `data/` either. The local paths never contact a
+browser vendor, and the browser path remains opt-in and labelled — the deck
+asks before it enables it.
 
 The local path is what the microphone button now does **when the browser has no
 recogniser**. That used to be a dead button with a dimmed icon; it is now a
@@ -391,6 +395,13 @@ same status sequence, the same final callback, no partials. That is the
 "no behavioural difference" test — the caller cannot tell which path ran except by
 counting requests.
 
+Every partial from `/api/voice/stream` also carries `stablePrefix` and
+`tentative`: the longest token prefix that stopped changing across recent
+hypotheses (committed monotonically — it never retracts mid-utterance), and the
+still-moving remainder. That is the signal `voice-02` endpointing and
+`duplex-03` speculative prefill consume, and it is computed in the stream, not
+the recogniser — so it is identical whichever engine produced the hypothesis.
+
 ## Local streaming speech, and what "local" is allowed to mean
 
 The buffered path above uploads a clip and waits. `harness-13` adds a streaming
@@ -446,6 +457,60 @@ does not, the page says the capability is unavailable rather than pretending the
 overlap worked. The first sound of your dictation also interrupts an in-flight
 turn — see [Cancellation](#cancellation-what-it-does-and-what-it-does-not). This
 remains one utterance at a time, not full-duplex conversation.
+
+### On-device process engines (ear-01, issue #181)
+
+Setting an engine replaces the loopback HTTP endpoint with a local child
+process — whisper.cpp or sherpa-onnx, launched per utterance against your own
+model files (`src/voice/local-stt.js`):
+
+```sh
+QUASNOOZE_LOCAL_STT_ENGINE=whisper-cpp-cli        # or sherpa-onnx-cli
+QUASNOOZE_LOCAL_STT_MODEL=/path/to/ggml-base.en.bin
+QUASNOOZE_LOCAL_STT_BINARY=/optional/explicit/whisper-cli   # default: PATH lookup
+QUASNOOZE_LOCAL_STT_PARTIAL_MS=200                       # partial cadence, in ms of audio
+```
+
+For sherpa-onnx the model is a directory containing `tokens.txt` and
+encoder/decoder/joiner `.onnx` files. Nothing is bundled and nothing is
+downloaded: detection is a filesystem probe (binary on PATH or at the
+configured path, model file/directory present), the doctor reports what it
+found, and a missing piece is a typed refusal —
+`LOCAL_STT_BINARY_MISSING` / `LOCAL_STT_MODEL_MISSING` — whose message names
+the install and the env var to set. The capability route answers
+`available: false` with that reason and the buffered fallback named; a missing
+binary can never hang the panel, because detection never launches anything.
+
+Four properties hold for this transport, each enforced in code:
+
+1. **Zero network, structurally.** The module imports no HTTP client, and its
+   `send` ignores the URL/fetch the stream hands it. A test transcribes a full
+   utterance with `fetch` rigged to throw and asserts it was never called.
+2. **The final is the whole-clip transcript.** The engine re-runs over the
+   complete utterance for the final — same engine, same audio as the buffered
+   path — so the streaming layer cannot regress word error rate; partials are
+   previews and never reach the final text. (A test asserts the streaming
+   final equals the whole-clip result over identical PCM.)
+3. **Bounded and cancellable.** Accumulation is capped (5 minutes of audio),
+   every engine run has a deadline (the stream timeout, 5 s, after which the
+   process is killed), output is capped at 1 MB, and an abort signal stops the
+   child. A hung engine surfaces as `LOCAL_STT_TIMEOUT`, never a stall.
+4. **WAV/PCM in, typed refusal otherwise.** Frames must be `audio/wav` or
+   `audio/L16`; anything else — including the page's MediaRecorder WebM — is
+   refused with `LOCAL_STT_UNSUPPORTED_AUDIO` naming the accepted formats,
+   rather than fed to a recogniser that would misread it as silence. The HTTP
+   path still accepts WebM; sending WAV frames from the page is the remaining
+   browser-side step, and until it lands the on-device path is served by
+   native hosts and API clients that can emit PCM.
+
+On timing, honestly: partials are produced every `QUASNOOZE_LOCAL_STT_PARTIAL_MS`
+of audio (200 ms by default), and the final is bounded by the stream deadline —
+but whether the final lands within the 300 ms budget after the endpoint
+depends on the engine, model and hardware, which this repo cannot measure
+without them. What the adapter guarantees is the shape: bounded, cancellable,
+no hang, and the same final the whole-clip path would produce. Real-model
+timing on real hardware belongs with the physical-microphone acceptance
+records, below.
 
 ## How accurate is it
 
