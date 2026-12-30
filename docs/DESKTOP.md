@@ -28,7 +28,7 @@ Developer/from-source path. From the repository directory:
 
 ```powershell
 npm run setup
-quasnooze install   # one-time: Desktop + Start Menu shortcuts, sign-in autostart, cached native compile
+quasnooze install   # one-time: Desktop + Start Menu shortcuts, cached native compile (--autostart for sign-in start)
 npm run desktop
 # Equivalent CLI: node bin/pinch.js desktop
 ```
@@ -39,11 +39,11 @@ Desktop launch binds the service to **127.0.0.1**, creates a random process-life
 
 ### Daily use
 
-1. At rest the Signal Ribbon sits at the top-center of your screen as a compact dim pill (`HEY QUASNOOZE · MUTED`) — press **Ctrl+Alt+P**, click it, or use **Talk** to summon it; it expands while hearing/working and settles back to the pill when muted, at 0% CPU. Use **Enable local wake** in the widget. A default-No consent dialog explains the microphone and nearby-speaker risks. Every restart starts muted.
+1. At rest the Signal Ribbon sits at the top-center of your screen as a compact dim pill (`HEY QUASNOOZE · MUTED`) — press **Ctrl+Alt+P** or click it to open native chat (clicking never starts the microphone); use **Talk** or the wake phrase to speak; it expands while hearing/working and settles back to the pill when muted, at 0% CPU. Use **Enable local wake** in the widget. A default-No consent dialog explains the microphone and nearby-speaker risks. Every restart starts muted.
 2. Say **Hey Quasnooze**, pause until **LISTENING**, then say one instruction. This first implementation is a two-stage local grammar plus dictation recognizer, **not** an acoustic neural wake-word engine and not continuous free-form conversation. Accuracy depends on microphone, noise, speech pack and accent.
 3. Alternatively use **Talk**, **Ctrl+Alt+P** (summons with the type box focused when voice is unavailable), the widget text field, or **Deck** for native chat (the full browser dashboard stays under the tray's **Full dashboard (browser)** item). If the microphone or speech pack is unavailable, the ribbon stays as a silent dim pill reading `TYPE A COMMAND · CLICK` and pulses gently on hover — click it and type; no browser opens. A hotkey conflict is displayed rather than silently claimed as registered.
 4. **Mute microphone** releases recognition. **Stop voice** cancels speech, but does not cancel a running action or turn off armed wake listening. The mic pauses while working or speaking, to reduce self-triggering.
-5. `quasnooze install` already registers sign-in autostart (the microphone still starts muted); the tray's **Toggle start with Windows** remains for manual control. The confirmation changes just your user's `Startup/Quasnooze.lnk`; using it again removes that shortcut. It does not add an administrator service, change machine policy, or enable the microphone on login. Keep Node and the repository at their configured paths.
+5. `quasnooze install --autostart` registers sign-in autostart (microphone still starts muted unless Hands-free mode was chosen in native Settings); autostart is off by default in both installers; the tray's **Toggle start with Windows** remains for manual control. The confirmation changes just your user's `Startup/Quasnooze.lnk`; using it again removes that shortcut. It does not add an administrator service, change machine policy, or enable the microphone on login. Keep Node and the repository at their configured paths.
 
 The first run compiles the native host once through PowerShell and caches it under `%LOCALAPPDATA%\Quasnooze`; later launches reuse the cache until a host source changes. `quasnooze install` wires up shortcuts/autostart around it. This is still not a signed executable installer. A console may remain visible/minimised with the Node process.
 

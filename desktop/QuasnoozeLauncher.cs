@@ -166,8 +166,10 @@ namespace QuasnoozeLauncher
                     WriteActivePort(_port);
                     BuildTray();
                     string startUrl = ChooseStartUrl();
-                    Log("Ready at http://127.0.0.1:" + _port + " (opening " + startUrl + ")");
-                    if (!noBrowser) OpenBrowser(startUrl);
+                    Log("Ready at http://127.0.0.1:" + _port + " (native-first: no browser opened; dashboard at " + startUrl + " via tray Advanced dashboard (browser))");
+                    // Native-first launch: never auto-open a browser. The
+                    // onboarding/dashboard pages remain one explicit tray
+                    // click away (Advanced dashboard (browser)).
 
                     Application.Run();
                     return 0;
@@ -354,7 +356,7 @@ namespace QuasnoozeLauncher
             }
         }
 
-        private static void SummonAssistant()
+        private static void SendControl(string action)
         {
             try
             {
@@ -364,18 +366,23 @@ namespace QuasnoozeLauncher
                 req.ReadWriteTimeout = 2500;
                 req.ContentType = "application/json";
                 if (!string.IsNullOrEmpty(_desktopKey)) req.Headers["x-quasnooze-key"] = _desktopKey;
-                byte[] body = Encoding.UTF8.GetBytes("{\"control\":\"summon\"}");
+                byte[] body = Encoding.UTF8.GetBytes("{\"control\":\"" + action + "\"}");
                 req.ContentLength = body.Length;
                 using (var s = req.GetRequestStream()) s.Write(body, 0, body.Length);
                 using (var res = (HttpWebResponse)req.GetResponse())
                 {
-                    Log("Summon requested; native assistant responding (" + (int)res.StatusCode + ").");
+                    Log("Control '" + action + "' sent; native assistant responding (" + (int)res.StatusCode + ").");
                 }
             }
             catch (Exception ex)
             {
-                Log("Summon failed: " + ex.Message);
+                Log("Control '" + action + "' failed: " + ex.Message);
             }
+        }
+
+        private static void SummonAssistant()
+        {
+            SendControl("summon");
         }
 
         private static bool WaitForHealth(int port, TimeSpan timeout)
@@ -423,13 +430,15 @@ namespace QuasnoozeLauncher
 
             var menu = new ContextMenuStrip();
             menu.Items.Add("Summon Assistant", null, (s, e) => SummonAssistant());
-            menu.Items.Add("Open Command Deck", null, (s, e) => OpenBrowser("http://127.0.0.1:" + _port + "/desktop.html"));
-            menu.Items.Add("Open Full Chat", null, (s, e) => OpenBrowser("http://127.0.0.1:" + _port + "/index.html"));
-            menu.Items.Add("Voice Calibration", null, (s, e) => OpenBrowser("http://127.0.0.1:" + _port + "/voice-setup.html"));
-            menu.Items.Add("First-run Setup Wizard", null, (s, e) => OpenBrowser("http://127.0.0.1:" + _port + "/onboarding.html"));
+            menu.Items.Add("Open conversation", null, (s, e) => SendControl("chat"));
+            menu.Items.Add("Talk", null, (s, e) => SendControl("listen"));
+            menu.Items.Add("Mute microphone", null, (s, e) => SendControl("mute"));
+            menu.Items.Add("New conversation", null, (s, e) => SendControl("new-chat"));
+            menu.Items.Add("Settings", null, (s, e) => SendControl("settings"));
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Open User Data Folder", null, (s, e) => OpenShell(_dataDir));
             menu.Items.Add("Open Diagnostic Log", null, (s, e) => OpenShell(_logFile));
+            menu.Items.Add("Advanced dashboard (browser)", null, (s, e) => OpenBrowser("http://127.0.0.1:" + _port + "/desktop.html"));
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Restart Assistant", null, (s, e) => RestartServer());
             menu.Items.Add("Quit Quasnooze", null, (s, e) => ShutdownAndExit());
@@ -441,7 +450,7 @@ namespace QuasnoozeLauncher
                 ContextMenuStrip = menu,
                 Visible = true,
             };
-            _tray.DoubleClick += (s, e) => SummonAssistant();
+            _tray.DoubleClick += (s, e) => SendControl("chat");
         }
 
         private static void RestartServer()
