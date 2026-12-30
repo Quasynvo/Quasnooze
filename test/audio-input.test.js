@@ -427,7 +427,10 @@ test('the deck never opens a second microphone for the same button', async () =>
   const html = readFileSync('public/index.html', 'utf8');
   // The session exposes the stream it already captured, and the deck records from it.
   assert.match(source, /get stream\(\) \{ return stream; \}/);
-  assert.match(html, /new MediaRecorder\(session\.stream/);
+  // Issue #185: the recorder taps recordStream (conditioned when the graph
+  // built, the same raw stream when it degraded) — still one capture.
+  assert.match(source, /get recordStream\(\)/);
+  assert.match(html, /new MediaRecorder\(session\.recordStream/);
   // A capability check may mention it; a call would be a second permission prompt.
   assert.doesNotMatch(html, /getUserMedia\s*\(/, 'the deck asks for the microphone itself');
   assert.match(html, /navigator\.mediaDevices\?\.getUserMedia\)/, 'the capability check was dropped');
