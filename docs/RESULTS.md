@@ -7,7 +7,7 @@
 > against their runners.
 
 Measured 5 November 2026; re-verified 25 December 2026 (full suite and every evaluator re-run). The current headline test-suite count is **1844 tests, 1844 passed, 0 failed**
-(`node --test`, ~133 s; `node --test --test-concurrency=4`, ~44 s; 187 test files; the project requires Node ≥ 22 — see `package.json`).
+(`node --test`, ~133 s; `node --test --test-concurrency=4`, ~44 s; 188 test files; the project requires Node ≥ 22 — see `package.json`).
 Earlier measurements are retained below as historical evidence, not current totals.
 
 ## 1. Headline results
@@ -23,7 +23,7 @@ Earlier measurements are retained below as historical evidence, not current tota
 | 7 | Retrieval Recall@1 / Recall@5, MRR@5; no-answer | **0.93 / 1.00, 1.00; 3/3 empty, 0 false positives** (coverage gate) | 7 answerable + 3 no-answer queries | `node scripts/evaluate-retrieval.js` | [RETRIEVAL-BASELINE-V1.md](RETRIEVAL-BASELINE-V1.md) |
 | 8 | Speech command accuracy (synthetic text hypotheses) | **79.2% overall, 9.7% WER** (digit-group joining: numbers-names 60% → 70%) | 48 utterances | `node scripts/evaluate-speech.js` (`npm run speech`) | [SPEECH-BASELINE-V1.md](SPEECH-BASELINE-V1.md) |
 | 9 | Physical-microphone acceptance (Windows host) | **withheld — not yet run on hardware** | 0 spoken trials | `node scripts/evaluate-voice-hardware.js` (`npm run speech:hardware`) | [VOICE-HARDWARE-V1.md](VOICE-HARDWARE-V1.md) |
-| 10 | Full regression suite | **1844/1844 passed** | 187 test files | `node --test --test-concurrency=4` | §4 below |
+| 10 | Full regression suite | **1855/1855 passed** | 188 test files | `node --test --test-concurrency=4` | §4 below |
 
 ## 2. Speech, by condition — including where it is worst
 
