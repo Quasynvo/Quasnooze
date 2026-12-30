@@ -70,7 +70,9 @@ test("capability: the configured process engine is reported as the transport", a
   assert.equal(body.localOnly, true);
 });
 
-test("POST frames: partials with stablePrefix, one final, partialIsMessage false", async () => {
+test("POST frames: partials with stablePrefix, one final, partialIsMessage false", {
+  skip: process.platform === "win32" && "the fake engine is a shebang script, which Windows cannot launch",
+}, async () => {
   const frames = Array.from({ length: 5 }, () => ({ audio: Buffer.alloc(3200).toString("base64"), mime: "audio/L16" }));
   const res = await fetch(`${base}/api/voice/stream`, { method: "POST", headers, body: JSON.stringify({ frames }) });
   assert.equal(res.status, 200);

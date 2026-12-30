@@ -519,7 +519,7 @@ test("a plan of moves is one approved batch: applied in order, journaled with on
   const list = await TOOL_MAP.get("list_recent_changes").run({ limit: 5 });
   assert.equal(list.ok, true);
   assert.match(list.output, new RegExp(batchId));
-  assert.match(list.output, /arch\/one\.txt/);
+  assert.match(list.output, /arch[\\/]one\.txt/);
   assert.match(list.output, /applied/);
 
   // Leave the journal clean for the tests below: undo this batch now.
@@ -631,9 +631,9 @@ test("undo of a partially-applied batch reports exactly what was restored", asyn
   assert.match(undo.output, new RegExp(`Undid batch ${batchId}`));
   assert.match(undo.output, /restored 1 of 1 applied operation/);
   assert.match(undo.output, /Restored:/);
-  assert.match(undo.output, /partial\/good\.txt \(from moved\/good\.txt\)/);
+  assert.match(undo.output, /partial[\\/]good\.txt \(from moved[\\/]good\.txt\)/);
   assert.match(undo.output, /Never applied in this batch \(1\)/);
-  assert.match(undo.output, /partial\/later\.txt/);
+  assert.match(undo.output, /partial[\\/]later\.txt/);
 
   assert.equal(readFileSync(join(sandbox, "partial", "good.txt"), "utf8"), "good", "the applied op is back");
   assert.equal(existsSync(join(sandbox, "moved", "good.txt")), false);

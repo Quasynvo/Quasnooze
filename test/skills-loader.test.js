@@ -773,10 +773,10 @@ test("the group-writable refusal has a documented Windows carve-out, and it is t
   // Windows the mode bits are synthetic so the check stands down rather than
   // refusing every manifest for a reason that is not true. Stated as a test so
   // a later "tighten this" cannot quietly make the feature unusable on Windows.
-  assert.match(modeProblem({ mode: 0o666 }), /writable by group or others/);
-  assert.match(modeProblem({ mode: 0o664 }), /writable by group or others/);
-  assert.equal(modeProblem({ mode: 0o644 }), null);
-  assert.equal(modeProblem({ mode: 0o600 }), null);
+  assert.match(modeProblem({ mode: 0o666 }, "linux"), /writable by group or others/);
+  assert.match(modeProblem({ mode: 0o664 }, "linux"), /writable by group or others/);
+  assert.equal(modeProblem({ mode: 0o644 }, "linux"), null);
+  assert.equal(modeProblem({ mode: 0o600 }, "linux"), null);
   assert.equal(modeProblem({ mode: 0o666 }, "win32"), null);
   assert.equal(modeProblem(null), null, "a missing stat must not be treated as safe-by-accident elsewhere");
 });

@@ -57,7 +57,8 @@ test("detectVoiceProviders enforces localOnly on browser-sr and reports typed fa
   const withWhisper = detectVoiceProviders({
     config: { voiceStream: false, voiceStreamUrl: "", whisperUrl: "http://127.0.0.1:8080/inference" },
     calibration: { localOnly: true },
-    rootDir: process.cwd(),
+    // No desktop companion here, so Windows does not prefer its native recogniser.
+    rootDir: tmpdir(),
   });
   assert.equal(withWhisper.activeLocalProvider, "local-whisper");
 });

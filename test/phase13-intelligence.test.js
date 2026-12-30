@@ -267,7 +267,8 @@ test("Phase 13 Step 2: TRUE backend process termination & relaunch preserves rec
 
     // REAL process termination FIRST so no live server races with the test fixture update
     await stopChild(srv1.child);
-    assert.notEqual(srv1.child.exitCode, null);
+    // A killed process reports a signal instead of an exit code on Windows.
+    assert.ok(srv1.child.exitCode !== null || srv1.child.signalCode !== null);
     srv1 = null;
 
     // Read workflows.json directly (fails loudly with ENOENT if not durably persisted before exit)

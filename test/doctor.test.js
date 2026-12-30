@@ -340,8 +340,10 @@ test("the skills check reports the registry, refuses to hide bad files, and cann
   };
   writeFileSync(join(registry, "review-style.v1.0.0.json"), JSON.stringify(ok));
 
+  // The default workspace is the home folder, which holds the temp folder on Windows.
+  const workspaceRoots = [mkdtempSync(join(tmpdir(), "pinch-doctor-root-"))];
   const scanOf = async (over = {}) => {
-    const report = await runDoctor({ cfg: cfgWith({ skillsDir: registry, skillsMode: "auto", ...over }), network: false });
+    const report = await runDoctor({ cfg: cfgWith({ workspaceRoots, skillsDir: registry, skillsMode: "auto", ...over }), network: false });
     return report.checks.find((row) => row.id === "skills");
   };
 

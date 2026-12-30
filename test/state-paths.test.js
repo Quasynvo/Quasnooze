@@ -19,7 +19,7 @@ test('platform defaults and overrides remain stable across package updates', () 
   assert.equal(paths({ platform: 'win32', home: 'C:\\Users\\owner' }).stateHome, 'C:\\Users\\owner\\AppData\\Local\\quasnooze');
   assert.equal(paths({ env: { PINCH_DATA: '/nas' } }).dataDir, '/nas');
   assert.equal(paths({ env: { PINCH_DATA: '/old', QUASNOOZE_DATA: '/new' } }).dataDir, '/new');
-  assert.equal(paths({ clone: true }).envPath, '/pkg/.env');
+  assert.equal(paths({ clone: true }).envPath, join('/pkg', '.env'));
   assert.equal(paths({ clone: true, env: { QUASNOOZE_STATE_HOME: '/user' } }).envPath, '/user/.env');
   assert.throws(() => paths({ env: { PINCH_STATE_HOME: 'relative' } }), /absolute/);
 });

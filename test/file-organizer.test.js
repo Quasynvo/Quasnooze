@@ -51,7 +51,7 @@ test("parseOrganizationRequest handles all core intents, ambiguity & refuses inf
 test("file organizer blocks system folders, unapproved paths & unapproved execution", async () => {
   let state = null;
   const org = createFileOrganizer({ loadState: () => state, saveState: (s) => { state = s; }, journalApi: makeMemoryJournal() });
-  assert.throws(() => org.approveFolder("/etc"), /operating system|system/i);
+  assert.throws(() => org.approveFolder(process.platform === "win32" ? process.env.SystemRoot : "/etc"), /operating system|system/i);
   await assert.rejects(() => org.scanFolder({ folderId: "not-approved" }), /permission denied/i);
 
   const dir = mkdtempSync(join(tmpdir(), "qz-org-perm-"));

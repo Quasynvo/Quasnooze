@@ -105,6 +105,7 @@ test is the one that matters.
 - One idea per PR, with the reasoning in the description. If it changes behaviour, say what
   breaks and who might notice.
 - `npm test` green, `node --check` on anything you touched.
+  On Windows, turn on Developer Mode first: the symlink tests need permission to create links.
 - Security-relevant changes: explain the threat you are defending against. "It felt safer" is
   not a threat model — `docs/SECURITY.md` sets the tone.
 
