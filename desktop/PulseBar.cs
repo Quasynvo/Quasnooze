@@ -554,7 +554,7 @@ public sealed class QuasnoozePulseBar : Form {
             g.FillEllipse(halo, 10, cy - 8, 16, 16);
             g.FillEllipse(core, 14, cy - 4, 8, 8);
         }
-        int rightEdge = w - 28;
+        int rightEdge = w - 22;
         if (HasActiveTimer()) {
             string countdown = RibbonLogic.FormatCountdown(TimerEndsAtMs - NowUnixMs());
             Rectangle chip = new Rectangle(rightEdge - 54, cy - 10, 50, 20);
@@ -562,7 +562,7 @@ public sealed class QuasnoozePulseBar : Form {
             rightEdge = chip.Left - 6;
         }
         string text = Hovered ? "Say \"" + WakeLabel + "\" · Click" : WakeLabel + " · READY";
-        Rectangle textRect = new Rectangle(34, 0, Math.Max(10, rightEdge - 34), h);
+        Rectangle textRect = new Rectangle(29, 0, Math.Max(10, rightEdge - 29), h);
         TextRenderer.DrawText(g, text, LabelFont, textRect, RibbonLogic.TextPrimary,
             TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
@@ -591,7 +591,7 @@ public sealed class QuasnoozePulseBar : Form {
             g.FillEllipse(dot, 12, cy - 4, 8, 8);
         }
         string text = VoiceDown ? (Hovered ? "Click to type a command" : "TYPE A COMMAND · CLICK") : (Hovered ? "Say \"" + WakeLabel + "\" · Click" : WakeLabel + " · MUTED");
-        Rectangle textRect = new Rectangle(28, 0, Math.Max(10, w - 62), h);
+        Rectangle textRect = new Rectangle(28, 0, Math.Max(10, w - 52), h);
         TextRenderer.DrawText(g, text, LabelFont, textRect, Hovered ? RibbonLogic.TextPrimary : RibbonLogic.TextMuted,
             TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         DeckRect = new Rectangle(w - 28, cy - 10, 20, 20);

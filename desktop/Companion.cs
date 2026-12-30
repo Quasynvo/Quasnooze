@@ -852,6 +852,10 @@ public static class QuasnoozeCompanion {
     static TextBox Input;
     static bool VoiceDown;
     static ListBox History;
+    static Form ChatWindow;
+    static ListBox ChatHistory;
+    static TextBox ChatInput;
+    static readonly List<string> HistoryLines = new List<string>();
     static Label ShortcutHint;
     static int SummonModifiers = 0x0003;
     static string SummonKeyName = "P";
@@ -1531,6 +1535,33 @@ public static class QuasnoozeCompanion {
     static void SummonOrListen() {
         if (VoiceDown) Summon(); else ListenOnce();
     }
+    static void ShowChat() {
+        // Compact native chat (same theme as the widget): shared history,
+        // multiline input, Enter to send / Shift+Enter newline / Esc dismiss.
+        // The browser dashboard stays available from the tray when wanted.
+        Post(() => {
+            if (ChatWindow == null || ChatWindow.IsDisposed) {
+                ChatWindow = new Form { Text = "Quasnooze chat", Width = 440, Height = 560, FormBorderStyle = FormBorderStyle.FixedToolWindow, TopMost = true, BackColor = Color.FromArgb(9, 13, 27), ForeColor = Color.White, Font = new Font("Segoe UI", 10), StartPosition = FormStartPosition.Manual };
+                var chatArea = Screen.PrimaryScreen.WorkingArea;
+                ChatWindow.Location = new Point(chatArea.Right - ChatWindow.Width - 20, Math.Max(chatArea.Top, chatArea.Bottom - ChatWindow.Height - 20));
+                var title = new Label { Text = "QUASNOOZE  /  CHAT", Left = 16, Top = 12, ForeColor = Color.FromArgb(103, 232, 249), Font = new Font("Segoe UI", 11, FontStyle.Bold) };
+                ChatHistory = new ListBox { Left = 16, Top = 44, Width = 408, Height = 420, BackColor = Color.FromArgb(18, 28, 46), ForeColor = Color.FromArgb(220, 231, 247), BorderStyle = BorderStyle.FixedSingle };
+                ChatInput = new TextBox { Left = 16, Top = 474, Width = 308, Height = 56, Multiline = true, AcceptsReturn = true, MaxLength = 2000, BackColor = Color.FromArgb(18, 28, 46), ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
+                ChatInput.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter && !e.Shift) { e.SuppressKeyPress = true; if (SendCommand(ChatInput.Text)) ChatInput.Clear(); } else if (e.KeyCode == Keys.Escape) { ChatWindow.Hide(); } };
+                var send = new Button { Text = "Send", Left = 332, Top = 474, Width = 92, Height = 28, FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(18, 28, 46), ForeColor = Color.White };
+                send.Click += (s, e) => { if (SendCommand(ChatInput.Text)) ChatInput.Clear(); };
+                var stop = new Button { Text = "Stop", Left = 332, Top = 508, Width = 92, Height = 22, FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(18, 28, 46), ForeColor = Color.White };
+                stop.Click += (s, e) => { StopSpeech(); StopRecognition(); if (WantWake && !Working) StartRecognition(false); };
+                ChatWindow.Controls.AddRange(new Control[] { title, ChatHistory, ChatInput, send, stop });
+                ChatWindow.FormClosing += (s, e) => { e.Cancel = true; ChatWindow.Hide(); };
+                foreach (string line in HistoryLines) ChatHistory.Items.Add(line);
+                if (ChatHistory.Items.Count > 0) ChatHistory.TopIndex = ChatHistory.Items.Count - 1;
+            }
+            ChatWindow.Show();
+            ChatWindow.Activate();
+            ChatInput.Focus();
+        });
+    }
     static void ShowDeck() {
         // This URL is supplied only over the parent-owned pipe, never by a webpage.
         if (Panel.Length > 0) Process.Start(new ProcessStartInfo(Panel) { UseShellExecute = true });
@@ -1642,11 +1673,17 @@ public static class QuasnoozeCompanion {
         b.FlatAppearance.BorderColor = Color.FromArgb(50, 78, 99); b.Click += (s, e) => click(); Window.Controls.Add(b); return b;
     }
     static void AddHistory(string line) {
-        if (History == null || History.IsDisposed) return;
-        if (History.InvokeRequired) { Post(() => AddHistory(line)); return; }
-        History.Items.Add(line);
-        while (History.Items.Count > 200) History.Items.RemoveAt(0);
-        History.TopIndex = History.Items.Count - 1;
+        if (History != null && !History.IsDisposed && History.InvokeRequired) { Post(() => AddHistory(line)); return; }
+        HistoryLines.Add(line);
+        while (HistoryLines.Count > 200) HistoryLines.RemoveAt(0);
+        AppendHistoryLine(History, line);
+        AppendHistoryLine(ChatHistory, line);
+    }
+    static void AppendHistoryLine(ListBox box, string line) {
+        if (box == null || box.IsDisposed) return;
+        box.Items.Add(line);
+        while (box.Items.Count > 200) box.Items.RemoveAt(0);
+        box.TopIndex = box.Items.Count - 1;
     }
     static Keys SummonVk() {
         string k = (SummonKeyName ?? "P").Trim().ToUpperInvariant();
@@ -1656,9 +1693,13 @@ public static class QuasnoozeCompanion {
         if (k.Length >= 2 && k[0] == 'F' && int.TryParse(k.Substring(1), out n) && n >= 1 && n <= 12) return (Keys)Enum.Parse(typeof(Keys), k);
         return Keys.P;
     }
+    static bool SendCommand(string raw) {
+        string text = (raw ?? "").Trim(); if (!Connected || Working || text.Length == 0 || text.Length > 2000) return false;
+        string flat = text.Replace("\r\n", " ").Replace("\n", " ").Replace("\r", " ");
+        AddHistory("You: " + flat); Working = true; StopRecognition(); StopSpeech(); Phase("working", text); Emit(new { type = "command", text = text }); return true;
+    }
     static void Submit() {
-        string text = Input.Text.Trim(); if (!Connected || Working || text.Length == 0 || text.Length > 2000) return;
-        AddHistory("You: " + text); Input.Clear(); Working = true; StopRecognition(); StopSpeech(); Phase("working", text); Emit(new { type = "command", text = text });
+        if (SendCommand(Input.Text)) Input.Clear();
     }
     public static string SelfTest() {
         SpeechSessionGate.SelfTest();
@@ -1704,7 +1745,7 @@ public static class QuasnoozeCompanion {
         Wake = ButtonAt("Enable local wake", 20, 296, 160, ToggleWake);
         ButtonAt("Talk", 188, 296, 65, ListenOnce);
         ButtonAt("Stop voice", 260, 296, 100, stopVoice);
-        ButtonAt("Deck", 367, 296, 68, ShowDeck);
+        ButtonAt("Deck", 367, 296, 68, ShowChat);
         Allow = ButtonAt("Allow once", 20, 339, 125, approvePending);
         Deny = ButtonAt("Deny", 155, 339, 95, denyPending);
         Allow.Visible = Deny.Visible = false;
@@ -1721,7 +1762,8 @@ public static class QuasnoozeCompanion {
             if (!FollowUps && WantWake && !Working && CurrentPrompt == null) StartRecognition(false);
         };
         menu.Items.Add(conversation);
-        menu.Items.Add("Command deck", null, (s, e) => ShowDeck());
+        menu.Items.Add("Command deck", null, (s, e) => ShowChat());
+        menu.Items.Add("Full dashboard (browser)", null, (s, e) => ShowDeck());
         menu.Items.Add("Toggle start with Windows", null, (s, e) => Startup());
         menu.Items.Add("Quit Quasnooze", null, (s, e) => { Emit(new { type = "quit" }); Quitting = true; Window.Close(); });
         bool launcherOwnsTray = false;
@@ -1734,7 +1776,7 @@ public static class QuasnoozeCompanion {
             pulseRibbon.ContextMenuStrip = menu;
             pulseRibbon.OnPrimaryClick = SummonOrListen;
             pulseRibbon.OnStopClick = stopVoice;
-            pulseRibbon.OnDeckClick = () => Summon();
+            pulseRibbon.OnDeckClick = () => ShowChat();
             pulseRibbon.OnAllowClick = approvePending;
             pulseRibbon.OnDenyClick = denyPending;
             pulseRibbon.OnTalkClick = ListenOnce;
