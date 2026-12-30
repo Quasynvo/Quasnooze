@@ -1,10 +1,7 @@
 <a id="readme-top"></a>
 
 <h1 align="center">
-  <picture>
-    <source srcset="assets/quasnooze-logo.svg" type="image/svg+xml" />
-    <img src="assets/quasnooze-logo.png" width="560" alt="Quasnooze — Speech Bubble logo, Fluid Motion Voice Engine" />
-  </picture>
+  <img src="assets/quasnooze-tech-logo.png" width="192" height="192" alt="Quasnooze — violet isometric technology logo" />
 </h1>
 
 <p align="center"><strong>Local-first AI that checks its work.</strong></p>
