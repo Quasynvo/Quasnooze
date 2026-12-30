@@ -12,6 +12,7 @@ import os from "node:os";
 import { join } from "node:path";
 import { recommendOllamaModel } from "./model-choice.js";
 import { resolveStream } from "./voice/stream.js";
+import { resolveLocalStream } from "./voice/local-stt.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -118,6 +119,13 @@ export function detectVoiceProviders({ config, calibration, rootDir }) {
   const windowsNativeAvailable = process.platform === "win32" && existsSync(companionPath);
   const stream = resolveStream({ enabled: config.voiceStream, url: config.voiceStreamUrl });
   const localTranscribeAvailable = Boolean(config.whisperUrl);
+  // On-device process STT (issue #181): filesystem detection only, never launched to probe.
+  const localProcess = resolveLocalStream({
+    enabled: Boolean(config.localSttEngine),
+    engine: config.localSttEngine || "",
+    binary: config.localSttBinary || null,
+    model: config.localSttModel || null,
+  });
 
   const providers = [
     {
@@ -141,6 +149,19 @@ export function detectVoiceProviders({ config, calibration, rootDir }) {
       setup: stream.available
         ? "Configured and ready."
         : "Set VOICE_STREAM=1 and a loopback VOICE_STREAM_URL to enable streaming local STT.",
+    },
+    {
+      id: "local-process-stt",
+      label: "On-device streaming STT",
+      local: true,
+      available: Boolean(localProcess.available),
+      usesOsDefaultDevice: false,
+      privacy: "Zero network: transcribed by a local child process; no server, no uploads.",
+      setup: localProcess.available
+        ? `Detected ${localProcess.binaryPath} (${localProcess.engine}); model ${localProcess.modelPath}.`
+        : localProcess.reason === "disabled"
+          ? "Optional, nothing bundled: install whisper.cpp or sherpa-onnx, set QUASNOOZE_LOCAL_STT_ENGINE + QUASNOOZE_LOCAL_STT_MODEL."
+          : localProcess.detail,
     },
     {
       id: "local-whisper",

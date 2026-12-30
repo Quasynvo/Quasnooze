@@ -227,6 +227,52 @@ export function validateFrame(raw, { expectedSeq = 0 } = {}) {
   return Object.freeze({ seq, audio, mime, final, prompt });
 }
 
+/**
+ * Stable-prefix tracker for partial hypotheses (issue #181): the longest
+ * common token prefix across the last `window` hypotheses, emitted once two
+ * agree, and monotonic — committed tokens never retract mid-utterance (a
+ * flickering prefix makes downstream consumers re-fire; a stale one is
+ * merely wrong). `tentative` is the still-moving remainder. Reset per utterance.
+ */
+export function createStablePrefixTracker({ window = 3 } = {}) {
+  const size = Math.max(2, Math.floor(Number(window)) || 3);
+  let recent = [];
+  let committed = [];
+  const tokensOf = (text) => String(text ?? "").split(/\s+/).filter(Boolean);
+  return Object.freeze({
+    observe(text) {
+      const tokens = tokensOf(text);
+      recent.push(tokens);
+      if (recent.length > size) recent.shift();
+      let stable = [];
+      if (recent.length >= 2 && tokens.length) {
+        stable = [...recent[0]];
+        for (const other of recent.slice(1)) {
+          let i = 0;
+          while (i < stable.length && i < other.length && stable[i] === other[i]) i += 1;
+          stable = stable.slice(0, i);
+          if (!stable.length) break;
+        }
+      }
+      // Monotonic commit: never retract already-committed tokens.
+      const extendsCommitted = committed.every((tok, i) => stable[i] === tok);
+      if (extendsCommitted && stable.length > committed.length) committed = stable;
+      const stablePrefix = committed.join(" ");
+      return Object.freeze({
+        stablePrefix,
+        tentative: tokens.slice(committed.length).join(" "),
+      });
+    },
+    reset() {
+      recent = [];
+      committed = [];
+    },
+    get stablePrefix() {
+      return committed.join(" ");
+    },
+  });
+}
+
 /** Transcript text from an upstream payload — bounded, one line, never trusted as HTML. */
 export function cleanTranscript(value) {
   if (typeof value !== 'string') return '';
@@ -353,7 +399,9 @@ export function createTranscriptStream({
   now = () => Date.now(),
   fetch: fetchImpl,
 } = {}) {
-  const target = assertLocalStreamUrl(url);
+  // URL required for HTTP; an injected send (e.g. local-process, no network
+  // surface) may omit it. Neither → STREAM_NOT_CONFIGURED, as before.
+  const target = url ? assertLocalStreamUrl(url) : (send !== sendChunk ? null : assertLocalStreamUrl(url));
   const queue = [];
   const waiters = [];
   const idleWaiters = [];
@@ -366,6 +414,7 @@ export function createTranscriptStream({
   let cancelled = false;
   let eventCount = 0;
   let lastText = '';
+  const stable = createStablePrefixTracker();
 
   function notifyWaiters() {
     while (waiters.length && queue.length) {
@@ -479,11 +528,17 @@ export function createTranscriptStream({
         emit({ type: 'partial-failed', seq: outcome.seq, code: outcome.code, message: outcome.message });
         continue;
       }
-      // A partial that repeats the previous text is not an update; skipping it
-      // keeps the UI from flickering the same words at the reader.
-      if (outcome.text === lastText) continue;
+      // A repeated partial is not an update (it would flicker), and neither
+      // is an empty one: a cadence-gated injected send may have no hypothesis
+      // yet, and "" after real text would rewind the reader's screen. (The
+      // HTTP send throws on empty upstream text, so this bites only injected sends.)
+      if (!outcome.text || outcome.text === lastText) continue;
       lastText = outcome.text;
-      emit({ type: 'partial', seq: outcome.seq, text: outcome.text });
+      // The stable prefix is computed here, at emission, so every transport
+      // (HTTP loopback, local process) reports it identically and consumers
+      // never need to know which engine produced the hypothesis.
+      const { stablePrefix, tentative } = stable.observe(outcome.text);
+      emit({ type: 'partial', seq: outcome.seq, text: outcome.text, stablePrefix, tentative });
     }
   }
 

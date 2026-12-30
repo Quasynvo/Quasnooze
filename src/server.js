@@ -1,6 +1,7 @@
 import { desktop } from "./desktop.js";
 import { AUDIO_MAX_BYTES, AUDIO_TYPES, transcribeAudio } from "./voice.js";
 import { resolveStream, describeFallback, transcribeStream, VoiceStreamError, STREAM_LIMITS } from "./voice/stream.js";
+import { resolveLocalStream, transcribeLocalStream } from "./voice/local-stt.js";
 import { CALIBRATION_PHRASES, validateCalibrationProfile, buildCalibrationSummary } from "./voice/calibration.js";
 import {
   ONBOARDING_STEPS,
@@ -630,14 +631,38 @@ async function handleApi(req, res, url) {
    * mic button does nothing. It never returns the URL's credentials or query —
    * a loopback URL has neither, and the policy refuses them.
    */
+  /**
+   * Stream transport plan (issue #181): a configured on-device engine wins
+   * over the HTTP loopback URL (zero network beats loopback); configured-but-
+   * missing refuses by name with the buffered fallback, never a quiet
+   * downgrade. No engine → the HTTP resolution, unchanged.
+   */
+  const resolveVoiceStreamPlan = () => {
+    if (config.localSttEngine) {
+      return {
+        kind: "process",
+        resolved: resolveLocalStream({
+          enabled: true,
+          engine: config.localSttEngine,
+          binary: config.localSttBinary || null,
+          model: config.localSttModel || null,
+        }),
+      };
+    }
+    return { kind: "http", resolved: resolveStream({ enabled: config.voiceStream, url: config.voiceStreamUrl }) };
+  };
+
   if (path === "/api/voice/stream" && req.method === "GET") {
-    const resolved = resolveStream({ enabled: config.voiceStream, url: config.voiceStreamUrl });
+    const plan = resolveVoiceStreamPlan();
+    const resolved = plan.resolved;
     if (!resolved.available) {
       return json(res, 200, {
         available: false,
         reason: resolved.reason,
         code: resolved.code || null,
         detail: resolved.detail,
+        transport: plan.kind,
+        engine: resolved.engine || null,
         fallback: describeFallback({ bufferedAvailable: Boolean(config.whisperUrl) }),
         maxChunkBytes: config.voiceStreamMaxChunkBytes,
         limits: { timeoutMs: STREAM_LIMITS.timeoutMs, maxTranscriptChars: STREAM_LIMITS.maxTranscriptChars },
@@ -646,6 +671,8 @@ async function handleApi(req, res, url) {
     return json(res, 200, {
       available: true,
       localOnly: true,
+      transport: plan.kind,
+      ...(plan.kind === "process" ? { engine: resolved.engine, partialMs: config.localSttPartialMs } : {}),
       maxChunkBytes: config.voiceStreamMaxChunkBytes,
       limits: { timeoutMs: STREAM_LIMITS.timeoutMs, maxTranscriptChars: STREAM_LIMITS.maxTranscriptChars },
       fallback: describeFallback({ bufferedAvailable: Boolean(config.whisperUrl) }),
@@ -662,7 +689,8 @@ async function handleApi(req, res, url) {
    * keeps the whole path testable without a microphone or a socket server.
    */
   if (path === "/api/voice/stream" && req.method === "POST") {
-    const resolved = resolveStream({ enabled: config.voiceStream, url: config.voiceStreamUrl });
+    const plan = resolveVoiceStreamPlan();
+    const resolved = plan.resolved;
     if (!resolved.available) {
       // 503 rather than 404: the feature exists, it is just not turned on here.
       return json(res, resolved.reason === "refused" ? 400 : 503, {
@@ -688,12 +716,21 @@ async function handleApi(req, res, url) {
     // A client that hangs up releases the input instead of leaking a capture.
     res.on("close", () => { if (!res.writableEnded) abort.abort(); });
     try {
-      const result = await transcribeStream({
-        url: resolved.url,
-        frames,
-        signal: abort.signal,
-        limits: { ...STREAM_LIMITS, maxChunkBytes: config.voiceStreamMaxChunkBytes, chunkBytes: config.voiceStreamMaxChunkBytes },
-      });
+      const streamLimits = { ...STREAM_LIMITS, maxChunkBytes: config.voiceStreamMaxChunkBytes, chunkBytes: config.voiceStreamMaxChunkBytes };
+      const result = plan.kind === "process"
+        ? await transcribeLocalStream({
+            detected: resolved,
+            frames,
+            signal: abort.signal,
+            limits: streamLimits,
+            partialMs: config.localSttPartialMs,
+          })
+        : await transcribeStream({
+            url: resolved.url,
+            frames,
+            signal: abort.signal,
+            limits: streamLimits,
+          });
       // Cancelled, or terminally failed with no transcript, is not a 200. The
       // events still ride along so the UI can say *why*.
       const status = result.cancelled ? 499 : result.failure && !result.text ? 502 : 200;
@@ -701,6 +738,8 @@ async function handleApi(req, res, url) {
         events: result.events,
         text: result.text,
         cancelled: result.cancelled,
+        transport: plan.kind,
+        ...(plan.kind === "process" ? { engine: resolved.engine } : {}),
         error: result.failure ? result.failure.message : undefined,
         code: result.failure ? result.failure.code : undefined,
         // Stated plainly: a partial never becomes a message.
