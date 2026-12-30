@@ -175,6 +175,10 @@ test("contributors refresh workflow is scheduled, SHA-pinned and read-only at th
   const yml = readFileSync(path, "utf8");
   assert.match(yml, /schedule:/);
   assert.match(yml, /cron:/);
+  // New PR authors must appear without waiting for the daily run: regenerate
+  // on every PR close (merged or not) and auto-merge the refresh PR.
+  assert.match(yml, /pull_request:\s*\n\s+types: \[closed\]/);
+  assert.match(yml, /pr merge .*--auto/);
   assert.match(yml, /scripts\/contributors\.js|npm run contributors/);
   assert.match(yml, /render_contributors\.py/);
   const { errors } = checkWorkflows(root);

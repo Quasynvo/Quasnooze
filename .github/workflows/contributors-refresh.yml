@@ -1,15 +1,23 @@
 name: Contributors refresh
 
 # Keeps the animated README contributor grid honest without hand edits.
-# Daily (off the top of the hour, like the growth loop): re-read every pull
-# request, regenerate the manifest + README block + PNG/GIF assets + site
-# data, and — only when something actually changed — open ONE pull request
-# for a human to merge. main is protected, so this job never pushes to it,
-# and a quiet run (no new PR authors) is a passing run.
+# Runs daily (off the top of the hour, like the growth loop) and whenever a
+# pull request closes — merged or not, its author belongs in the grid. Each
+# run re-reads every pull request and regenerates the manifest + README
+# block + PNG/GIF assets + site data; only when something actually changed
+# does it open ONE pull request, with auto-merge enabled so it lands on its
+# own once checks pass (needs "Allow auto-merge" in repo settings). main is
+# protected, so this job never pushes to it directly, and a quiet run (no
+# new PR authors) is a passing run.
 
 on:
   schedule:
     - cron: "23 5 * * *"
+  # The moment any PR closes — merged or not — its author belongs in the
+  # grid (the manifest counts PRs in every state), so new contributors
+  # appear right away instead of waiting for the daily run.
+  pull_request:
+    types: [closed]
   workflow_dispatch:
 
 permissions:
@@ -30,6 +38,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          # pull_request events carry a merge-commit ref; always regenerate
+          # from the tip of main there. Manual dispatches keep the chosen
+          # branch, which previews regeneration in that branch's context.
+          ref: ${{ github.event_name == 'pull_request' && 'main' || github.ref_name }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "24"
@@ -93,7 +105,7 @@ jobs:
             echo "a contributors refresh PR is already open for $BRANCH" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          gh pr create \
+          PR_URL="$(gh pr create \
             --title "chore(contributors): refresh animated contributor grid" \
             --base main --head "$BRANCH" \
             --body "Automated refresh from the scheduled contributors workflow.
@@ -103,4 +115,21 @@ jobs:
           **Why:** new pull-request authors should appear in the animated contributor grid automatically — no hand edits to the generated block.
 
           Safe to merge unattended: every changed file is machine-generated from the same manifest."
-          echo "opened a contributors refresh PR" >> "$GITHUB_STEP_SUMMARY"
+          )"
+          echo "opened a contributors refresh PR: $PR_URL" >> "$GITHUB_STEP_SUMMARY"
+
+          # Land it without a human when the repo allows auto-merge: the PR
+          # merges itself once required checks pass. Best-effort — if
+          # auto-merge is disabled in repo settings, warn and leave the PR
+          # open for one human merge instead of failing the run. Skipped on
+          # manual dispatches from feature branches, where the PR would
+          # carry that branch's whole diff against main.
+          if [ "$GITHUB_REF_NAME" = "main" ]; then
+            PR_NUMBER="$(basename "$PR_URL")"
+            if gh pr merge "$PR_NUMBER" --auto --squash; then
+              echo "auto-merge enabled for #$PR_NUMBER — it lands when checks pass" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "::warning::could not enable auto-merge for #$PR_NUMBER — enable 'Allow auto-merge' in repo settings for unattended refreshes"
+              echo "auto-merge unavailable — PR #$PR_NUMBER awaits a human merge" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
