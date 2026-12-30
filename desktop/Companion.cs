@@ -1451,9 +1451,8 @@ public static class QuasnoozeCompanion {
     static AutomationElement ComputerField;
     static bool BeginComputer(string input, bool spoken, float confidence) {
         Match prefix = Regex.Match(input.Trim(), @"^computer\b[\s,:-]*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-        if (ComputerOnly == null || !ComputerOnly.Checked) {
-            if (!prefix.Success || String.Equals(input.Trim(), "computer status", StringComparison.OrdinalIgnoreCase)) return false;
-        }
+        if ((ComputerOnly == null || !ComputerOnly.Checked) &&
+            (!prefix.Success || String.Equals(input.Trim(), "computer status", StringComparison.OrdinalIgnoreCase))) return false;
         if (Working || Approval.Length != 0 || !Connected) return true;
         Working = true;
         StopRecognition(); StopSpeech();
