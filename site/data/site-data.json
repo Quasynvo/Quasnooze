@@ -4,7 +4,8 @@
     "baseline": "test-fixtures/bench/v1/baseline.json",
     "capabilities": "docs/CAPABILITIES.json",
     "package": "package.json",
-    "snapshot": "site/data/repo-snapshot.json"
+    "snapshot": "site/data/repo-snapshot.json",
+    "contributors": "site/data/contributors.json"
   },
   "measuredDate": "2026-12-28",
   "package": {
@@ -20,10 +21,10 @@
   },
   "benchmarks": {
     "suite": {
-      "tests": 1827,
-      "pass": 1827,
+      "tests": 1843,
+      "pass": 1840,
       "fail": 0,
-      "files": 186
+      "files": 187
     },
     "fastPath": {
       "corpus": 59,
@@ -429,6 +430,188 @@
         "title": "Telemetry allowlist, non-widening team policy, skill catalog, sync CLI & local OCR wrapper",
         "mergedAt": "2026-12-28"
       }
-    ]
+    ],
+    "prAuthors": {
+      "count": 22,
+      "totalPrs": 291,
+      "authors": [
+        {
+          "login": "RANJITHROSAN17",
+          "display": "RANJITHROSAN17",
+          "isBot": false,
+          "profile": "https://github.com/RANJITHROSAN17",
+          "avatar": "https://github.com/RANJITHROSAN17.png?size=112",
+          "prs": 240
+        },
+        {
+          "login": "dependabot",
+          "display": "Dependabot",
+          "isBot": true,
+          "profile": "https://github.com/apps/dependabot",
+          "avatar": "https://avatars.githubusercontent.com/in/29110?v=4&size=112",
+          "prs": 13
+        },
+        {
+          "login": "kaitoayohama1",
+          "display": "kaitoayohama1",
+          "isBot": false,
+          "profile": "https://github.com/kaitoayohama1",
+          "avatar": "https://github.com/kaitoayohama1.png?size=112",
+          "prs": 6
+        },
+        {
+          "login": "AndreIsraelAO",
+          "display": "AndreIsraelAO",
+          "isBot": false,
+          "profile": "https://github.com/AndreIsraelAO",
+          "avatar": "https://github.com/AndreIsraelAO.png?size=112",
+          "prs": 4
+        },
+        {
+          "login": "iamyakay",
+          "display": "iamyakay",
+          "isBot": false,
+          "profile": "https://github.com/iamyakay",
+          "avatar": "https://github.com/iamyakay.png?size=112",
+          "prs": 3
+        },
+        {
+          "login": "jay23606",
+          "display": "jay23606",
+          "isBot": false,
+          "profile": "https://github.com/jay23606",
+          "avatar": "https://github.com/jay23606.png?size=112",
+          "prs": 3
+        },
+        {
+          "login": "ui-gaurav",
+          "display": "ui-gaurav",
+          "isBot": false,
+          "profile": "https://github.com/ui-gaurav",
+          "avatar": "https://github.com/ui-gaurav.png?size=112",
+          "prs": 3
+        },
+        {
+          "login": "Faizan-Ahmed07",
+          "display": "Faizan-Ahmed07",
+          "isBot": false,
+          "profile": "https://github.com/Faizan-Ahmed07",
+          "avatar": "https://github.com/Faizan-Ahmed07.png?size=112",
+          "prs": 2
+        },
+        {
+          "login": "PayalChaurasia",
+          "display": "PayalChaurasia",
+          "isBot": false,
+          "profile": "https://github.com/PayalChaurasia",
+          "avatar": "https://github.com/PayalChaurasia.png?size=112",
+          "prs": 2
+        },
+        {
+          "login": "theworker02",
+          "display": "theworker02",
+          "isBot": false,
+          "profile": "https://github.com/theworker02",
+          "avatar": "https://github.com/theworker02.png?size=112",
+          "prs": 2
+        },
+        {
+          "login": "Vamsi-2581",
+          "display": "Vamsi-2581",
+          "isBot": false,
+          "profile": "https://github.com/Vamsi-2581",
+          "avatar": "https://github.com/Vamsi-2581.png?size=112",
+          "prs": 2
+        },
+        {
+          "login": "anaydev29",
+          "display": "anaydev29",
+          "isBot": false,
+          "profile": "https://github.com/anaydev29",
+          "avatar": "https://github.com/anaydev29.png?size=112",
+          "prs": 1
+        },
+        {
+          "login": "Hongchen11",
+          "display": "Hongchen11",
+          "isBot": false,
+          "profile": "https://github.com/Hongchen11",
+          "avatar": "https://github.com/Hongchen11.png?size=112",
+          "prs": 1
+        },
+        {
+          "login": "maxlongartist",
+          "display": "maxlongartist",
+          "isBot": false,
+          "profile": "https://github.com/maxlongartist",
+          "avatar": "https://github.com/maxlongartist.png?size=112",
+          "prs": 1
+        },
+        {
+          "login": "onlykushalll",
+          "display": "onlykushalll",
+          "isBot": false,
+          "profile": "https://github.com/onlykushalll",
+          "avatar": "https://github.com/onlykushalll.png?size=112",
+          "prs": 1
+        },
+        {
+          "login": "Rewaskc02-lang",
+          "display": "Rewaskc02-lang",
+          "isBot": false,
+          "profile": "https://github.com/Rewaskc02-lang",
+          "avatar": "https://github.com/Rewaskc02-lang.png?size=112",
+          "prs": 1
+        },
+        {
+          "login": "riyajath-ahamed",
+          "display": "riyajath-ahamed",
+          "isBot": false,
+          "profile": "https://github.com/riyajath-ahamed",
+          "avatar": "https://github.com/riyajath-ahamed.png?size=112",
+          "prs": 1
+        },
+        {
+          "login": "sapeya-dev",
+          "display": "sapeya-dev",
+          "isBot": false,
+          "profile": "https://github.com/sapeya-dev",
+          "avatar": "https://github.com/sapeya-dev.png?size=112",
+          "prs": 1
+        },
+        {
+          "login": "sarthakshetty94",
+          "display": "sarthakshetty94",
+          "isBot": false,
+          "profile": "https://github.com/sarthakshetty94",
+          "avatar": "https://github.com/sarthakshetty94.png?size=112",
+          "prs": 1
+        },
+        {
+          "login": "techkayacodes",
+          "display": "techkayacodes",
+          "isBot": false,
+          "profile": "https://github.com/techkayacodes",
+          "avatar": "https://github.com/techkayacodes.png?size=112",
+          "prs": 1
+        },
+        {
+          "login": "ui-manshi",
+          "display": "ui-manshi",
+          "isBot": false,
+          "profile": "https://github.com/ui-manshi",
+          "avatar": "https://github.com/ui-manshi.png?size=112",
+          "prs": 1
+        },
+        {
+          "login": "zhll6502-glitch",
+          "display": "zhll6502-glitch",
+          "isBot": false,
+          "profile": "https://github.com/zhll6502-glitch",
+          "avatar": "https://github.com/zhll6502-glitch.png?size=112",
+          "prs": 1
+        }
+      ]
+    }
   }
 }
