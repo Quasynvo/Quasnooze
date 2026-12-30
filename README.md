@@ -27,6 +27,15 @@
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-6ee7f9?style=flat-square&labelColor=080d19" /></a>
 </p>
 
+<p align="center">
+  <a href="https://quasynvo.github.io/Quasnooze/">
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="assets/readme-hero-static.svg" type="image/svg+xml" />
+      <img src="assets/readme-hero.svg" width="100%" alt="Quasnooze — Ask. Approve. Verify. Crescent moon and signal waves beside orbiting voice-engine ribbons under a starfield (the project site's theme, animated)" />
+    </picture>
+  </a>
+</p>
+
 > **Engineering preview** · Node.js 22+ · MIT license · local by default; cloud providers and channels are opt-in.
 
 ## Quick start
