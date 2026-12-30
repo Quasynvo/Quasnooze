@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Render contributor avatars orbiting the logo mark for the README top.
+"""Render contributor avatars surrounding the logo mark for the README top.
 
 Companion to render_contributors.py (which renders the grid further down
 the README — that section and its assets are untouched). This renders the
-same manifest's avatars on two counter-rotating elliptical rings around
-the Quasnooze logo, as a transparent animated GIF plus a static PNG frame
-for prefers-reduced-motion. Avatar fetching, caching, and GIF palette
-handling are reused from render_contributors.py.
+same manifest's avatars on two fixed elliptical rings around the
+Quasnooze logo, as a transparent animated GIF plus a static PNG for
+prefers-reduced-motion. The contributors never move: the only motion in
+the GIF is a slow, subtle breathing of the centre logo and its halo over
+a long loop, so the banner is calm to look at. Avatar fetching and
+caching are reused from render_contributors.py.
 
 Requires Pillow and requests (developer/workflow dependencies, not npm
 runtime dependencies):
@@ -23,7 +25,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
-from render_contributors import gif_frame, load_avatars
+from render_contributors import load_avatars
 
 WIDTH, HEIGHT = 1080, 540
 CX, CY = WIDTH // 2, HEIGHT // 2
@@ -32,8 +34,8 @@ INNER_RADII = (315, 132)
 OUTER_SIZE, INNER_SIZE = 96, 80
 LOGO_PX = 176
 OUTER_COUNT = 14
-DEFAULT_FRAMES = 24
-DEFAULT_DURATION_MS = 200
+DEFAULT_FRAMES = 36
+DEFAULT_DURATION_MS = 250
 REPO_ROOT = Path(__file__).resolve().parent.parent
 RING_RGB = (118, 6, 254)
 
@@ -51,14 +53,14 @@ def ellipse_arc_table(radii: tuple[int, int], samples: int = 720) -> list[float]
     return table
 
 
-def ring_positions(count: int, radii: tuple[int, int], table: list[float], turn: float) -> list[tuple[float, float]]:
-    """Evenly arc-spaced points, rotated by `turn` (0..1 of a full lap)."""
+def ring_positions(count: int, radii: tuple[int, int], table: list[float]) -> list[tuple[float, float]]:
+    """Fixed, evenly arc-spaced points on the ring (never animated)."""
     rx, ry = radii
     total = table[-1]
     samples = len(table) - 1
     positions = []
     for index in range(count):
-        target = (turn * total + total * index / count) % total
+        target = total * index / count
         lo, hi = 0, samples
         while lo < hi:
             mid = (lo + hi) // 2
@@ -71,14 +73,28 @@ def ring_positions(count: int, radii: tuple[int, int], table: list[float], turn:
     return positions
 
 
+def fixed_placements(
+    outer: list[dict], inner: list[dict]
+) -> list[tuple[dict, tuple[float, float], int]]:
+    """The still layout: every contributor sits in one fixed spot."""
+    placed: list[tuple[dict, tuple[float, float], int]] = []
+    outer_table = ellipse_arc_table(OUTER_RADII)
+    inner_table = ellipse_arc_table(INNER_RADII)
+    for author, point in zip(outer, ring_positions(len(outer), OUTER_RADII, outer_table)):
+        placed.append((author, point, OUTER_SIZE))
+    for author, point in zip(inner, ring_positions(len(inner), INNER_RADII, inner_table)):
+        placed.append((author, point, INNER_SIZE))
+    return placed
+
+
 def render_frame(
-    outer: list[dict],
-    inner: list[dict],
+    placed: list[tuple[dict, tuple[float, float], int]],
     avatars: dict[str, Image.Image],
     logo: Image.Image,
-    turn: float,
+    phase: float,
 ) -> Image.Image:
-    """One frame; turn is 0..1 of a full loop (outer +1 turn, inner -2)."""
+    """One frame. phase is 0..1 of the loop; only the logo/halo breathe."""
+    breath = math.sin(2 * math.pi * phase)
     canvas = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
     draw = ImageDraw.Draw(canvas)
     for radii in (OUTER_RADII, INNER_RADII):
@@ -87,21 +103,16 @@ def render_frame(
             outline=(*RING_RGB, 56),
             width=2,
         )
-    # Soft glow behind the logo so the mark lifts off busy avatars.
+    # Soft glow behind the logo so the mark lifts off busy avatars. Its
+    # opacity rises and falls gently with the logo's breathing.
+    halo_alpha = max(1, round(3 + 1.5 * breath))
     for step in range(8, 0, -1):
         radius = 84 + step * 8
         draw.ellipse(
             (CX - radius, CY - radius, CX + radius, CY + radius),
-            fill=(*RING_RGB, 3),
+            fill=(*RING_RGB, halo_alpha),
         )
-    placed: list[tuple[dict, tuple[float, float], int]] = []
-    outer_table = ellipse_arc_table(OUTER_RADII)
-    inner_table = ellipse_arc_table(INNER_RADII)
-    for author, point in zip(outer, ring_positions(len(outer), OUTER_RADII, outer_table, turn)):
-        placed.append((author, point, OUTER_SIZE))
-    for author, point in zip(inner, ring_positions(len(inner), INNER_RADII, inner_table, -2 * turn)):
-        placed.append((author, point, INNER_SIZE))
-    pulse = 1 + 0.02 * math.sin(2 * math.pi * turn)
+    pulse = 1 + 0.01 * breath
     logo_size = round(LOGO_PX * pulse)
     logo_image = logo.resize((logo_size, logo_size), Image.Resampling.LANCZOS)
     canvas.alpha_composite(logo_image, (CX - logo_size // 2, CY - logo_size // 2))
@@ -111,6 +122,19 @@ def render_frame(
         draw.ellipse((left - 4, top - 4, left + size + 4, top + size + 4), outline=(*RING_RGB, 210), width=3)
         canvas.alpha_composite(avatar, (left, top))
     return canvas
+
+
+def to_gif_frame(image: Image.Image, palette: Image.Image) -> Image.Image:
+    """Map a frame onto the shared palette (index 255 = transparency).
+
+    One palette for the whole loop keeps the still avatars pixel-stable
+    from frame to frame — no colour shimmer while the logo breathes.
+    """
+    transparent = image.getchannel("A").point(lambda alpha: 255 if alpha < 128 else 0)
+    frame = image.convert("RGB").quantize(palette=palette, dither=Image.Dither.NONE)
+    frame.paste(255, transparent)
+    frame.info["transparency"] = 255
+    return frame
 
 
 def main() -> None:
@@ -134,13 +158,15 @@ def main() -> None:
     with Image.open(args.logo) as source:
         logo = source.convert("RGBA")
     outer, inner = authors[:OUTER_COUNT], authors[OUTER_COUNT:]
+    placed = fixed_placements(outer, inner)
     args.output_dir.mkdir(parents=True, exist_ok=True)
 
-    static = render_frame(outer, inner, avatars, logo, 0.0)
+    static = render_frame(placed, avatars, logo, 0.0)
     static.save(args.output_dir / "contributors-orbit.png", optimize=True)
 
+    palette = static.convert("RGB").quantize(colors=255, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
     frames = [
-        gif_frame(render_frame(outer, inner, avatars, logo, index / args.frames))
+        to_gif_frame(render_frame(placed, avatars, logo, index / args.frames), palette)
         for index in range(args.frames)
     ]
     gif_path = args.output_dir / "contributors-orbit.gif"

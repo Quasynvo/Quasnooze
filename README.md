@@ -4,7 +4,7 @@
   <picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="assets/contributors-orbit.png" type="image/png" />
     <source srcset="assets/contributors-orbit.gif" type="image/gif" />
-    <img src="assets/contributors-orbit.png" width="720" alt="Quasnooze contributors orbiting the Quasnooze logo" />
+    <img src="assets/contributors-orbit.png" width="720" alt="Quasnooze contributors surrounding the Quasnooze logo" />
   </picture>
 </h1>
 
