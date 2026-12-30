@@ -65,16 +65,29 @@
     "qrcode-terminal": "^0.12.0"
   },
   "keywords": [
+    "ai",
     "ai-assistant",
+    "artificial-intelligence",
+    "voice-assistant",
     "local-first",
+    "llm",
     "ollama",
+    "speech",
+    "speech-recognition",
+    "automation",
+    "self-hosted",
+    "privacy",
     "telegram",
     "discord",
     "slack",
     "matrix",
     "whatsapp",
-    "mcp"
+    "mcp",
+    "nodejs"
   ],
+  "author": {
+    "name": "Quasynvo"
+  },
   "license": "MIT",
   "files": [
     "bin/",
