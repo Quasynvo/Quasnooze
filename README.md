@@ -2,8 +2,9 @@
 
 <h1 align="center">
   <picture>
-    <source srcset="assets/quasnooze-logo.svg" type="image/svg+xml" />
-    <img src="assets/quasnooze-logo.png" width="560" alt="Quasnooze — Speech Bubble logo, Fluid Motion Voice Engine" />
+    <source media="(prefers-reduced-motion: reduce)" srcset="assets/quasnooze-tech-logo.png" type="image/png" />
+    <source srcset="assets/quasnooze-tech-logo.gif" type="image/gif" />
+    <img src="assets/quasnooze-tech-logo.png" width="192" height="192" alt="Quasnooze — violet isometric technology logo" />
   </picture>
 </h1>
 
