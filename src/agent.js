@@ -49,7 +49,7 @@ import { createTaskRecord, approveTaskPlan, beginTaskExecution, recordExecutionR
   verifyCompletion } from "./agent/ledger.js";
 import { isArmed, freezeMessage } from "./control/killswitch.js";
 import { classifyTalk } from "./converse/talk-shape.js";
-import { isAdoptableTextResult, normalizedEditDistance } from "./speculative-prefetch.js";
+import { adoptionMessagesJson, isAdoptableTextResult, normalizedEditDistance } from "./speculative-prefetch.js";
 
 const MAX_ROUNDS = 8;
 
@@ -1289,7 +1289,7 @@ async function runAgentTurn({
       round === 0 && talkOnly && speculative && !macroFast && !workflowRun && !fast &&
       speculative.sessionId === sessionId && speculative.talkOnly === true &&
       speculative.social === social && speculative.channel === channel &&
-      speculative.messagesJson === JSON.stringify(messages) &&
+      speculative.messagesJson === adoptionMessagesJson(messages) &&
       speculative.selection?.provider === activeModel.provider &&
       speculative.selection?.model === activeModel.model &&
       normalizedEditDistance(speculative.text, text) <= (Number.isFinite(speculative.maxEditDistance) ? Math.max(0, speculative.maxEditDistance) : 0.15) &&
@@ -2504,7 +2504,7 @@ export function prepareSpeculativePreview({ sessionId, text, channel = "web", co
         social,
         talkOnly,
         messages,
-        messagesJson: JSON.stringify(messages),
+        messagesJson: adoptionMessagesJson(messages),
         selection: { ...brain.active },
       },
     };

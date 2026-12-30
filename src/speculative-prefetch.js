@@ -47,6 +47,25 @@ export function isAdoptableTextResult(result) {
   return isToolCallFree(result) && typeof result.content === "string" && result.content.trim().length > 0;
 }
 
+/**
+ * Serialise messages for the adoption-equality check, ignoring the system
+ * prompt's clock line. buildTalkPrompt/buildSystemPrompt stamp the current
+ * time ("Time: …" / "- Date and time: …"), so a preview built in one second
+ * and adopted in the next would otherwise compare unequal and be discarded
+ * for a reason that has nothing to do with context. Only the system-role
+ * clock lines are normalised; every other byte must still match exactly.
+ */
+export function adoptionMessagesJson(messages) {
+  const normalized = (Array.isArray(messages) ? messages : []).map((message) => {
+    if (!message || message.role !== "system" || typeof message.content !== "string") return message;
+    const content = message.content
+      .replace(/^Time: .*$/m, "Time: <clock>")
+      .replace(/^- Date and time: .*$/m, "- Date and time: <clock>");
+    return content === message.content ? message : { ...message, content };
+  });
+  return JSON.stringify(normalized);
+}
+
 export class SpeculativePrefetch {
   constructor({
     runTurn,

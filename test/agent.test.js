@@ -1090,6 +1090,15 @@ test("speculative preview adopts only an exact talk-only context", async () => {
   const prepared = await previewSpeculativeTurn({ sessionId, text, confidence: 0.95 });
   assert.equal(prepared.eligible, true, prepared.reason);
   prepared.preview.result = { ...prepared.preview.result, content: "speculative exact answer", toolCalls: [] };
+  // Regression (CI node-24 leg): the talk prompt stamps the current time, so
+  // preview and final messages differ whenever a second boundary ticks
+  // between them. Adoption must ignore that clock line — and only that line.
+  const { adoptionMessagesJson } = await import("../src/speculative-prefetch.js");
+  const clockShifted = prepared.preview.messages.map((message) => message.role === "system" && typeof message.content === "string"
+    ? { ...message, content: message.content.replace(/^Time: .*$/m, "Time: 01/01/2000, 00:00:00 (UTC). Channel: web.") }
+    : message);
+  prepared.preview.messagesJson = adoptionMessagesJson(clockShifted);
+  assert.notEqual(prepared.preview.messagesJson, JSON.stringify(clockShifted), "the clock perturbation must actually change the raw messages");
   const outcomes = [];
   prepared.preview.onOutcome = (adopted) => outcomes.push(adopted);
   const events = [];

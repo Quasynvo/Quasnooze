@@ -61,7 +61,7 @@ flowchart TD
   Q -->|Test on hardware| G[Voice hardware acceptance]
 
   A --> A1["quasynvo.github.io/Quasnooze/demo"]
-  B --> B1["README → Install → Quick start"]
+  B --> B1["README → Quick start"]
   C --> C1["README → How it works"]
   D --> D1["docs/RESULTS.md + npm run bench:check"]
   E --> E1["docs/contributing-queue.md"]

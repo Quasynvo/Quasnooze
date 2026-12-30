@@ -329,6 +329,51 @@ fixed-window baseline. The corpus is hand-authored frame scripts, so those
 numbers measure the fixture and the shipped endpointers — not a real microphone
 in a real room.
 
+## Conditioning before recognition (ear-02, issue #185)
+
+What reaches the recogniser is not quite what the room sounded like. The
+capture graph is `source → high-pass (85 Hz) → adaptive gain → recorder tap`,
+with the analyser on the pre-gain hop, and it runs entirely in the page —
+conditioning never uploads audio anywhere to condition it.
+
+- **Browser constraints, honestly reported.** `noiseSuppression`,
+  `autoGainControl` and `echoCancellation` are requested from three toggles
+  under the composer (default on, persisted). What the line under the mic
+  shows after capture starts is what `getSettings()` *reported*: a browser
+  that does not report a constraint reads `unavailable`, never `on` — the
+  stage must not create the impression of a better microphone than the room
+  has. Toggles apply to the next mic start; constraints cannot change
+  mid-stream.
+- **High-pass + adaptive gain, gated.** The 85 Hz high-pass removes fan
+  rumble and handling thumps below the voice band. The gain steers toward a
+  target RMS from a smoothed level estimate, freezes below the silence gate
+  (pauses never pump room tone up), and is clamped to −6…+12 dB. The endpoint
+  thresholds still see the pre-gain level, so conditioning cannot fake speech
+  activity either.
+- **Degrades to raw, never fails.** If the browser cannot build the graph (no
+  `BiquadFilterNode`/`MediaStreamDestination`), capture falls back to the
+  previous raw wiring and the state line says `raw (no conditioning)`. One
+  `getUserMedia`, one permission prompt, gains or no gains.
+
+Measured on the seeded synthetic fixture (`test/audio-conditioning.test.js`:
+harmonic voice ± fan rumble + hiss, magnitude-spectrum SNR against the known
+clean signal — a recogniser-front-end proxy, not a microphone recording):
+
+| Fixture | Raw | Conditioned |
+|---|---|---|
+| Noisy (rumble + hiss) | −5.7 dB | −0.2 dB (**+5.6 dB**) |
+| Clean | — | 20.0 dB vs itself (near-transparent) |
+
+The contract this holds: noisy improvement ≥ 3 dB on the fixture, clean
+fidelity ≥ 18 dB. The pure DSP core is one allocation-light pass
+(no FFT, a handful of flops per sample), measured well under a core-second
+per 10 s of 48 kHz audio in the test. Word-error-rate claims stay where they
+belong: the hypothesis-corpus baseline (noisy WER 15.2%,
+`docs/SPEECH-BASELINE-V1.md`) measures transcript drift, and a real-microphone
+WER for conditioned audio needs recordings this repo does not fabricate —
+the fixture proves the recogniser *input* improves without touching clean
+audio, which is the part the page controls.
+
 ## Wake gating: a trigger, not a lock
 
 There is an optional "Hey Quasnooze" gate on the browser path
