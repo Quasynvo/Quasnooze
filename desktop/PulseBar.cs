@@ -7,7 +7,8 @@ namespace Quasnooze {
 
 // Original floating Control-Room voice indicator for Quasnooze ("Signal Ribbon").
 // Non-activating (WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW), zero WebView/Chromium overhead,
-// pure GDI+ double-buffered rendering, and 0% idle CPU (timer stops when resting/hidden).
+// pure GDI+ double-buffered rendering, and 0% idle CPU once the resting pill
+// settles (the animation timer only runs in active modes).
 // Wake/visual state NEVER approves sensitive actions: clicking Allow routes through the
 // same explicit desktop Confirm(...) dialog as the main QuasnoozeWindow.
 public enum RibbonMode {
@@ -135,7 +136,7 @@ public static class RibbonLogic {
             case RibbonMode.Approval:
                 return new Size(ApprovalWidth, ApprovalHeight);
             default:
-                return hasTimer ? new Size(146, 30) : new Size(CompactWidth, 0);
+                return hasTimer ? new Size(146, 30) : new Size(CompactWidth, CompactHeight);
         }
     }
 
@@ -144,7 +145,11 @@ public static class RibbonLogic {
     }
 
     public static bool ShouldBeVisible(RibbonMode mode, bool hasTimer) {
-        return mode != RibbonMode.Muted || hasTimer;
+        // Every mode is visible. Muted rests as a compact pill so the ribbon is
+        // discoverable from launch (click it to talk); the animation timer is
+        // still gated by NeedsAnimation, so the resting pill costs 0% CPU
+        // once it settles. hasTimer only changes the resting pill's width.
+        return true;
     }
 
     public static bool ShouldBeVisible(RibbonMode mode) {
@@ -220,9 +225,9 @@ public static class RibbonLogic {
         if (MapPhase("permission required") != RibbonMode.Approval) throw new InvalidOperationException("Ribbon approval map regression");
         if (MapPhase("voice unavailable") != RibbonMode.Alert) throw new InvalidOperationException("Ribbon alert map regression");
         if (MapPhase("startup failed") != RibbonMode.Alert) throw new InvalidOperationException("Ribbon failed map regression");
-        if (MapPhase("ready") != RibbonMode.Muted) throw new InvalidOperationException("Ribbon ready hide regression");
+        if (MapPhase("ready") != RibbonMode.Muted) throw new InvalidOperationException("Ribbon ready muted-pill regression");
 
-        if (ShouldBeVisible(RibbonMode.Muted)) throw new InvalidOperationException("Muted ribbon must stay hidden");
+        if (!ShouldBeVisible(RibbonMode.Muted)) throw new InvalidOperationException("Muted ribbon must show its resting pill");
         if (!ShouldBeVisible(RibbonMode.Armed)) throw new InvalidOperationException("Armed ribbon must show visible mic indicator");
         if (!ShouldBeVisible(RibbonMode.Approval)) throw new InvalidOperationException("Approval ribbon must be visible");
 
@@ -256,6 +261,10 @@ public static class RibbonLogic {
         Size peek = TargetSizeFor(RibbonMode.Armed, true);
         Size active = TargetSizeFor(RibbonMode.Listening, false);
         Size approval = TargetSizeFor(RibbonMode.Approval, false);
+        Size restingPill = TargetSizeFor(RibbonMode.Muted, false);
+        if (restingPill.Width != CompactWidth || restingPill.Height != CompactHeight) {
+            throw new InvalidOperationException("Muted ribbon must rest as a compact pill");
+        }
         if (compact.Width >= peek.Width || peek.Width >= active.Width || active.Height >= approval.Height) {
             throw new InvalidOperationException("Ribbon progressive sizing regression");
         }
@@ -265,8 +274,8 @@ public static class RibbonLogic {
         if (FormatCountdown(0) != "00:00" || FormatCountdown(65000) != "01:05" || FormatCountdown(3661000) != "1:01:01") {
             throw new InvalidOperationException("Timer countdown formatting regression");
         }
-        if (!ShouldBeVisible(RibbonMode.Muted, true) || ShouldBeVisible(RibbonMode.Muted, false)) {
-            throw new InvalidOperationException("Pinned timer visibility regression");
+        if (!ShouldBeVisible(RibbonMode.Muted, true) || !ShouldBeVisible(RibbonMode.Muted, false)) {
+            throw new InvalidOperationException("Muted pill visibility regression");
         }
     }
 }
@@ -507,6 +516,11 @@ public sealed class QuasnoozePulseBar : Form {
             return;
         }
 
+        if (Mode == RibbonMode.Muted) {
+            PaintCompactMuted(g, w, h, accent);
+            return;
+        }
+
         if (Mode == RibbonMode.Armed) {
             PaintCompactArmed(g, w, h, accent);
             return;
@@ -548,6 +562,27 @@ public sealed class QuasnoozePulseBar : Form {
         TextRenderer.DrawText(g, text, LabelFont, textRect, RibbonLogic.TextPrimary,
             TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
+        DeckRect = new Rectangle(w - 28, cy - 10, 20, 20);
+        using (Pen chev = new Pen(HoverChip == 2 ? RibbonLogic.TextPrimary : RibbonLogic.TextMuted, 1.5f)) {
+            int cx = DeckRect.Left + 10;
+            g.DrawLine(chev, cx - 4, cy - 2, cx, cy + 2);
+            g.DrawLine(chev, cx, cy + 2, cx + 4, cy - 2);
+        }
+    }
+
+    void PaintCompactMuted(Graphics g, int w, int h, Color accent) {
+        // Resting pill: visible at top-center from launch so the ribbon is
+        // discoverable, but visually quiet (dim dot/text, no animation —
+        // the tick timer stops once this settles at 0% CPU). A click on the
+        // pill routes through OnPrimaryClick (Talk), same as armed.
+        int cy = h / 2;
+        using (SolidBrush dot = new SolidBrush(Hovered ? RibbonLogic.Emerald : RibbonLogic.TextMuted)) {
+            g.FillEllipse(dot, 12, cy - 4, 8, 8);
+        }
+        string text = Hovered ? "Say \"" + WakeLabel + "\" · Click" : WakeLabel + " · MUTED";
+        Rectangle textRect = new Rectangle(28, 0, Math.Max(10, w - 62), h);
+        TextRenderer.DrawText(g, text, LabelFont, textRect, Hovered ? RibbonLogic.TextPrimary : RibbonLogic.TextMuted,
+            TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         DeckRect = new Rectangle(w - 28, cy - 10, 20, 20);
         using (Pen chev = new Pen(HoverChip == 2 ? RibbonLogic.TextPrimary : RibbonLogic.TextMuted, 1.5f)) {
             int cx = DeckRect.Left + 10;

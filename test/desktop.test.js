@@ -247,6 +247,11 @@ test("native recognizer reports rejection, default-input problems and completion
   assert.ok(ribbon.includes('RibbonLogic.SelfTest()') || source.includes('Quasnooze.RibbonLogic.SelfTest()'));
   assert.ok(source.includes('Quasnooze.RibbonLogic.SelfTest()'));
   assert.ok(source.includes('PulseRibbon.SetState(') && source.includes('PulseRibbon.SetAudioLevel('));
+  // Connectivity: the ribbon must be discoverable at launch — muted rests as a visible compact pill (click = Talk), not collapsed hidden.
+  assert.ok(ribbon.includes('PaintCompactMuted'), 'muted mode needs its own compact paint at pill height');
+  assert.ok(ribbon.includes('Muted ribbon must show its resting pill'));
+  assert.ok(ribbon.includes('new Size(CompactWidth, CompactHeight)'), 'muted target size must be the compact pill, not height 0');
+  assert.ok(source.includes('PulseRibbon.SetState("muted"'), 'companion must show the resting pill at launch');
   assert.ok(source.includes('Phase("speaking", spoken)'));
   // Security invariant: Allow.Visible must be set before Phase() updates the floating approval ribbon.
   const approvalCase = source.slice(source.indexOf('case "approval":'), source.indexOf('case "reply":'));
