@@ -60,7 +60,10 @@ def fetch_avatar(url: str) -> bytes:
         url,
         headers={"User-Agent": "quasnooze-contributors-renderer", "Accept": "image/*"},
     )
-    with urllib.request.urlopen(request, timeout=25) as response:
+    # `url` passed the allowlist check above (https + GitHub hosts only, so
+    # no file:// or internal scheme can reach urllib), the post-redirect URL
+    # is re-validated below, and no credentials are attached to the request.
+    with urllib.request.urlopen(request, timeout=25) as response:  # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected
         checked_avatar_url(response.geturl())
         data = response.read(MAX_AVATAR_BYTES + 1)
     if len(data) > MAX_AVATAR_BYTES:

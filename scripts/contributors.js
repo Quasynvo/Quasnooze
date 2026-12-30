@@ -17,7 +17,7 @@
  *
  * Set GITHUB_TOKEN (or GH_TOKEN) to raise the API rate limit.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { aggregatePrAuthors, fetchPrAuthors } from "../site/contributor-data.js";
@@ -163,7 +163,14 @@ async function main() {
     authors,
   };
   const manifestText = `${JSON.stringify(manifest, null, 2)}\n`;
-  const manifestBefore = existsSync(MANIFEST) ? readFileSync(MANIFEST, "utf8") : "";
+  // Read-then-handle-ENOENT instead of existsSync-then-read: no
+  // check-then-use window for the file to change underneath us.
+  let manifestBefore = "";
+  try {
+    manifestBefore = readFileSync(MANIFEST, "utf8");
+  } catch (error) {
+    if (error?.code !== "ENOENT") throw error;
+  }
   const readmeChanged = after !== before;
   const manifestChanged = manifestBefore !== manifestText;
 
