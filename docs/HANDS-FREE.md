@@ -35,3 +35,14 @@ Do not dictate secrets. Pattern filters cannot identify all personal information
 4. Change focus, close the target, or wait past 45 seconds during approval. Confirm no insertion on expired or changed targets. Verify scrolling in a supported pane. Check duplicate window matches fail closed.
 5. Decline a harmless search and verify no browser launch. Approve a new search and verify only the displayed query. Check stop, wake recovery, and whether the popup remains visible over other windows.
 6. Disable Computer only. Verify normal assistant chat and existing explicit dictation still work. Keep this preview out of releases until native checks pass.
+
+## Optional local AI answers
+
+Open **AI settings** in native chat or use the bottom row of the resident window. Choose **Use local AI**. The dropdown defaults to Auto. Refresh queries Ollama at 127.0.0.1:11434. No installation, download or provider switch is attempted. Only Ollama models are supported. The picker lists candidate models. Compatibility is checked on use. A missing selection never silently switches to a different model.
+
+- Select one installed model for faster Q&A. Ask by typing or speaking. Double-click a history row for the full reply. Use Stop to cancel.
+- Auto tries four sequential drafts with different instructions, cycling through up to four eligible models in name order. It asks the last successful model to combine the replies. Up to five generations can take longer than a direct answer. The overall timeout is four minutes. If synthesis fails, the first completed draft is explicitly labeled. This is not a measured quality ranking or independent fact-check.
+- Each question stands alone. Only the current question and drafts go to the local service. A trusted local Ollama installation is required. Avoid secrets. Replies can be spoken and shown in history. No tools are granted to the answering models.
+- Use the Computer prefix to control apps while AI is on. Turning local AI off selects Computer only. Unchecking Computer only restores the existing configured assistant, which may use other providers. Settings are session-only. Other Quasnooze interfaces are unaffected.
+
+Before shipping, run the Windows tests above plus a real Ollama test with one and multiple installed models. Verify refresh, missing models, Stop, spoken and typed answers, complete reply view, no model-driven actions, and disabling AI.

@@ -583,4 +583,11 @@ test("hands-free computer-only mode is local, approval-gated and single-use", ()
   const bridge = readFileSync(new URL("../src/windows-companion.js", import.meta.url), "utf8");
   assert.ok(bridge.includes('event.type === "computer"'), "bridge must route computer events to the local handler");
   assert.ok(bridge.includes("handlingComputerCommand"), "bridge must suppress concurrent duplicates");
+  assert.ok(companion.includes('"Use local AI"'), "resident window must expose the Local AI toggle");
+  assert.ok(companion.includes("static bool BeginAnswer(string input, bool voice, float confidence)"), "AI questions must route through a dedicated gate");
+  assert.ok(companion.includes('case "ask_local"') === false && companion.includes('"ask_local"'), "companion must emit ask_local to the bridge");
+  assert.ok(companion.includes("CancelLocal()"), "reply/working/approval paths must cancel pending local answers");
+  assert.ok(bridge.includes("local-answers.js"), "bridge must load the local answer engine");
+  assert.ok(bridge.includes('event.type === "ask_local"'), "bridge must route ask_local events to Ollama");
+  assert.ok(bridge.includes("AbortSignal.timeout(240000)"), "local answers must carry the four-minute overall timeout");
 });
