@@ -2,9 +2,9 @@
 
 <h1 align="center">
   <picture>
-    <source media="(prefers-reduced-motion: reduce)" srcset="assets/quasnooze-tech-logo.png" type="image/png" />
-    <source srcset="assets/quasnooze-tech-logo.gif" type="image/gif" />
-    <img src="assets/quasnooze-tech-logo.png" width="192" height="192" alt="Quasnooze — violet isometric technology logo" />
+    <source media="(prefers-reduced-motion: reduce)" srcset="assets/contributors-orbit.png" type="image/png" />
+    <source srcset="assets/contributors-orbit.gif" type="image/gif" />
+    <img src="assets/contributors-orbit.png" width="720" alt="Quasnooze contributors orbiting the Quasnooze logo" />
   </picture>
 </h1>
 
