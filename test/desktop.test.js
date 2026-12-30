@@ -572,3 +572,15 @@ test("desktop control ops for chat/settings/new-chat reach the native companion"
     assert.ok(native.messages.some((m) => m.op === op), `control ${op} must be sent to the companion`);
   }
 });
+
+test("hands-free computer-only mode is local, approval-gated and single-use", () => {
+  const companion = readFileSync(new URL("../desktop/Companion.cs", import.meta.url), "utf8");
+  assert.ok(companion.includes('"Computer only"'), "native window must expose the Computer only mode");
+  assert.ok(companion.includes("static bool BeginComputer(string input, bool spoken, float confidence)"), "computer route must be a dedicated gate inside the companion");
+  assert.ok(companion.includes('case "local_command":'), "bounded local_command op must exist");
+  assert.ok(companion.includes("ComputerUsed = true;"), "each nonce must be single-use");
+  assert.ok(companion.includes("MessageBoxDefaultButton.Button2"), "approvals must default to No");
+  const bridge = readFileSync(new URL("../src/windows-companion.js", import.meta.url), "utf8");
+  assert.ok(bridge.includes('event.type === "computer"'), "bridge must route computer events to the local handler");
+  assert.ok(bridge.includes("handlingComputerCommand"), "bridge must suppress concurrent duplicates");
+});

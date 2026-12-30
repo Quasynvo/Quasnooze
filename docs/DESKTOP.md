@@ -37,6 +37,8 @@ Do not leave a separate `npm start` instance listening on the same port. Setup a
 
 Desktop launch binds the service to **127.0.0.1**, creates a random process-lifetime key if none was configured, and forces broad auto-approval **off**, without rewriting `.env`. Existing workspace/tool protections and individual approval rules still apply. Read-only tools may run without confirmation according to the existing risk tiers; this is not an OS security sandbox.
 
+Experimental hands-free computer control (the **Computer only** checkbox in the native window) routes spoken/typed commands to a limited local command set with native approvals — see [HANDS-FREE.md](HANDS-FREE.md).
+
 ### Daily use
 
 1. At rest the Signal Ribbon sits at the top-center of your screen as a compact dim pill (`HEY QUASNOOZE · MUTED`) — press **Ctrl+Alt+P** or click it to open native chat (clicking never starts the microphone); use **Talk** or the wake phrase to speak; it expands while hearing/working and settles back to the pill when muted, at 0% CPU. Use **Enable local wake** in the widget. A default-No consent dialog explains the microphone and nearby-speaker risks. Every restart starts muted.
