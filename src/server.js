@@ -43,6 +43,7 @@ import { TOOL_MAP } from "./tools.js";
 import { listVoiceProviders, SUPPORTED_VOICE_LANGUAGES } from "./voice/providers.js";
 import { buildEscalationPreview } from "./cloud-escalation.js";
 import { verifySkillManifestSignature } from "./skills/sign.js";
+import { scanSkills, enableSkill, disableSkill } from "./skills/loader.js";
 import { inspectSyncBundle, previewSyncMerge } from "./sync-bundle.js";
 import { detectLocaleNegation, parseLocaleNumberToken, resolveLocale } from "./i18n/locale-pack.js";
 import { evaluateFirstAnswerStep } from "./first-answer-guide.js";
@@ -886,6 +887,39 @@ async function handleApi(req, res, url) {
     }
   }
 
+  const VOICE_DIAG_QUERY_RE = /\bwhy\s+(?:can(?:'t|not)|won't|don't)\s+you\s+(?:understand|hear)\s+(?:my\s+)?voice\b/i;
+
+  function formatVoiceDiagnosticsReply(diagnostics) {
+    const checks = Array.isArray(diagnostics?.checks) ? diagnostics.checks : [];
+    const failing = checks.filter((c) => c && c.ok === false);
+    const voiceFailing = failing.filter((c) =>
+      /voice|speech|mic|audio|stt|wake|calibrat/i.test(`${c.id || ""} ${c.label || ""} ${c.name || ""}`),
+    );
+    const target = voiceFailing.length > 0 ? voiceFailing : failing;
+
+    if (target.length === 0) {
+      return {
+        reply: "All voice and system diagnostics are currently passing. If you're still having trouble, open /voice-setup.html to re-run calibration.",
+        failingChecks: [],
+        fixHref: "/voice-setup.html",
+      };
+    }
+
+    const lines = target.map((c) => `- ${c.label || c.id || c.name}: ${c.reason || c.message || c.detail || "Check failed"}`);
+    return {
+      reply: [
+        "I ran your voice diagnostics and found these issues:",
+        ...lines,
+        "Fix this: open /voice-setup.html to review and re-run setup.",
+      ].join("\n"),
+      failingChecks: target.map((c) => ({
+        id: c.id || c.name || "unknown",
+        reason: c.reason || c.message || c.detail || "Check failed",
+      })),
+      fixHref: "/voice-setup.html",
+    };
+  }
+
   if (path === "/api/chat" && req.method === "POST") {
     // The one instant the browser and the server can both name: arrival here.
     const arrivedAt = Date.now();
@@ -898,6 +932,23 @@ async function handleApi(req, res, url) {
       return json(res, 400, { error: "text required" });
     }
 
+    if (VOICE_DIAG_QUERY_RE.test(text)) {
+      if (speculativeId) speculativePreviews.discard(sessionId, speculativeId);
+      const diagnostics = await collectSystemDiagnostics({
+        config,
+        calibration: loadVoiceCalibration(),
+        rootDir: ROOT,
+      });
+      const result = formatVoiceDiagnosticsReply(diagnostics);
+      return json(res, 200, {
+        ok: true,
+        type: "diagnostics",
+        reply: result.reply,
+        failingChecks: result.failingChecks,
+        fixHref: result.fixHref,
+      });
+    }
+    
     const idempotencyKey = normalizeIdempotencyKey(
       req.headers["idempotency-key"] ?? body.idempotencyKey ?? null,
     );
@@ -2176,6 +2227,60 @@ async function handleApi(req, res, url) {
       signature: body.signature ?? body.manifest.signature ?? null,
       publicKeyPem: String(body.publicKeyPem || ""),
     }));
+  }
+
+  if (path === "/api/skills" && req.method === "GET") {
+    const scan = scanSkills();
+    const items = (scan.skills || []).map((skill) => {
+      const m = skill.manifest || {};
+      const sigResult = verifySkillManifestSignature({
+        manifest: m,
+        signature: m.signature ?? null,
+        publicKeyPem: String(m.publicKeyPem || ""),
+      });
+      return {
+        id: m.id,
+        name: m.name || m.id,
+        version: m.version || "0.0.0",
+        description: m.description || "",
+        publisher: m.publisher || "local",
+        locality: m.locality || "local-only",
+        permissions: Array.isArray(m.permissions) ? m.permissions : [],
+        exampleUtterances: Array.isArray(m.when?.triggers) ? m.when.triggers : [],
+        task: m.when?.task || "",
+        state: skill.state,
+        enabled: skill.state === "enabled",
+        signatureStatus: sigResult.status,
+        signatureReason: sigResult.reason || "",
+      };
+    });
+    return json(res, 200, { skills: items, errors: scan.errors || [] });
+  }
+
+  if (path === "/api/skills/enable" && req.method === "POST") {
+    const body = await readBody(req, 8_000);
+    const id = String(body?.id || "").trim();
+    if (!id) return json(res, 400, { error: "skill id is required" });
+    const scan = scanSkills();
+    const skill = (scan.skills || []).find((s) => s.manifest?.id === id);
+    if (!skill) return json(res, 404, { error: `skill not found: ${id}` });
+    const sigResult = verifySkillManifestSignature({
+      manifest: skill.manifest,
+      signature: skill.manifest.signature ?? null,
+      publicKeyPem: String(skill.manifest.publicKeyPem || ""),
+    });
+    if (sigResult.status === "INVALID_SIGNATURE") {
+      return json(res, 403, { error: "INVALID_SIGNATURE: tampered manifests cannot be enabled" });
+    }
+    return json(res, 200, enableSkill(id, { dir: scan.dir }));
+  }
+
+  if (path === "/api/skills/disable" && req.method === "POST") {
+    const body = await readBody(req, 8_000);
+    const id = String(body?.id || "").trim();
+    if (!id) return json(res, 400, { error: "skill id is required" });
+    const scan = scanSkills();
+    return json(res, 200, disableSkill(id, { dir: scan.dir }));
   }
 
   if (path === "/api/sync/preview" && req.method === "POST") {

@@ -400,6 +400,13 @@ test("credential stores are refused as tracker roots, even inside the home direc
   }
 });
 
+test("Windows drive roots and differently-cased credential stores are refused", { skip: process.platform !== "win32" }, async () => {
+  const home = (await import("node:os")).homedir();
+  for (const root of ["C:\\", "D:\\", join(home, ".SSH"), join(home, ".Aws", "sso")]) {
+    assert.throws(() => adapter.assertTrackerRoot(root), (error) => error.code === TRACKER_CODES.UNSAFE_PATH, root);
+  }
+});
+
 /* ──── acceptance 3: default off, contributor queue untouched, no git ───── */
 
 test("the feature is off unless explicitly enabled, and off means no tools at all", () => {

@@ -89,6 +89,12 @@
       <div id="skillOut" class="out">Unsigned manifests report LOCAL_UNSIGNED; invalid or tampered signatures fail closed.</div>
     </section>
 
+    <section id="skillsLibrarySection" class="card">
+     <h2>Skills Library</h2>
+     <p class="muted">Inspect installed skills, declared permissions, locality, and signature state before enabling.</p>
+     <div id="skillsLibraryList" class="skills-grid"></div>
+    </section>
+
     <!-- 4. Cross-Device Sync Merge Preview (#369) -->
     <section class="panel" aria-labelledby="h-sync">
       <div class="row"><h2 id="h-sync">4. Sync Merge Dry-Run Preview</h2><span id="syncBadge" class="badge">Read-only</span></div>
@@ -120,8 +126,12 @@
 
     <!-- 7. Capability & Readiness Inventory -->
     <section class="panel" aria-labelledby="h-caps">
-      <div class="row"><h2 id="h-caps">7. Capability & Readiness Inventory</h2><span id="capsBadge" class="badge">Loading…</span></div>
-      <div id="capsOut" class="out">Loading /api/capabilities…</div>
+      <div class="row"><h2 id="h-caps">7. Capability &amp; Readiness Inventory</h2><span id="capsBadge" class="badge">Loading…</span></div>
+      <div id="capsCards" class="cards" aria-live="polite"></div>
+      <details class="details-raw">
+        <summary>Raw inventory &amp; evidence</summary>
+        <div id="capsOut" class="out">Loading /api/capabilities…</div>
+      </details>
     </section>
 
     <!-- 8. Zero-Upload Telemetry Preview (#347) -->

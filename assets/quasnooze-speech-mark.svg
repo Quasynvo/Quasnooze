@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+<title id="title">Quasnooze speech mark</title>
+<desc id="desc">A rounded speech bubble with a compact voice waveform. This is the assistant mark, not the Quasynvo organization Q.</desc>
+<rect x="16" y="16" width="480" height="480" rx="112" fill="#080D19" stroke="#2B3B55" stroke-width="4"/>
+<path d="M140 350L140 458L250 380Z" fill="#111D30" stroke="#6EE7F9" stroke-width="5" stroke-linejoin="round"/><rect x="80" y="80" width="330" height="300" rx="72" fill="#111D30" stroke="#6EE7F9" stroke-width="5"/><path d="M140 405L140 458L185 425Z" fill="#6EE7F9"/><rect x="140" y="198" width="28" height="64" rx="14" fill="#F5F8FF"/><rect x="200" y="164" width="28" height="132" rx="14" fill="#6EE7F9"/><rect x="260" y="138" width="28" height="184" rx="14" fill="#F5F8FF"/><rect x="320" y="178" width="28" height="104" rx="14" fill="#A78BFA"/>
+</svg>

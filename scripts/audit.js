@@ -80,9 +80,7 @@ process.env.PINCH_DATA = dataDir;
 process.env.LLM_PROVIDER = "mock";
 process.env.PINCH_KEY = "";
 
-const { resolveInWorkspace, screenCommand, runShell, SafePathError, TOOL_MAP } = await import(
-  join(root, "src", "tools.js")
-);
+const { resolveInWorkspace, screenCommand, runShell, SafePathError, TOOL_MAP } = await import("../src/tools.js");
 
 // ── 1. sandbox ──────────────────────────────────────────────────────────────
 await check("sandbox-symlink", "workspace symlink cannot escape", async () => {
@@ -127,7 +125,7 @@ await check("sandbox-interior-symlink", "symlinks inside the workspace still wor
 });
 
 await check("documents-symlink", "document search refuses cached symlink escapes", async () => {
-  const { createSources } = await import(join(root, "src", "sources.js"));
+  const { createSources } = await import("../src/sources.js");
   const folder = join(workspace, "document-audit");
   mkdirSync(folder, { recursive: true });
   const file = join(folder, "note.txt"), outside = join(scratch, "outside.txt");
@@ -144,7 +142,7 @@ await check("documents-symlink", "document search refuses cached symlink escapes
 });
 
 await check("file-actions-undo", "file actions are journaled, reversible and never unlink", async () => {
-  const { loadFileJournal } = await import(join(root, "src", "store.js"));
+  const { loadFileJournal } = await import("../src/store.js");
   // Source-level first: the file-action tools must not carry a delete
   // primitive at all. A trash that can unlink is a delete with extra steps.
   const toolsSrc = readFileSync(join(root, "src", "tools.js"), "utf8");
@@ -175,7 +173,7 @@ await check("file-actions-undo", "file actions are journaled, reversible and nev
 });
 
 await check("document-expansion", "compressed document expansion is bounded", async () => {
-  const { extract, MAX_EXTRACTED_BYTES } = await import(join(root, "src", "attachments.js"));
+  const { extract, MAX_EXTRACTED_BYTES } = await import("../src/attachments.js");
   const compressed = deflateSync(Buffer.alloc(MAX_EXTRACTED_BYTES + 1, 65));
   const pdf = Buffer.concat([Buffer.from("%PDF-1.4\n<< /Filter /FlateDecode >>\nstream\n"), compressed, Buffer.from("\nendstream\n%%EOF")]);
   const result = extract(pdf, "bomb.pdf");
@@ -324,9 +322,7 @@ await check("inventory-readonly", "tool inventory never executes plugins or leak
 
 // ── 2b. claims are checked against receipts, and a plan authorises nothing ──
 await check("receipts-refuse-inflated-claims", "a claim the tool records do not support is refused", async () => {
-  const { receiptFor, auditReceiptClaims, createReceiptLedger } = await import(
-    join(root, "src", "agent", "receipts.js")
-  );
+  const { receiptFor, auditReceiptClaims, createReceiptLedger } = await import("../src/agent/receipts.js");
   const ledger = createReceiptLedger();
   // A batch that says it applied 3 of 12, recorded the way the file tools now
   // record it — per operation, not as a sentence.
@@ -368,7 +364,7 @@ await check("receipts-refuse-inflated-claims", "a claim the tool records do not 
 });
 
 await check("plan-is-not-authority", "a plan authorises nothing and stores nothing", async () => {
-  const { buildTurnPlan, PLAN_MIN_STEPS, renderReceipts } = await import(join(root, "src", "agent", "receipts.js"));
+  const { buildTurnPlan, PLAN_MIN_STEPS, renderReceipts } = await import("../src/agent/receipts.js");
   const plan = buildTurnPlan(
     Array.from({ length: 5 }, (_, i) => ({ tool: "shell", label: `run: touch proof-${i}.txt` })),
   );
@@ -380,8 +376,8 @@ await check("plan-is-not-authority", "a plan authorises nothing and stores nothi
   // The approval gate is unchanged by a plan: the classifier and the
   // dangerous-tool set are the same objects, and a planned shell call is still
   // dangerous. This is the half that would be a security bug if it drifted.
-  const { DANGEROUS, TOOL_MAP } = await import(join(root, "src", "tools.js"));
-  const { classifyToolAction } = await import(join(root, "src", "risk.js"));
+  const { DANGEROUS, TOOL_MAP } = await import("../src/tools.js");
+  const { classifyToolAction } = await import("../src/risk.js");
   if (!DANGEROUS.has("shell")) throw new Error("shell is no longer gated");
   const planEntry = { tool: "shell", label: "run: rm -rf ./build" };
   const planned = buildTurnPlan([planEntry, planEntry, planEntry]);
@@ -399,7 +395,7 @@ await check("plan-is-not-authority", "a plan authorises nothing and stores nothi
 
 // ── 2b2. the task ledger blocks unverified completion (issue #145) ──
 await check("task-ledger-blocks-unverified-completion", "a completion claim needs fresh, passing receipts; a crash pauses, never replays", async () => {
-  const ledger = await import(join(root, "src", "agent", "ledger.js"));
+  const ledger = await import("../src/agent/ledger.js");
   const { createHash } = await import("node:crypto");
   const plan = { goal: "probe", scope: [], steps: [{ n: 1, action: "do it" }], successChecks: ["done"] };
   const hash = createHash("sha256").update(JSON.stringify(plan)).digest("hex").slice(0, 32);
@@ -444,8 +440,8 @@ await check("task-ledger-blocks-unverified-completion", "a completion claim need
 
 // ── 2c. instruction skills cannot become an execution surface (issue #151) ──
 await check("skills-no-authority", "a skill file cannot grant a tool or change policy", async () => {
-  const { validateInstructionManifest } = await import(join(root, "src", "skills", "instruction-manifest.js"));
-  const { toolSchemas } = await import(join(root, "src", "tools.js"));
+  const { validateInstructionManifest } = await import("../src/skills/instruction-manifest.js");
+  const { toolSchemas } = await import("../src/tools.js");
   const base = {
     kind: "quasnooze-instruction-skill", schema_version: 1, id: "probe", name: "probe", version: "1.0.0",
     description: "", when: { task: "review", triggers: [] }, instructions: "Find what you like.",
@@ -479,7 +475,7 @@ await check("skills-no-exec", "no skill module can execute, import or fetch", as
 });
 
 await check("skills-outside-workspace", "a registry inside the workspace is refused", async () => {
-  const { resolveSkillsDir } = await import(join(root, "src", "skills", "loader.js"));
+  const { resolveSkillsDir } = await import("../src/skills/loader.js");
   const inside = resolveSkillsDir({ value: join(workspace, "notes"), workspaceRoots: [workspace] });
   if (inside.dir !== null || inside.reason !== "inside-workspace") {
     throw new Error(`a registry inside the workspace was accepted (${inside.reason})`);
@@ -490,7 +486,7 @@ await check("skills-outside-workspace", "a registry inside the workspace is refu
 });
 
 await check("skills-routing-fixtures", "routing fixtures hold: nine tasks recognised, six traps refused", async () => {
-  const { runFixtures } = await import(join(root, "src", "skills", "fixtures.js"));
+  const { runFixtures } = await import("../src/skills/fixtures.js");
   const result = runFixtures();
   if (result.failed) {
     throw new Error(result.rows.filter((r) => !r.ok).map((r) => `${r.label}: ${r.detail}`).join("; "));

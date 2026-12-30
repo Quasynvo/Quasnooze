@@ -298,7 +298,7 @@ test("R2: a stream that closes without a finish signal is refused", async () => 
   // A child process, because config.js reads OLLAMA_URL once at import and the
   // whole point is to point the brain somewhere else.
   const script = `
-    const { brain } = await import(${JSON.stringify(join(ROOT, "src/brain.js"))});
+    const { brain } = await import(${JSON.stringify(pathToFileURL(join(ROOT, "src/brain.js")).href)});
     try {
       const out = await brain.chat([{ role: "user", content: "hi" }], { onDelta: () => {} });
       console.log("RESOLVED:" + out.content);

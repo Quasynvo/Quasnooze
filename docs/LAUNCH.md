@@ -29,7 +29,7 @@ Contradicted) — is the asset every post below leads with.
 
 A launch only works if a visitor who arrives can convert in 10 seconds.
 
-- [x] ✅ **README hero** — centered Fluid Motion lockup, one-line positioning,
+- [x] ✅ **README hero** — centered Speech Bubble lockup, one-line positioning,
   and four functional badges (supersedes the earlier star-CTA layout).
 - [x] ✅ **Scripted proof visible without install** — the voice-engine
   showcase GIF and the `quasnooze verify` fault-injection GIF are both in

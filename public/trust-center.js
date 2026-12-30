@@ -248,7 +248,132 @@ async function loadHardware() {
   }
 }
 
+function describeCapability(cap) {
+  const id = String(cap?.id || "");
+  const status = String(cap?.status || "");
+  if (status === "implemented") {
+    return {
+      state: "ready",
+      label: "Ready",
+      badgeClass: "ok",
+      reason: `Module ${cap.module} is implemented and active.`,
+      action: "Nothing to fix",
+      actionHref: null,
+    };
+  }
+
+  const isVoiceOrAudio = /voice|speech|mic|wake|audio|stt|tts/i.test(id);
+  const defaultHref = isVoiceOrAudio ? "/voice-setup.html" : "/onboarding.html";
+
+  if (
+    status === "implemented-opt-in" ||
+    status === "implemented-wrapper" ||
+    status === "implemented-contract" ||
+    status === "implemented-synthetic"
+  ) {
+    const reasons = {
+      "implemented-opt-in": "Available, but disabled until you opt in.",
+      "implemented-wrapper": "Wrapper is installed, but requires a local engine or binary to run.",
+      "implemented-contract": "Contract is defined, but no live provider is wired yet.",
+      "implemented-synthetic": "Validated with synthetic data only; not yet verified on real inputs.",
+    };
+    return {
+      state: "needs-setup",
+      label: "Needs setup",
+      badgeClass: "warn",
+      reason: reasons[status],
+      action: "Fix this",
+      actionHref: defaultHref,
+    };
+  }
+  return {
+    state: "unavailable",
+    label: "Unavailable",
+    badgeClass: "bad",
+    reason: status
+      ? `Current status is "${status}"; not ready for use.`
+      : "No diagnostics status reported for this capability.",
+    action: "Fix this",
+    actionHref: defaultHref,
+  };
+}
+
+function renderCapabilityCards(container, capabilities, onRecheck) {
+  if (!container) return;
+  container.textContent = "";
+  for (const cap of capabilities || []) {
+    const info = describeCapability(cap);
+    const card = document.createElement("article");
+    card.className = `cap-card cap-${info.state}`;
+    card.setAttribute("data-cap-id", String(cap.id || ""));
+    card.setAttribute("data-cap-state", info.state);
+
+    const head = document.createElement("div");
+    head.className = "row";
+
+    const title = document.createElement("strong");
+    title.textContent = String(cap.id || "unknown");
+
+    const badge = document.createElement("span");
+    badge.className = `badge ${info.badgeClass}`;
+    badge.textContent = info.label;
+
+    head.appendChild(title);
+    head.appendChild(badge);
+
+    const reason = document.createElement("p");
+    reason.className = "cap-reason";
+    reason.textContent = info.reason;
+
+    const footer = document.createElement("div");
+    footer.className = "cap-actions";
+
+    if (info.state === "ready") {
+      const okText = document.createElement("span");
+      okText.className = "muted";
+      okText.textContent = info.action;
+      footer.appendChild(okText);
+    } else {
+      if (info.actionHref) {
+        const link = document.createElement("a");
+        link.className = "btn-secondary";
+        link.href = info.actionHref;
+        link.textContent = info.action;
+        footer.appendChild(link);
+      }
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn-secondary";
+      btn.textContent = "Re-run check";
+      if (typeof onRecheck === "function") {
+        btn.addEventListener("click", () => onRecheck());
+      }
+      footer.appendChild(btn);
+    }
+
+    const details = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = "Evidence detail";
+    const raw = document.createElement("pre");
+    raw.className = "out";
+    raw.textContent = `[${cap.status}] ${cap.id} (${cap.issue || "n/a"}) -> ${cap.module || "n/a"}`;
+    details.appendChild(summary);
+    details.appendChild(raw);
+
+    card.appendChild(head);
+    card.appendChild(reason);
+    card.appendChild(footer);
+    card.appendChild(details);
+    container.appendChild(card);
+  }
+}
+
 async function loadCapabilities() {
+  const isPreview =
+    document.body?.dataset?.preview === "true" ||
+    new URLSearchParams(window.location.search).get("demo") === "1";
+  if (isPreview) return;
+
   try {
     const res = await fetch("/api/capabilities", { headers: apiHeaders() });
     const data = await res.json();
@@ -262,6 +387,7 @@ async function loadCapabilities() {
       ...data.capabilities.map((c) => `[${c.status}] ${c.id} (${c.issue}) -> ${c.module}`),
     ];
     $("capsOut").textContent = lines.join("\n");
+    renderCapabilityCards($("capsCards"), data.capabilities, loadCapabilities);
   } catch (err) {
     setBadge($("capsBadge"), "bad", "Error");
     $("capsOut").textContent = err.message;
@@ -286,6 +412,103 @@ async function loadTelemetryPreview() {
     $("telOut").textContent = err.message;
   }
 }
+
+function renderSkillsLibrary(skills, container, { onToggle } = {}) {
+  container.textContent = "";
+  if (!skills.length) {
+    const empty = document.createElement("p");
+    empty.className = "muted";
+    empty.textContent = "No installed skills found.";
+    container.appendChild(empty);
+    return;
+  }
+
+  for (const skill of skills) {
+    const card = document.createElement("article");
+    card.className = "skill-card";
+
+    const header = document.createElement("div");
+    header.className = "skill-card-head";
+
+    const title = document.createElement("h3");
+    title.textContent = skill.name || skill.id;
+    header.appendChild(title);
+
+    const badge = document.createElement("span");
+    const cls = skill.signatureStatus === "VERIFIED_SIGNED"
+      ? "ok"
+      : skill.signatureStatus === "LOCAL_UNSIGNED"
+        ? "warn"
+        : "bad";
+    badge.className = `badge ${cls}`;
+    badge.textContent = skill.signatureStatus;
+    header.appendChild(badge);
+    card.appendChild(header);
+
+    const meta = document.createElement("p");
+    meta.className = "muted";
+    meta.textContent = `${skill.publisher || "local"} · v${skill.version || "0.0.0"} · ${skill.locality || "local-only"}`;
+    card.appendChild(meta);
+
+    if (skill.description) {
+      const desc = document.createElement("p");
+      desc.textContent = skill.description;
+      card.appendChild(desc);
+    }
+
+    if (skill.permissions?.length) {
+      const perms = document.createElement("p");
+      perms.textContent = `Permissions: ${skill.permissions.join(", ")}`;
+      card.appendChild(perms);
+    }
+
+    if (skill.exampleUtterances?.length) {
+      const examples = document.createElement("p");
+      examples.textContent = `Triggers: ${skill.exampleUtterances.join(", ")}`;
+      card.appendChild(examples);
+    }
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    const isInvalid = skill.signatureStatus === "INVALID_SIGNATURE";
+    btn.disabled = isInvalid;
+    btn.textContent = isInvalid
+      ? "Blocked (Invalid Signature)"
+      : skill.enabled
+        ? "Disable"
+        : "Enable";
+    if (!isInvalid && onToggle) {
+      btn.onclick = () => onToggle(skill);
+    }
+    card.appendChild(btn);
+    container.appendChild(card);
+  }
+}
+
+async function loadSkillsLibrary() {
+  const container = $("skillsLibraryList");
+  if (!container) return;
+  const params = new URLSearchParams(window.location.search);
+  if (document.documentElement.dataset.preview === "true" || params.get("demo") === "1") {
+    return;
+  }
+  try {
+    const res = await fetch("/api/skills");
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    renderSkillsLibrary(data.skills || [], container, {
+      onToggle: async (skill) => {
+        const endpoint = skill.enabled ? "/api/skills/disable" : "/api/skills/enable";
+        await postJson(endpoint, { id: skill.id });
+        await loadSkillsLibrary();
+      },
+    });
+  } catch (err) {
+    container.textContent = `Could not load skills: ${err.message}`;
+  }
+}
+
+loadSkillsLibrary();
 
 loadHardware();
 loadCapabilities();
