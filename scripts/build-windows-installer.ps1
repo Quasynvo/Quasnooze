@@ -48,7 +48,7 @@ foreach ($f in @('package.json', 'LICENSE', 'README.md')) {
 $keepScripts = @(
     'setup.js', 'migrate-state.js', 'retention-plan.js', 'support-bundle.js',
     'braincheck.js', 'pair.js', 'service.js', 'supervise.js', 'audit.js',
-    'demo.js', 'desktop.js', 'desktop-doctor.js', 'voice-hardware-capture.js',
+    'demo.js', 'desktop.js', 'desktop-doctor.js', 'install-desktop.js', 'voice-hardware-capture.js',
     'doctor.js', 'validate-product.js', 'validate-product.ps1'
 )
 Get-ChildItem (Join-Path $stageAbs 'scripts') -File | ForEach-Object {

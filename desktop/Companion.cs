@@ -850,6 +850,7 @@ public static class QuasnoozeCompanion {
     static QuasnoozeWindow Window;
     static Label State, Detail, Brand;
     static TextBox Input;
+    static bool VoiceDown;
     static Button Wake, Allow, Deny;
     static NotifyIcon Tray;
     static Quasnooze.QuasnoozePulseBar PulseRibbon;
@@ -902,6 +903,7 @@ public static class QuasnoozeCompanion {
     static void Post(Action action) { if (Window != null && !Window.IsDisposed && Window.IsHandleCreated) Window.BeginInvoke(action); }
     static string Value(Dictionary<string, object> m, string key) { object v; return m.TryGetValue(key, out v) && v != null ? Convert.ToString(v) : ""; }
     static void Phase(string phase, string detail) {
+        VoiceDown = phase != null && phase.IndexOf("voice unavailable", StringComparison.OrdinalIgnoreCase) >= 0;
         State.Text = phase.ToUpperInvariant(); Detail.Text = detail;
         if (Tray != null) Tray.Text = ("Quasnooze - " + phase).Substring(0, Math.Min(63, ("Quasnooze - " + phase).Length));
         if (PulseRibbon != null && !PulseRibbon.IsDisposed) PulseRibbon.SetState(phase, detail, FollowUps, Allow != null && Allow.Visible);
@@ -1511,6 +1513,17 @@ public static class QuasnoozeCompanion {
         }
         Emit(new { type = "result", id = id, ok = ok, text = result, code = code, data = data });
     }
+    static void Summon() {
+        // "On call it comes": bring the native widget forward with the
+        // typed-command box focused, so a command can be typed even when
+        // the microphone or speech pack is unavailable. No browser opens.
+        Window.Show();
+        Window.Activate();
+        if (Input != null && !Input.IsDisposed) Input.Focus();
+    }
+    static void SummonOrListen() {
+        if (VoiceDown) Summon(); else ListenOnce();
+    }
     static void ShowDeck() {
         // This URL is supplied only over the parent-owned pipe, never by a webpage.
         if (Panel.Length > 0) Process.Start(new ProcessStartInfo(Panel) { UseShellExecute = true });
@@ -1632,7 +1645,7 @@ public static class QuasnoozeCompanion {
         var area = Screen.PrimaryScreen.WorkingArea; Window.Location = new Point(area.Right - Window.Width - 20, area.Bottom - Window.Height - 20);
         Brand = new Label { Text = "QUASNOOZE  /  VOICE ENGINE", Left = 20, Top = 16, Width = 420, ForeColor = Cyan, Font = new Font("Segoe UI", 11, FontStyle.Bold) };
         State = new Label { Text = "MUTED", Left = 20, Top = 49, Width = 330, ForeColor = Color.FromArgb(220, 231, 247) };
-        Detail = new Label { Text = "Always here while running. Enable local wake when you're ready; the microphone starts off.", Left = 20, Top = 78, Width = 330, Height = 83, AutoEllipsis = true };
+        Detail = new Label { Text = "Always here while running. Type a command below anytime — no microphone needed — or enable local wake to talk.", Left = 20, Top = 78, Width = 330, Height = 83, AutoEllipsis = true };
         Input = new TextBox { Left = 20, Top = 171, Width = 330, MaxLength = 2000, BackColor = Color.FromArgb(18, 28, 46), ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
         Input.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; Submit(); } };
         CompanionArt = new PictureBox { Left = 367, Top = 53, Width = 68, Height = 68, SizeMode = PictureBoxSizeMode.Zoom, BackColor = Window.BackColor, AccessibleName = "Quasnooze Fluid Motion voice mark", TabStop = false };
@@ -1662,9 +1675,9 @@ public static class QuasnoozeCompanion {
         Allow = ButtonAt("Allow once", 20, 253, 125, approvePending);
         Deny = ButtonAt("Deny", 155, 253, 95, denyPending);
         Allow.Visible = Deny.Visible = false;
-        var shortcutHint = new Label { Text = "Ctrl+Alt+P talk · Ctrl+Alt+D dictate · local speech · no recording", Left = 20, Top = 291, Width = 425, ForeColor = Color.FromArgb(151, 173, 197), Font = new Font("Segoe UI", 8) }; Window.Controls.Add(shortcutHint);
+        var shortcutHint = new Label { Text = "Ctrl+Alt+P summon · Ctrl+Alt+D dictate · type or talk · local only", Left = 20, Top = 291, Width = 425, ForeColor = Color.FromArgb(151, 173, 197), Font = new Font("Segoe UI", 8) }; Window.Controls.Add(shortcutHint);
         var menu = new ContextMenuStrip();
-        menu.Items.Add("Show Quasnooze", null, (s, e) => Window.Show());
+        menu.Items.Add("Show Quasnooze", null, (s, e) => Summon());
         menu.Items.Add("Mute / enable local wake", null, (s, e) => ToggleWake());
         menu.Items.Add("Set wake phrase...", null, (s, e) => PromptWakePhrase());
         menu.Items.Add("Direct dictation (Ctrl+Alt+D)", null, (s, e) => StartDirectDictation());
@@ -1684,15 +1697,15 @@ public static class QuasnoozeCompanion {
             Resources = resources;
             PulseRibbon = pulseRibbon;
             pulseRibbon.ContextMenuStrip = menu;
-            pulseRibbon.OnPrimaryClick = ListenOnce;
+            pulseRibbon.OnPrimaryClick = SummonOrListen;
             pulseRibbon.OnStopClick = stopVoice;
-            pulseRibbon.OnDeckClick = () => { Window.Show(); Window.Activate(); };
+            pulseRibbon.OnDeckClick = () => Summon();
             pulseRibbon.OnAllowClick = approvePending;
             pulseRibbon.OnDenyClick = denyPending;
             pulseRibbon.OnTalkClick = ListenOnce;
             Tray = tray;
-            tray.DoubleClick += (s, e) => Window.Show();
-            Window.Hotkey = ListenOnce;
+            tray.DoubleClick += (s, e) => Summon();
+            Window.Hotkey = SummonOrListen;
             Window.DictationHotkey = StartDirectDictation;
             Window.FormClosing += (s, e) => { if (!Quitting) { e.Cancel = true; Window.Hide(); } };
             Window.Shown += (s, e) => {

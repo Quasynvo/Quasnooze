@@ -45,6 +45,7 @@ ${c.coral("✦ quasnooze")} — local, private, yours
   ${c.bold("quasnooze migrate-state")}   preview legacy state copy (--apply, --encrypt, --decrypt, --recover)
   ${c.bold("quasnooze setup")}           guided setup — brain, Telegram, Discord, Slack, WhatsApp, voice
   ${c.bold("quasnooze desktop")}         Windows resident assistant; microphone starts muted
+  ${c.bold("quasnooze install")}         Windows one-command install: shortcuts + autostart + cached launcher
   ${c.bold("quasnooze doctor")}          verify configuration and connectivity
   ${c.bold("quasnooze health")}          provider matrix, readiness, and a verdict (--json, --baseline)
   ${c.bold("quasnooze chat")}            chat in the terminal
@@ -128,6 +129,9 @@ switch (command) {
     break;
   case "desktop":
     run("scripts/desktop.js", rest);
+    break;
+  case "install":
+    run("scripts/install-desktop.js", rest);
     break;
   case "audit":
     run("scripts/audit.js", rest);

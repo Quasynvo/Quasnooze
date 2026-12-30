@@ -169,7 +169,7 @@ export function startWindowsCompanion({ onQuit = () => process.emit("SIGINT"), l
       } };
     try {
       const systemRoot = process.env.SystemRoot || "C:\\Windows";
-      context.child = spawnChild(join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), ["-NoProfile", "-NonInteractive", "-STA", "-ExecutionPolicy", "Bypass", "-File", join(ROOT, "desktop", "windows.ps1")], {
+      context.child = spawnChild(join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), ["-NoProfile", "-NonInteractive", "-STA", "-ExecutionPolicy", "Bypass", "-File", join(ROOT, "desktop", "windows.ps1"), "-Stable"], {
         shell: false, windowsHide: true, stdio: ["pipe", "pipe", "pipe"], env: companionEnv(),
       });
     } catch { fail(); return; }

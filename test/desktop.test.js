@@ -474,3 +474,28 @@ test("signal ribbon is placed on the monitor under the pointer, not PrimaryScree
   assert.match(ribbonSrc, /public static Point PlaceOnArea\(Rectangle area, int w, int h\)[\s\S]*?x = Math\.Max\(area\.Left, Math\.Min\(x, area\.Right - clampedW\)\);/, "PlaceOnArea must clamp x inside the working area");
   assert.match(ribbonSrc, /y = Math\.Max\(area\.Top, Math\.Min\(y, area\.Bottom - clampedH\)\);/, "PlaceOnArea must also clamp y inside the working area");
 });
+
+test("desktop install is one command and the ribbon falls back to silent typing when voice is down", () => {
+  const bin = readFileSync(new URL("../bin/quasnooze.js", import.meta.url), "utf8");
+  assert.ok(bin.includes('case "install":'), "CLI must expose `quasnooze install`");
+  assert.ok(bin.includes('run("scripts/install-desktop.js", rest)'), "install must dispatch to scripts/install-desktop.js");
+  const installer = readFileSync(new URL("../scripts/install-desktop.js", import.meta.url), "utf8");
+  assert.match(installer, /"-ShortcutDir", "Desktop"/);
+  assert.match(installer, /"-ShortcutDir", "StartMenu"/);
+  assert.match(installer, /"-Stable", "-CheckOnly"/, "install must warm the stable compile cache at install time");
+  const windowsPs1 = readFileSync(new URL("../desktop/windows.ps1", import.meta.url), "utf8");
+  assert.match(windowsPs1, /\[switch\]\$Stable/, "windows.ps1 must accept -Stable for the cached compile");
+  assert.match(windowsPs1, /QuasnoozeCompanion\.dll/, "stable compile must target a fixed cache path");
+  assert.match(windowsPs1, /\$useCache/, "stable compile must skip csc when the source stamp matches");
+  const startupPs1 = readFileSync(new URL("../desktop/startup.ps1", import.meta.url), "utf8");
+  assert.match(startupPs1, /\[string\]\$ShortcutDir/, "startup.ps1 must accept a shortcut directory");
+  assert.match(startupPs1, /GetFolderPath\('DesktopDirectory'\)/);
+  const ribbon = readFileSync(new URL("../desktop/PulseBar.cs", import.meta.url), "utf8");
+  assert.ok(ribbon.includes('MapPhase("voice unavailable") != RibbonMode.Muted'), "voice-down must rest as the silent pill, not a loud alert");
+  assert.ok(ribbon.includes("TYPE A COMMAND"), "resting pill must invite typing when voice is down");
+  assert.ok(ribbon.includes("hoverPulse"), "voice-down pill pulses gently on hover only");
+  const companion = readFileSync(new URL("../desktop/Companion.cs", import.meta.url), "utf8");
+  assert.ok(companion.includes("static void Summon()"), "native summon-to-type must exist");
+  assert.ok(companion.includes("Window.Hotkey = SummonOrListen"), "Ctrl+Alt+P must summon (type box when voice down, Talk otherwise)");
+  assert.ok(companion.includes("pulseRibbon.OnPrimaryClick = SummonOrListen"), "pill click must summon");
+});

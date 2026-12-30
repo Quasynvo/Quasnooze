@@ -66,6 +66,7 @@ public static class RibbonLogic {
         if (p == "working") return RibbonMode.Working;
         if (p == "speaking") return RibbonMode.Speaking;
         if (p == "permission required" || p == "approval") return RibbonMode.Approval;
+        if (p.IndexOf("voice unavailable", StringComparison.Ordinal) >= 0) return RibbonMode.Muted;
         if (p.IndexOf("error", StringComparison.Ordinal) >= 0
             || p.IndexOf("unavailable", StringComparison.Ordinal) >= 0
             || p.IndexOf("failed", StringComparison.Ordinal) >= 0
@@ -223,7 +224,7 @@ public static class RibbonLogic {
         if (MapPhase("working") != RibbonMode.Working) throw new InvalidOperationException("Ribbon working map regression");
         if (MapPhase("speaking") != RibbonMode.Speaking) throw new InvalidOperationException("Ribbon speaking map regression");
         if (MapPhase("permission required") != RibbonMode.Approval) throw new InvalidOperationException("Ribbon approval map regression");
-        if (MapPhase("voice unavailable") != RibbonMode.Alert) throw new InvalidOperationException("Ribbon alert map regression");
+        if (MapPhase("voice unavailable") != RibbonMode.Muted) throw new InvalidOperationException("Ribbon voice-down silent-pill regression");
         if (MapPhase("startup failed") != RibbonMode.Alert) throw new InvalidOperationException("Ribbon failed map regression");
         if (MapPhase("ready") != RibbonMode.Muted) throw new InvalidOperationException("Ribbon ready muted-pill regression");
 
@@ -297,6 +298,7 @@ public sealed class QuasnoozePulseBar : Form {
     long TimerEndsAtMs;
     bool FollowUp;
     bool AllowVisible;
+    bool VoiceDown;
     bool Hovered;
     float TargetAudio;
     float SmoothedAudio;
@@ -366,6 +368,7 @@ public sealed class QuasnoozePulseBar : Form {
         Mode = next;
         FollowUp = followUp;
         AllowVisible = allowVisible;
+        VoiceDown = phase != null && phase.IndexOf("voice unavailable", StringComparison.OrdinalIgnoreCase) >= 0;
         DetailText = RibbonLogic.ClampText(detail, 110);
         if (!RibbonLogic.NeedsAnimation(Mode)) TargetAudio = 0f;
         Retarget();
@@ -458,7 +461,8 @@ public sealed class QuasnoozePulseBar : Form {
         SmoothedAudio = RibbonLogic.SmoothValue(SmoothedAudio, TargetAudio, TargetAudio > SmoothedAudio ? 0.38f : 0.16f);
 
         bool animating = RibbonLogic.NeedsAnimation(Mode);
-        if (animating) {
+        bool hoverPulse = VoiceDown && Mode == RibbonMode.Muted && Hovered;
+        if (animating || hoverPulse) {
             PhaseRad += 0.105;
             if (PhaseRad > Math.PI * 200.0) PhaseRad -= Math.PI * 200.0;
         }
@@ -477,7 +481,7 @@ public sealed class QuasnoozePulseBar : Form {
         }
 
         bool settling = Math.Abs(CurWidth - TargetWidth) > 0.5f || Math.Abs(CurHeight - TargetHeight) > 0.5f;
-        if (!animating && !settling && SmoothedAudio < 0.01f) {
+        if (!animating && !hoverPulse && !settling && SmoothedAudio < 0.01f) {
             TickTimer.Stop();
         }
         Invalidate();
@@ -576,10 +580,17 @@ public sealed class QuasnoozePulseBar : Form {
         // the tick timer stops once this settles at 0% CPU). A click on the
         // pill routes through OnPrimaryClick (Talk), same as armed.
         int cy = h / 2;
-        using (SolidBrush dot = new SolidBrush(Hovered ? RibbonLogic.Emerald : RibbonLogic.TextMuted)) {
+        if (VoiceDown && Hovered) {
+            double pulse = 0.5 + 0.5 * Math.Sin(PhaseRad);
+            int pr = 8 + (int)Math.Round(pulse * 4.0);
+            using (Pen ring = new Pen(RibbonLogic.Amber, 1.5f)) {
+                g.DrawEllipse(ring, 16 - pr, cy - pr, pr * 2, pr * 2);
+            }
+        }
+        using (SolidBrush dot = new SolidBrush(VoiceDown ? RibbonLogic.Amber : (Hovered ? RibbonLogic.Emerald : RibbonLogic.TextMuted))) {
             g.FillEllipse(dot, 12, cy - 4, 8, 8);
         }
-        string text = Hovered ? "Say \"" + WakeLabel + "\" · Click" : WakeLabel + " · MUTED";
+        string text = VoiceDown ? (Hovered ? "Click to type a command" : "TYPE A COMMAND · CLICK") : (Hovered ? "Say \"" + WakeLabel + "\" · Click" : WakeLabel + " · MUTED");
         Rectangle textRect = new Rectangle(28, 0, Math.Max(10, w - 62), h);
         TextRenderer.DrawText(g, text, LabelFont, textRect, Hovered ? RibbonLogic.TextPrimary : RibbonLogic.TextMuted,
             TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
