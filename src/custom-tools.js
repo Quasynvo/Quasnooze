@@ -32,8 +32,9 @@
  */
 
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { isAbsolute, resolve, sep } from "node:path";
+import { delimiter, extname, resolve } from "node:path";
 import { spawn } from "node:child_process";
+import { isWithin } from "./path-containment.js";
 import { childEnv } from "./tools.js";
 
 const NAME_RE = /^[a-zA-Z0-9_-]{1,64}$/;
@@ -57,10 +58,24 @@ const BARE_COMMAND_RE = /^[A-Za-z0-9._+-]{1,64}$/;
 const PATH_LIKE_COMMAND_RE =
   /(?:[\\/]|^~(?=$|[\\/])|^\$(?:\{?HOME\}?|USERPROFILE)\b|^%(?:USERPROFILE|APPDATA|LOCALAPPDATA)%|^[A-Za-z]:)/i;
 
+const WINDOWS = process.platform === "win32";
+const HAS_DIRECTORY_RE = WINDOWS ? /[\\/]|^[A-Za-z]:/ : /\//;
+
 /** A manifest entry was unusable. Carries the entry name so the log can name it. */
 class ManifestError extends Error {}
 
 /* ────────────────────────────── resolution ─────────────────────────────── */
+
+function executableNames(command) {
+  if (!WINDOWS) return [command];
+  const ext = extname(command).toLowerCase();
+  if (ext === ".cmd" || ext === ".bat") {
+    throw new ManifestError(`command "${command}" is a batch file, which cannot run without a shell. Use the .exe it wraps`);
+  }
+  return ext === ".exe" || ext === ".com" ? [command] : [`${command}.exe`, `${command}.com`];
+}
+
+const isFile = (path) => existsSync(path) && statSync(path).isFile();
 
 /**
  * Find the absolute path of `command`, the way a shell would, but once.
@@ -75,16 +90,18 @@ export function resolveExecutable(command, { path = process.env.PATH || "" } = {
   }
   const raw = command.trim();
 
-  if (raw.includes("/")) {
-    const abs = isAbsolute(raw) ? raw : resolve(raw);
-    if (!existsSync(abs)) throw new ManifestError(`command "${raw}" does not exist at ${abs}`);
-    return abs;
+  const names = executableNames(raw);
+
+  if (HAS_DIRECTORY_RE.test(raw)) {
+    const found = [raw, ...names].map((name) => resolve(name)).find(isFile);
+    if (!found) throw new ManifestError(`command "${raw}" does not exist at ${resolve(raw)}`);
+    return found;
   }
 
-  for (const dir of path.split(":")) {
+  for (const dir of path.split(delimiter)) {
     if (!dir) continue;
-    const candidate = resolve(dir, raw);
-    if (existsSync(candidate) && statSync(candidate).isFile()) return candidate;
+    const found = names.map((name) => resolve(dir, name)).find(isFile);
+    if (found) return found;
   }
   throw new ManifestError(`command "${raw}" was not found on PATH`);
 }
@@ -99,7 +116,7 @@ export function resolveExecutable(command, { path = process.env.PATH || "" } = {
 function assertOutsideWorkspace(exePath, workspaceRoots) {
   for (const root of workspaceRoots || []) {
     const prefix = resolve(root);
-    if (exePath === prefix || exePath.startsWith(prefix.endsWith(sep) ? prefix : prefix + sep)) {
+    if (isWithin(prefix, exePath)) {
       throw new ManifestError(
         `executable ${exePath} is inside the workspace (${prefix}), which the agent can write to. ` +
           "Move it outside QUASNOOZE_WORKSPACE, or the model could replace it between calls.",

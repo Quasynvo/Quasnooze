@@ -12,6 +12,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { matchFastIntent } from "../src/fast-path.js";
 
 function parseArgs(argv) {
@@ -105,7 +106,7 @@ export function evaluateHoldoutDataset(rawBytes, datasetObj) {
 
 function isCli() {
   const entry = process.argv[1];
-  return Boolean(entry && resolve(entry) === resolve(new URL(import.meta.url).pathname));
+  return Boolean(entry && resolve(entry) === fileURLToPath(import.meta.url));
 }
 
 if (isCli()) {

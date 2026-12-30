@@ -18,6 +18,7 @@ import { mkdtempSync, readFileSync, writeFileSync, existsSync, rmSync } from "no
 import { spawn } from "node:child_process";
 import os from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { performance } from "node:perf_hooks";
 
 const data = mkdtempSync(join(os.tmpdir(), "quasnooze-concurrency-"));
@@ -37,7 +38,7 @@ const archivedTasks = () =>
     : [];
 
 const storeUrl = new URL("../src/store.js", import.meta.url).href;
-const repoRoot = new URL("..", import.meta.url).pathname;
+const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 
 /** Run a snippet of ES module source in a real child process sharing `data`. */
 function runChild(source, env = {}) {

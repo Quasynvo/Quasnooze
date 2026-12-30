@@ -19,6 +19,7 @@
  *     without opening a microphone.
  */
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
@@ -418,7 +419,7 @@ test("the capture wrapper refuses to open a microphone off Windows", { skip: pro
 /* ─────────────────────────────────── CLI help ─────────────────────────────── */
 
 test("each help flag prints the usage and exits 0 without a report", () => {
-  const script = new URL("../scripts/evaluate-voice-hardware.js", import.meta.url).pathname;
+  const script = fileURLToPath(new URL("../scripts/evaluate-voice-hardware.js", import.meta.url));
   const long = execFileSync(process.execPath, [script, "--help"], { encoding: "utf8", stdio: "pipe" });
   const short = execFileSync(process.execPath, [script, "-h"], { encoding: "utf8", stdio: "pipe" });
 

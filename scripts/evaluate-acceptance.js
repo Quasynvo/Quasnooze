@@ -17,8 +17,9 @@
 import { createHash, randomBytes } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
+import { fileURLToPath } from "node:url";
 import {
   collectIsolatedAppState,
   measureAsyncDuration,
@@ -368,6 +369,6 @@ async function main() {
   console.log(JSON.stringify({ out: opts.out, runId, ollamaAvailable: probe.available, ...report.summary }, null, 2));
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main().catch((err) => { console.error(err); process.exitCode = 1; });
 }
