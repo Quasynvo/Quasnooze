@@ -1,3 +1,4 @@
+<p align="center">⭐ <b><a href="https://github.com/Quasynvo/Quasnooze">Star this repo</a></b> — stars help others discover Quasnooze.</p>
 <a id="readme-top"></a>
 
 <h1 align="center">
@@ -38,7 +39,6 @@
   </a>
 </p>
 
-<p align="center">⭐ <b><a href="https://github.com/Quasynvo/Quasnooze">Star this repo</a></b> — stars help others discover Quasnooze.</p>
 
 > **Engineering preview** · Node.js 22+ · MIT license · local by default; cloud providers and channels are opt-in.
 
