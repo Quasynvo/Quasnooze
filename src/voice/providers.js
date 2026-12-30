@@ -14,6 +14,7 @@
  */
 
 import { assertLoopbackHostEndpoint } from "./native-hosts.js";
+import { detectLocalEngine } from "./local-stt.js";
 
 export const VOICE_PROVIDER_KINDS = Object.freeze(["wake", "stt", "tts"]);
 
@@ -120,6 +121,31 @@ export const VOICE_PROVIDER_SPECS = Object.freeze({
     streaming: true,
     languages: SUPPORTED_VOICE_LANGUAGES,
     statusNote: "Optional streaming local ASR adapter with Indic model support (#366).",
+  }),
+  // ── On-device CLI engines (issue #181): a local child process, zero network ──
+  "whisper-cpp-cli": Object.freeze({
+    id: "whisper-cpp-cli",
+    kind: "stt",
+    label: "whisper.cpp (on-device CLI)",
+    transport: "process",
+    defaultEndpoint: null,
+    builtin: false,
+    cloudEgress: false,
+    streaming: true,
+    languages: SUPPORTED_VOICE_LANGUAGES,
+    statusNote: "User-installed whisper-cli + ggml model, spawned per utterance; zero network, never bundled.",
+  }),
+  "sherpa-onnx-cli": Object.freeze({
+    id: "sherpa-onnx-cli",
+    kind: "stt",
+    label: "sherpa-onnx (on-device CLI)",
+    transport: "process",
+    defaultEndpoint: null,
+    builtin: false,
+    cloudEgress: false,
+    streaming: true,
+    languages: SUPPORTED_VOICE_LANGUAGES,
+    statusNote: "User-installed sherpa-onnx-offline + model pack, spawned per utterance; zero network, never bundled.",
   }),
 
   // ── Text-to-speech (TTS) engines ───────────────────────────────────────────
@@ -231,6 +257,13 @@ export function resolveVoiceProviderConfig({ id, endpoint = null, language = "en
   if (spec.transport === "http-loopback") {
     const candidate = endpoint ?? spec.defaultEndpoint;
     origin = assertLoopbackHostEndpoint(candidate);
+  } else if (spec.transport === "process") {
+    // A process engine has no URL to configure — its binary and model are
+    // the configuration (QUASNOOZE_LOCAL_STT_*). Accepting an endpoint here
+    // would silently invent a network surface the engine does not have.
+    if (endpoint !== null && endpoint !== "") {
+      throw new TypeError(`Voice provider "${spec.id}" is a local child process and takes no endpoint.`);
+    }
   } else if (endpoint !== null && endpoint !== "") {
     origin = assertLoopbackHostEndpoint(endpoint);
   }
@@ -310,8 +343,21 @@ export async function probeVoiceProvider({
   language = "en-IN",
   fetchImpl = null,
   timeoutMs = 1500,
+  binary = null,
+  model = null,
+  env = process.env,
 } = {}) {
   const resolved = resolveVoiceProviderConfig({ id, endpoint, language });
+  if (resolved.transport === "process") {
+    // Availability is a filesystem fact, probed without spawning or network.
+    const detected = detectLocalEngine({ engine: resolved.id, binary, model, env });
+    return Object.freeze({
+      ...resolved,
+      available: detected.available,
+      reason: detected.available ? null : (detected.code === "LOCAL_STT_BINARY_MISSING" ? "BINARY_MISSING" : detected.code === "LOCAL_STT_MODEL_MISSING" ? "MODEL_MISSING" : "UNCONFIGURED"),
+      note: detected.detail,
+    });
+  }
   if (resolved.transport === "in-process") {
     return Object.freeze({
       ...resolved,
