@@ -467,6 +467,17 @@ export function renderDoctor(report) {
         lines.push(`      slowest: ${stage} — p50 ${fmt(p50)} ms over ${samples} turns`);
       }
     }
+    // Speculative prefill (issue #179): printed only once it has run — silence
+    // here means the feature never started on this machine, not that it is
+    // broken. The discard rate is the honest cost; the capped count is the
+    // per-minute ceiling refusing a start.
+    const spec = report.latency.speculative;
+    if (spec && (spec.speculativeStarted > 0 || spec.speculativeCapped > 0)) {
+      const pctRate = (rate) => (rate === null ? "n/a" : `${Math.round(rate * 100)}%`);
+      lines.push(
+        `      speculative prefill  started ${spec.speculativeStarted} · adopted ${spec.speculativeAdopted} (${pctRate(spec.adoptionRate)}) · discarded ${spec.speculativeDiscarded} (${pctRate(spec.discardRate)}) · capped ${spec.speculativeCapped}`,
+      );
+    }
   }
   if (report.readiness) {
     const { text, voice } = report.readiness.surfaces;
