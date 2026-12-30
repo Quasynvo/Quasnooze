@@ -20,7 +20,7 @@
  * is refused with a typed code, never silently converted or remotely retried.
  */
 import { spawn } from "node:child_process";
-import { accessSync, constants, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { accessSync, constants, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { VoiceStreamError, VOICE_STREAM_CODES, cleanTranscript, createTranscriptStream, createStablePrefixTracker } from "./stream.js";
