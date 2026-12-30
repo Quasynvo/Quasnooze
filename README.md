@@ -3,7 +3,7 @@
 <h1 align="center">
   <picture>
     <source srcset="assets/quasnooze-logo.svg" type="image/svg+xml" />
-    <img src="assets/quasnooze-logo.png" width="560" alt="Quasnooze — Fluid Motion Voice Engine" />
+    <img src="assets/quasnooze-logo.png" width="560" alt="Quasnooze — Speech Bubble logo, Fluid Motion Voice Engine" />
   </picture>
 </h1>
 
