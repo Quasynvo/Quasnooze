@@ -864,6 +864,39 @@ async function handleApi(req, res, url) {
     }
   }
 
+  const VOICE_DIAG_QUERY_RE = /\bwhy\s+(?:can(?:'t|not)|won't|don't)\s+you\s+(?:understand|hear)\s+(?:my\s+)?voice\b/i;
+
+  function formatVoiceDiagnosticsReply(diagnostics) {
+    const checks = Array.isArray(diagnostics?.checks) ? diagnostics.checks : [];
+    const failing = checks.filter((c) => c && c.ok === false);
+    const voiceFailing = failing.filter((c) =>
+      /voice|speech|mic|audio|stt|wake|calibrat/i.test(`${c.id || ""} ${c.label || ""} ${c.name || ""}`),
+    );
+    const target = voiceFailing.length > 0 ? voiceFailing : failing;
+
+    if (target.length === 0) {
+      return {
+        reply: "All voice and system diagnostics are currently passing. If you're still having trouble, open /voice-setup.html to re-run calibration.",
+        failingChecks: [],
+        fixHref: "/voice-setup.html",
+      };
+    }
+
+    const lines = target.map((c) => `- ${c.label || c.id || c.name}: ${c.reason || c.message || c.detail || "Check failed"}`);
+    return {
+      reply: [
+        "I ran your voice diagnostics and found these issues:",
+        ...lines,
+        "Fix this: open /voice-setup.html to review and re-run setup.",
+      ].join("\n"),
+      failingChecks: target.map((c) => ({
+        id: c.id || c.name || "unknown",
+        reason: c.reason || c.message || c.detail || "Check failed",
+      })),
+      fixHref: "/voice-setup.html",
+    };
+  }
+
   if (path === "/api/chat" && req.method === "POST") {
     // The one instant the browser and the server can both name: arrival here.
     const arrivedAt = Date.now();
@@ -876,6 +909,23 @@ async function handleApi(req, res, url) {
       return json(res, 400, { error: "text required" });
     }
 
+    if (VOICE_DIAG_QUERY_RE.test(text)) {
+      if (speculativeId) speculativePreviews.discard(sessionId, speculativeId);
+      const diagnostics = await collectSystemDiagnostics({
+        config,
+        calibration: loadVoiceCalibration(),
+        rootDir: ROOT,
+      });
+      const result = formatVoiceDiagnosticsReply(diagnostics);
+      return json(res, 200, {
+        ok: true,
+        type: "diagnostics",
+        reply: result.reply,
+        failingChecks: result.failingChecks,
+        fixHref: result.fixHref,
+      });
+    }
+    
     const idempotencyKey = normalizeIdempotencyKey(
       req.headers["idempotency-key"] ?? body.idempotencyKey ?? null,
     );
