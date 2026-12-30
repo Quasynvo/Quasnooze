@@ -462,3 +462,93 @@ test("P1 #4d: client-supplied recovery plans cannot bypass verified execution", 
     rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+const VOICE_CORRECTION_INITIAL = "set a timer for 15 minutes";
+
+function pendingVoiceCorrectionTimer() {
+  const pending = analyzeVoiceAmbiguity(VOICE_CORRECTION_INITIAL, 0.7);
+  assert.equal(pending.ambiguous, true);
+  return pending;
+}
+
+test("P0 voice corrections preserve cancellation, duration units, and new intent", () => {
+  const pending = pendingVoiceCorrectionTimer();
+  const cases = [
+    ["Not fifteen, cancel", { status: "cancelled" }],
+    ["15 seconds", { status: "resolved", text: "set a timer for 15 seconds" }],
+    ["Actually make it twenty seconds", { status: "resolved", text: "set a timer for 20 seconds" }],
+    ["I said 15 hours", { status: "resolved", text: "set a timer for 15 hours" }],
+    ["set a timer for 15 seconds", { status: "resolved", text: "set a timer for 15 seconds" }],
+    ["Set a different reminder in 15 minutes", { status: "unmatched", reask: false }],
+    ["seconds", { status: "unmatched", reask: true }],
+    ["maybe fifteen", { status: "unmatched", reask: true }],
+    ["fifteen, no", { status: "unmatched", reask: true }],
+  ];
+
+  for (const [reply, expected] of cases) {
+    const result = resolveDisambiguationReply(pending, reply);
+    assert.equal(result.status, expected.status, reply);
+    if (expected.text) assert.equal(result.text, expected.text, reply);
+    if (expected.reask !== undefined) assert.equal(result.reask, expected.reask, reply);
+  }
+
+  // Ordinary confirmations and contradictory answers retain their behavior.
+  assert.equal(resolveDisambiguationReply(pending, "fifteen").text, VOICE_CORRECTION_INITIAL);
+  const contradictory = resolveDisambiguationReply(pending, "fifteen, not fifteen");
+  assert.equal(contradictory.status, "unmatched");
+  assert.equal(contradictory.reask, true);
+});
+
+async function runVoiceCorrectionFollowUp(reply) {
+  const agentTexts = [];
+  const runtime = new DesktopRuntime({
+    selection: () => ({ provider: "mock" }),
+    agent: async ({ text }) => {
+      agentTexts.push(text);
+      return { text: "new command routed" };
+    },
+  });
+  runtime.bridge = { send() {}, action: async () => "native action" };
+  runtime.state.speech = { text: VOICE_CORRECTION_INITIAL, confidence: 0.7 };
+  const initial = await runtime.request(VOICE_CORRECTION_INITIAL);
+  assert.equal(initial.needsClarification, true);
+  assert.equal(runtime.timers.length, 0);
+
+  runtime.state.speech = { text: reply, confidence: 0.95 };
+  const result = await runtime.request(reply);
+  return { runtime, result, agentTexts };
+}
+
+test("P0 DesktopRuntime honors voice-correction safety cases", async () => {
+  const cancelled = await runVoiceCorrectionFollowUp("Not fifteen, cancel");
+  assert.equal(cancelled.result.acted, false);
+  assert.equal(cancelled.result.clarification, "cancelled");
+  assert.equal(cancelled.runtime.timers.length, 0);
+  assert.equal(cancelled.agentTexts.length, 0);
+
+  for (const [reply, countdown] of [
+    ["15 seconds", "00:15"],
+    ["Actually make it twenty seconds", "00:20"],
+    ["I said 15 hours", "15:00:00"],
+  ]) {
+    const { runtime, result, agentTexts } = await runVoiceCorrectionFollowUp(reply);
+    assert.equal(result.ok, true, reply);
+    assert.ok(result.text.includes(countdown), `${reply}: ${result.text}`);
+    assert.equal(runtime.timers.length, 1, reply);
+    assert.equal(agentTexts.length, 0, reply);
+    assert.equal(runtime.pendingClarification, null, reply);
+  }
+
+  const newCommand = await runVoiceCorrectionFollowUp("Set a different reminder in 15 minutes");
+  assert.equal(newCommand.runtime.timers.length, 0);
+  assert.equal(newCommand.runtime.pendingClarification, null);
+  assert.deepEqual(newCommand.agentTexts, ["Set a different reminder in 15 minutes"]);
+});
+
+test("P0 DesktopRuntime still resolves an ordinary voice clarification", async () => {
+  const { runtime, result, agentTexts } = await runVoiceCorrectionFollowUp("fifteen");
+  assert.equal(result.ok, true);
+  assert.match(result.text, /15:00/);
+  assert.equal(runtime.timers.length, 1);
+  assert.equal(agentTexts.length, 0);
+});

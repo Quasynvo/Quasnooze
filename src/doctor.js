@@ -18,6 +18,7 @@ import { mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSyn
 import { join } from "node:path";
 import { classify } from "./failure.js";
 import { deriveReadiness } from "./readiness.js";
+import { localEngineDoctorLine } from "./voice/local-stt.js";
 
 export const SCHEMA_VERSION = 1;
 
@@ -320,7 +321,21 @@ export async function runDoctor({
   if (!network) {
     checks.push(check("voice", "Voice transcription", STATUS.SKIP, "network checks disabled (--no-network)"));
   } else if (!cfg.whisperUrl) {
-    checks.push(check("voice", "Voice transcription", STATUS.SKIP, "no WHISPER_URL configured (optional)"));
+    // No HTTP transcription configured: report the on-device engine from
+    // filesystem detection alone (never launched); selected-but-missing warns
+    // with the fix named, unselected stays a quiet skip.
+    const [voiceStatus, voiceMessage] = localEngineDoctorLine({
+      engine: cfg.localSttEngine || "",
+      binary: cfg.localSttBinary || null,
+      model: cfg.localSttModel || null,
+    });
+    checks.push(check(
+      "voice",
+      "Voice transcription",
+      voiceStatus === "ok" ? STATUS.OK : voiceStatus === "warn" ? STATUS.WARN : STATUS.SKIP,
+      voiceStatus === "skip" ? "no WHISPER_URL configured (optional)" : voiceMessage,
+      voiceStatus === "warn" ? "Falls back to buffered/typed until the engine is installed." : undefined,
+    ));
   } else {
     const voice = await probes.voice(cfg);
     checks.push(
@@ -466,6 +481,17 @@ export function renderDoctor(report) {
         const { stage, p50, samples } = report.latency.slowest;
         lines.push(`      slowest: ${stage} — p50 ${fmt(p50)} ms over ${samples} turns`);
       }
+    }
+    // Speculative prefill (issue #179): printed only once it has run — silence
+    // here means the feature never started on this machine, not that it is
+    // broken. The discard rate is the honest cost; the capped count is the
+    // per-minute ceiling refusing a start.
+    const spec = report.latency.speculative;
+    if (spec && (spec.speculativeStarted > 0 || spec.speculativeCapped > 0)) {
+      const pctRate = (rate) => (rate === null ? "n/a" : `${Math.round(rate * 100)}%`);
+      lines.push(
+        `      speculative prefill  started ${spec.speculativeStarted} · adopted ${spec.speculativeAdopted} (${pctRate(spec.adoptionRate)}) · discarded ${spec.speculativeDiscarded} (${pctRate(spec.discardRate)}) · capped ${spec.speculativeCapped}`,
+      );
     }
   }
   if (report.readiness) {

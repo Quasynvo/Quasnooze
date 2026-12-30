@@ -44,6 +44,7 @@ const OUT = join(ROOT, "site", "demo");
 const ASSETS = [
   "app-shell.js",
   "approval-preview.js",
+  "audio-conditioning.js",
   "audio-input.js",
   "cosmic.css",
   "cosmic.js",

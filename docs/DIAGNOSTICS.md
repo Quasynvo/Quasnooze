@@ -111,6 +111,42 @@ match the pre-stage format **exactly** — no `stages` key at all, not a null ob
 because a disabled feature that leaves its shadow in the log is a feature nobody can
 turn off. Everything else about telemetry is unchanged.
 
+### Speculative prefill (issue #179)
+
+When a partial transcript has been stable for 400 ms above confidence 0.88, the
+browser starts a **provisional, text-only** provider call (`tools: []`, no history
+write, no streamed deltas, no cloud fallback) and keeps only an opaque id. If the
+final transcript lands within normalised edit distance 0.15 of the partial, the
+provisional answer is adopted; otherwise it is discarded unseen and the turn runs
+normally. Action turns are never speculated on — the agent refuses them before the
+model is called, because a side effect is not a speculation. A per-minute cap
+(60 starts) stops a talkative user from spinning the local model continuously, and
+`PINCH_SPECULATIVE_PREFETCH=off` disables the feature outright, returning exactly
+the timings above.
+
+What it did is in the same health report, under `latency.speculative` (and as one
+line under the waterfall when it has run): `speculativeStarted`, `speculativeAdopted`,
+`speculativeDiscarded`, `speculativeCapped`, with adoption and discard rates over
+them. Rates are `null` until something has started — unmeasured, never a fake 0%.
+The discard rate is the honest cost: wasted provisional calls per started call.
+
+The performance contract (issue #179) is checked by a fixed-corpus evaluator:
+
+```bash
+npm run speculative:eval            # markdown report; exit 1 on a contract miss
+npm run speculative:eval -- --self-check   # prove the checker catches leaked guesses
+```
+
+Against a synthetic provider it must hold: TTFT p50 at least 30% faster with
+speculation on, adoption at least 60% of started calls, wrong-answer rate up by no
+more than 1 percentage point, zero discarded guesses leaked. The evaluator drives
+the production stability/confidence/edit-distance policy with a modelled provider
+latency, so it measures how much of that latency the stable-partial lead hides;
+it is not a model measurement. The recorded real-machine baseline it aims at is
+the waterfall's `firstTokenMs` row above: **p50 712 ms, n=48, target 700 ms**
+(12 of 48 over target). Re-measuring that row with a real local model on real
+hardware remains the owner's step; the corpus contract is what CI can hold.
+
 ## The latency baseline
 
 `--baseline` times **fixed synthetic scenarios** and produces a versioned artifact

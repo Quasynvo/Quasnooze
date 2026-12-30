@@ -1,0 +1,12 @@
+diff --git a/README.md b/README.md
+index 3d37a26..326c469 100644
+--- a/README.md
++++ b/README.md
+@@ -186,6 +186,7 @@ Local-first software prioritizes **data ownership**, **offline functionality**,
+ - [Superhuman](https://superhuman.com) – Offline-first email client
+ - [GitComet](https://github.com/Auto-Explore/GitComet) – Open-source (AGPL-3.0) local-first Git GUI in Rust for Linux, macOS, and Windows
+ - [AI Workdeck](https://github.com/zeweihan/aiworkdeck) – Open-source AI-native workspace for legal and document-heavy workflows. Local-first with Ollama + local storage, OCR, due-diligence risk flagging, evidence-chain management, WPS WebOffice integration. Self-hosted (Java/Spring Boot + Vue + Electron + Docker, AGPLv3).
++- [Quasnooze](https://github.com/Quasynvo/Quasnooze) – Local-first personal AI assistant with a local Ollama default and an explicit tool-approval gate
+ 
+ **Personal & Finance**
+ - [Actual](https://actualbudget.com) – Local-first budgeting

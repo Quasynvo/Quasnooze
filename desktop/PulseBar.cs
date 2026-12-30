@@ -23,6 +23,19 @@ public enum RibbonMode {
 }
 
 public static class RibbonLogic {
+    // Top-left origin for a ribbon of the given size: centred horizontally on the
+    // working area, 10px below its top edge, and kept fully inside it on both axes
+    // (an oversized ribbon pins to the working area's origin corner).
+    public static Point PlaceOnArea(Rectangle area, int w, int h) {
+        int clampedW = Math.Max(1, w);
+        int clampedH = Math.Max(1, h);
+        int x = area.Left + (area.Width - clampedW) / 2;
+        int y = area.Top + 10;
+        x = Math.Max(area.Left, Math.Min(x, area.Right - clampedW));
+        y = Math.Max(area.Top, Math.Min(y, area.Bottom - clampedH));
+        return new Point(x, y);
+    }
+
     public const int CompactWidth = 204;
     public const int CompactHeight = 32;
     public const int ActiveWidth = 432;
@@ -417,10 +430,11 @@ public sealed class QuasnoozePulseBar : Form {
     void ApplyBounds(int w, int h) {
         int clampedW = Math.Max(1, w);
         int clampedH = Math.Max(1, h);
-        Rectangle area = Screen.PrimaryScreen.WorkingArea;
-        int x = area.Left + (area.Width - clampedW) / 2;
-        int y = area.Top + 10;
-        SetBounds(x, y, clampedW, clampedH);
+        // Place on the monitor under the pointer, not the primary display, so the
+        // ribbon shows where the user is working. WorkingArea excludes the taskbar.
+        Rectangle area = Screen.FromPoint(Cursor.Position).WorkingArea;
+        Point origin = RibbonLogic.PlaceOnArea(area, clampedW, clampedH);
+        SetBounds(origin.X, origin.Y, clampedW, clampedH);
         using (GraphicsPath regionPath = CreateRoundRect(new Rectangle(0, 0, clampedW, clampedH), Math.Min(clampedH / 2, 18))) {
             Region old = Region;
             Region = new Region(regionPath);

@@ -18,7 +18,7 @@ The rules that shape everything below:
 
 ---
 
-## 1 · Awesome Ollama — `EndoTheDev/Awesome-Ollama` (≈490★)
+## 1 · Awesome Ollama — `EndoTheDev/Awesome-Ollama` (≈509★)
 
 The best single fit: the list has an **Assistants** section, is actively
 maintained, and covers apps that use a local model as their default brain.
@@ -26,25 +26,27 @@ maintained, and covers apps that use a local model as their default brain.
 ### The entry (table row, `## Assistants`)
 
 ```markdown
-| [Quasnooze](https://github.com/Quasynvo/Quasnooze) | Local-first personal assistant with permission-gated tools | Source | MIT |
+| [Quasnooze](https://github.com/Quasynvo/Quasnooze) | Local-first personal assistant with permission-gated tools | Source, npm | MIT |
 ```
 
-- **Placement** — `## Assistants`, between **OpenClaw** and **Talos**, which is
-  where the section's existing ordering puts it.
+- **Placement** — `## Assistants`, after **PlayPets** and before **Talos**
+  (alphabetical in the current list; verified against a fresh clone
+  2026-12-25 — a prebuilt one-line patch is in
+  [docs/submissions/](submissions/README.md)).
 - **Description** — six words, factual, and deliberately does **not** mention
   Ollama: that list's `CONTRIBUTING.md` says "Don't mention Ollama (implied)".
-- **Install** — `Source`, not `npm`. The package metadata names
-  `@quasynvo/quasnooze`, but [publication is not established](../README.md),
-  so `npm` would send readers to a 404. Change it to `Source, npm` the day a
-  release actually installs.
+- **Install** — `Source, npm`. The package `@quasynvo/quasnooze` is published
+  on npm (`latest` resolves; verified against the registry 2026-12-25), so
+  the `npm` value the list's linter expects is now truthful. If the registry
+  state ever regresses, revert this cell to `Source` before submitting.
 - **License** — `MIT`, the SPDX identifier, matching [LICENSE](../LICENSE).
 - **Linting** — that repository requires `python scripts/lint.py README.md` to
   pass. The row above was inserted into a clean clone of the list on
-  2026-11-05, re-padded with `--fix`, and re-checked: **9 sections, 93 entries,
+  2026-12-25, re-padded with `--fix`, and re-checked: **9 sections, 116 entries,
   0 errors**. The linter rewrites the row to this, and nothing else changes:
 
   ```markdown
-  | [Quasnooze](https://github.com/Quasynvo/Quasnooze)                           | Local-first personal assistant with permission-gated tools                                          | Source      | MIT          |
+  | [Quasnooze](https://github.com/Quasynvo/Quasnooze)                           | Local-first personal assistant with permission-gated tools                                          | Source, npm | MIT          |
   ```
 - Longer alternative if a reviewer asks for more detail: *"Local-first
   assistant for the desktop and five chat channels, with a visible
@@ -80,7 +82,7 @@ Why it meets the bar for this list:
   pass a deterministic risk classifier (`src/risk.js`): read-only commands run,
   anything else asks for approval in the UI, and a blocklist stays blocked even
   if approved. The animation is presentation; it can never approve an action.
-- **Tested and reviewed like software, not a demo.** 669 `node:test` cases in 54
+- **Tested and reviewed like software, not a demo.** 1,781 `node:test` cases in 179
   files, CI on Node 22 and 24 plus a Windows job, CodeQL, and a nightly audit of
   the guard rails. MIT licensed.
 - **Honest about limits.** The README states which surfaces are previews, that
@@ -96,10 +98,15 @@ section or install value if you'd prefer it elsewhere.
 
 ---
 
-## 2 · Awesome Local-First — `royalpinto007/awesome-local-first`
+## 2 · Awesome Local-First — `alantriesagain/awesome-local-first`
 
-Bullet format, description ends with a period, section **Applications →
-Productivity**. No `CONTRIBUTING.md` in that repo, so the safest rule is: match
+> The list this section originally targeted, `royalpinto007/awesome-local-first`,
+> now returns 404 (verified 2026-12-25). The live, actively maintained successor
+> with the same structure is `alantriesagain/awesome-local-first`; entries and
+> placement below were re-verified against its current README and CONTRIBUTING
+> (format: bold linked name, hyphen, description; alphabetical, license noted).
+
+Bullet format, section **Productivity & Knowledge Management**. No `CONTRIBUTING.md` in that repo, so the safest rule is: match
 the neighbouring lines exactly.
 
 ```markdown
@@ -118,13 +125,13 @@ variation is acceptable if a maintainer prefers it:
 **PR body**
 
 ```markdown
-Adds Quasnooze to *Applications → Productivity*.
+Adds Quasnooze to *Productivity & Knowledge Management*.
 
 Quasnooze is a local-first personal assistant. Conversations, memory, reminders,
 schedules and settings are files on the machine running it, and Ollama is the
 default reasoning provider; cloud models, browser speech and chat channels are
 opt-in with separate boundaries. It is Node 22+ with **zero runtime
-dependencies**, MIT licensed, and tested with 669 `node:test` cases.
+dependencies**, MIT licensed, and tested with 1,781 `node:test` cases.
 
 The part that seemed relevant to this list: the local/tool boundary is explicit
 rather than implied. Read-only shell commands run, anything else requires
@@ -181,14 +188,15 @@ about exactly this:
 | "Fully offline" | "Local by default" — cloud providers and network tools exist and are opt-in. |
 | "Private / encrypted" | "Your data stays on your machine" — it is not encrypted at rest and not sandboxed. |
 | "Secure sandbox" | "Permission-gated tools" — JavaScript plugins run with the process's privileges. |
-| "Production-ready" / "stable release" | "Preview" — the native Windows voice host and browser conversation experience are previews, and no npm release is published. |
+| "Production-ready" / "stable release" | "Preview" — the native Windows voice host and browser conversation experience are previews. |
 | Anything about wake-word security | A wake phrase is explicitly **not** authentication. |
 | Star counts, benchmark wins, "better than X" | Nothing. This repository has no published benchmark and no competitor comparisons it stands behind. |
 
 ## Order of operations
 
 1. `EndoTheDev/Awesome-Ollama` — strongest fit, table row, linted.
-2. `royalpinto007/awesome-local-first` — bullet format, alphabetised after Orkas.
+2. `alantriesagain/awesome-local-first` — bullet format, alphabetised after Orkas
+   (prebuilt patch + PR body: [docs/submissions/](submissions/README.md)).
 3. `alexanderop/awesome-local-first` — en dash variant, a few days later.
 4. Stop. Three lists is a signal; ten is spam, and the same maintainers read
    all of them.
@@ -224,6 +232,6 @@ gh pr create --repo EndoTheDev/Awesome-Ollama \
 
 Two things worth checking before the push, because both are cheap and both get
 PRs closed: that the fork really is current with `EndoTheDev/main` (the list was
-last pushed 2026-10-15), and that the checksum of a fresh `lint.py` run is still
+last pushed 2026-11-30), and that the checksum of a fresh `lint.py` run is still
 `0 errors`. Duplicate or stale-fork PRs are the most common rejection in these
 lists.

@@ -1,0 +1,32 @@
+{
+  "name": "speculative-stability",
+  "version": 1,
+  "synthetic": true,
+  "note": "Fixed stable-partial corpus for the issue #179 performance contract. Each case is one spoken turn: a stabilised partial transcript (with the recogniser confidence the browser would report), the final transcript after the speaker stops, and the intent both texts belong to. `class` records what the policy is expected to do — `adopt` (final within edit distance of the partial), `drift` (final restates the utterance, so the provisional answer must be discarded and the turn re-run), `below-bar` (confidence under 0.88 or empty partial, so no provisional call may start). The provider in scripts/evaluate-speculative.js answers by intent, so a discarded guess that leaked would be caught as a wrong answer. This corpus measures policy behaviour against a synthetic provider latency — it is not a measurement of any real model's TTFT; the recorded real-machine baseline (firstTokenMs p50 712 ms, n=48) lives in docs/DIAGNOSTICS.md.",
+  "cases": [
+    { "id": "adopt-capital-france", "class": "adopt", "partial": "what is the capital of france", "confidence": 0.94, "final": "What is the capital of France?", "intent": "capital-of-france" },
+    { "id": "adopt-time-now", "class": "adopt", "partial": "what time is it right now", "confidence": 0.95, "final": "What time is it right now?", "intent": "current-time" },
+    { "id": "adopt-weather-paris", "class": "adopt", "partial": "what is the weather like today in paris", "confidence": 0.93, "final": "What is the weather like today in Paris, France?", "intent": "weather-paris-today" },
+    { "id": "adopt-timer-ten", "class": "adopt", "partial": "set a timer for ten minutes", "confidence": 0.93, "final": "Set a timer for ten minutes.", "intent": "timer-ten-minutes" },
+    { "id": "adopt-story-dragon", "class": "adopt", "partial": "tell me a story about a dragon", "confidence": 0.92, "final": "Tell me a story about a dragon!", "intent": "dragon-story" },
+    { "id": "adopt-joke-cats", "class": "adopt", "partial": "tell me a joke about cats", "confidence": 0.96, "final": "Tell me a joke about cats.", "intent": "cat-joke" },
+    { "id": "adopt-headlines", "class": "adopt", "partial": "what are the headlines today", "confidence": 0.91, "final": "What are the headlines today?", "intent": "today-headlines" },
+    { "id": "adopt-stock-market", "class": "adopt", "partial": "how is the stock market doing", "confidence": 0.9, "final": "How is the stock market doing today?", "intent": "stock-market-today" },
+    { "id": "adopt-meeting-5pm", "class": "adopt", "partial": "when is my meeting at 5 00 pm", "confidence": 0.92, "final": "When is my meeting at 500 PM?", "intent": "meeting-at-5pm" },
+    { "id": "adopt-translate-goodbye", "class": "adopt", "partial": "how do you say goodbye in spanish", "confidence": 0.94, "final": "How do you say goodbye in Spanish?", "intent": "goodbye-in-spanish" },
+    { "id": "adopt-airport-distance", "class": "adopt", "partial": "how far is it to the airport", "confidence": 0.97, "final": "How far is it to the airport?", "intent": "airport-distance" },
+    { "id": "adopt-pasta-recipe", "class": "adopt", "partial": "give me a quick pasta recipe", "confidence": 0.93, "final": "Give me a quick pasta recipe.", "intent": "quick-pasta-recipe" },
+    { "id": "adopt-who-wrote-hobbit", "class": "adopt", "partial": "who wrote the hobbit", "confidence": 0.95, "final": "Who wrote The Hobbit?", "intent": "hobbit-author" },
+    { "id": "adopt-meaning-of-life", "class": "adopt", "partial": "what is the meaning of life", "confidence": 0.9, "final": "What is the meaning of life?", "intent": "meaning-of-life" },
+    { "id": "adopt-dogs-name", "class": "adopt", "partial": "what is the dog's name", "confidence": 0.92, "final": "What is the dogs name?", "intent": "dogs-name" },
+    { "id": "drift-weather-tokyo", "class": "drift", "partial": "what is the weather in london", "confidence": 0.93, "final": "What is the weather in Tokyo tonight?", "partialIntent": "weather-london", "intent": "weather-tokyo-tonight" },
+    { "id": "drift-timer-twenty", "class": "drift", "partial": "set a timer for ten minutes", "confidence": 0.94, "final": "Set a timer for twenty minutes, please.", "partialIntent": "timer-ten-minutes", "intent": "timer-twenty-minutes" },
+    { "id": "drift-jazz-kitchen", "class": "drift", "partial": "play some jazz music", "confidence": 0.95, "final": "Play some jazz music quietly in the kitchen.", "partialIntent": "play-jazz", "intent": "play-jazz-quietly-kitchen" },
+    { "id": "drift-great-wall", "class": "drift", "partial": "how old is the eiffel tower", "confidence": 0.92, "final": "How old is the Great Wall of China?", "partialIntent": "eiffel-tower-age", "intent": "great-wall-age" },
+    { "id": "drift-dinner-evening", "class": "drift", "partial": "remind me tomorrow morning", "confidence": 0.91, "final": "Remind me tomorrow evening after dinner.", "partialIntent": "remind-tomorrow-morning", "intent": "remind-tomorrow-evening-dinner" },
+    { "id": "below-bar-capital-spain", "class": "below-bar", "partial": "what is the capital of spain", "confidence": 0.8, "final": "What is the capital of Spain?", "intent": "capital-of-spain" },
+    { "id": "below-bar-book-table", "class": "below-bar", "partial": "book a table for two people", "confidence": 0.71, "final": "Book a table for two people.", "intent": "book-table-for-two" },
+    { "id": "below-bar-play-news", "class": "below-bar", "partial": "play the news", "confidence": 0.62, "final": "Play the news.", "intent": "play-the-news" },
+    { "id": "below-bar-empty-partial", "class": "below-bar", "partial": "", "confidence": 0.99, "final": "What time is it?", "intent": "current-time-bare" }
+  ]
+}

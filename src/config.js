@@ -223,6 +223,13 @@ export const config = Object.freeze({
   // Muted at startup is not a UI preference: the page never starts capture on
   // load, and this flag lets a deployment keep it that way even if a client asks.
   voiceStreamMaxChunkBytes: Number(env.QUASNOOZE_VOICE_STREAM_CHUNK || 64 * 1024),
+  // On-device process STT (issue #181): user-installed binary + own model,
+  // never bundled. Selected engine wins over the HTTP URL (zero network
+  // beats loopback); missing binary/model is a typed refusal, never a hang.
+  localSttEngine: String(env.QUASNOOZE_LOCAL_STT_ENGINE || "").trim().toLowerCase(),
+  localSttBinary: String(env.QUASNOOZE_LOCAL_STT_BINARY || "").trim(),
+  localSttModel: String(env.QUASNOOZE_LOCAL_STT_MODEL || "").trim(),
+  localSttPartialMs: Number(env.QUASNOOZE_LOCAL_STT_PARTIAL_MS || 200),
 });
 
 /** True when at least one real model is reachable by configuration. */

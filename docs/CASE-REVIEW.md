@@ -20,7 +20,7 @@
 | Pitch readiness (Q&A) | **8 / 10** | Risks pre-answered in-repo; physical-mic and model-IQ gaps honestly disclosed |
 
 **The 30-second pitch (use this verbatim):**
-> "Quasnooze is a local-first personal AI assistant that runs on your own machine — Ollama reasoning, zero runtime dependencies, MIT. It answers everyday intents in 4.3 ms p50 without touching a model, and every action is read back and marked *verified, contradicted, or unverified* — 20/20 injected faults caught, 0 silent wrong-successes. It leads the field on permission-first safety and honest failure. Where we lose — voice latency ~1.5 s vs ~200 ms research systems, and 70% speech accuracy on numbers-and-names — we publish in the README and track as open issues."
+> "Quasnooze is a local-first personal AI assistant that runs on your own machine — Ollama reasoning, zero runtime dependencies, MIT. It answers deterministic fast-path intents in 4.3 ms p50 (deterministic fast path only, no model call), and supported actions are read back and labelled *Verified, Contradicted, or Unverified* — 20/20 verification scenarios classified correctly (8 Verified, 11 Contradicted, 1 Unverified), 0 silent wrong-successes. It leads the field on permission-first safety and honest failure. Where we lose — voice latency ~1.5 s vs ~200 ms research systems, and 70% speech accuracy on numbers-and-names — we publish in the README and track as open issues."
 
 ---
 
