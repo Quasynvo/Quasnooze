@@ -2,7 +2,7 @@
 .env
 .env.*
 !.env.example
-data/
+/data/
 *.log
 
 # ── optional deps ──
@@ -18,3 +18,6 @@ reports/
 Thumbs.db
 __pycache__/
 .venv/
+
+# contributor manifest is a checked-in generated artifact (like site-data.json)
+!site/data/contributors.json

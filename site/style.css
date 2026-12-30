@@ -2008,16 +2008,67 @@ a.card {
   font-family: var(--font-mono);
   font-size: 12px;
   text-decoration: none;
-  transition: border-color 0.15s ease, color 0.15s ease;
+  opacity: 1;
+  transform: none;
+  animation: contributor-arrive 0.48s var(--ease-out) backwards;
+  animation-delay: calc(var(--contributor-index, 0) * 45ms);
+  transition: border-color 0.18s ease, color 0.18s ease, transform 0.18s ease, box-shadow 0.18s ease;
 }
 
-.contributor-chip:hover {
+.contributor-chip img {
+  width: 32px;
+  height: 32px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--surface-elev);
+  animation: contributor-breathe 3.6s ease-in-out infinite;
+  animation-delay: calc(var(--contributor-index, 0) * 80ms);
+}
+
+.contributor-chip:hover,
+.contributor-chip:focus-visible {
   border-color: var(--emerald-line);
   color: var(--emerald);
+  transform: translateY(-2px) scale(1.02);
+  box-shadow: 0 8px 24px var(--emerald-soft);
+  outline: none;
 }
 
 .contributor-chip small {
   color: var(--muted);
+}
+
+@keyframes contributor-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes contributor-breathe {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.045); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .contributor-chip,
+  .contributor-chip img {
+    animation: none !important;
+    opacity: 1;
+    transform: none;
+  }
+}
+
+body.reduce-motion .contributor-chip,
+body.reduce-motion .contributor-chip img {
+  animation: none !important;
+  opacity: 1;
+  transform: none;
 }
 
 /* Theme-adaptive SVG diagram colors */
