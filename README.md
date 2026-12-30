@@ -2,7 +2,9 @@
 
 <h1 align="center">
   <picture>
+    <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="assets/contributors-orbit-dark.png" type="image/png" />
     <source media="(prefers-reduced-motion: reduce)" srcset="assets/contributors-orbit.png" type="image/png" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/contributors-orbit-dark.gif" type="image/gif" />
     <source srcset="assets/contributors-orbit.gif" type="image/gif" />
     <img src="assets/contributors-orbit.png" width="720" alt="Quasnooze contributors surrounding the Quasnooze logo" />
   </picture>
