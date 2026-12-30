@@ -43,14 +43,15 @@ let reducedMotion =
 
 function applyArchitectureState(explodeFactor, activeIdx) {
   archActiveLayer = activeIdx;
-  const maxStep = reducedMotion ? 0 : 44;
+  // The spread is a layout, not an animation, so reduced motion keeps it.
+  const maxStep = 44;
   for (const card of archCards) {
     const idx = Number(card.dataset.layerCard);
     const depth = (5 - idx - 2.5) * maxStep * explodeFactor;
     card.style.setProperty("--layer-offset", `${depth.toFixed(1)}px`);
     card.classList.toggle("is-active", idx === activeIdx);
     card.style.opacity =
-      explodeFactor < 0.15 ? (idx === 0 ? "1" : "0.28") : idx === activeIdx ? "1" : "0.78";
+      explodeFactor < 0.15 ? (idx === 0 ? "1" : "0.28") : idx === activeIdx ? "1" : idx < activeIdx ? "0.14" : "0.78";
   }
   for (const row of archRows) {
     row.classList.toggle("is-active", Number(row.dataset.layer) === activeIdx);
@@ -268,7 +269,8 @@ function renderWorkflow(id) {
   const botMsg = el("div", { class: "ws-msg" });
   const head = el("div", { class: "ws-msg-head" });
   head.append(el("span", {}, "QUASNOOZE"));
-  head.append(el("span", { style: "color:var(--emerald)" }, wf.tier));
+  // The approval card above already shows the tier; the reply reports the outcome.
+  head.append(el("span", { style: "color:var(--emerald)" }, wf.approval ? wf.verdict : wf.tier));
   botMsg.append(head, el("div", {}, wf.assistant));
   stream.append(botMsg);
 
