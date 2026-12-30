@@ -532,3 +532,11 @@ test("deck opens the compact native chat window; browser dashboard stays an expl
   const ribbon = readFileSync(new URL("../desktop/PulseBar.cs", import.meta.url), "utf8");
   assert.ok(!ribbon.includes("w - 62") && !ribbon.includes("rightEdge - 34"), "pill text must get the wider rect (no truncation)");
 });
+
+test("manual stop cancels speech and settles the ribbon instead of leaving it stuck in SPEAKING", () => {
+  const companion = readFileSync(new URL("../desktop/Companion.cs", import.meta.url), "utf8");
+  assert.ok(companion.includes("static void StopSpeaking()"), "UI-settling stop must exist");
+  assert.ok(companion.includes("Action stopVoice = () => StopSpeaking();"), "widget/ribbon stop must settle UI state");
+  assert.ok(companion.includes('case "stop-voice": StopSpeaking(); break;'), "backend stop-voice must settle UI state");
+  assert.ok(companion.includes("stop.Click += (s, e) => StopSpeaking();"), "chat Stop must settle UI state");
+});

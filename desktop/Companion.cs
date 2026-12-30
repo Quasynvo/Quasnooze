@@ -949,7 +949,21 @@ public static class QuasnoozeCompanion {
     static void StopSpeech() {
         CurrentPrompt = null;
         var res = Resources;
-        if (res != null && res.Speaker != null) res.Speaker.SpeakAsyncCancelAll();
+        if (res != null && res.Speaker != null) {
+            try { res.Speaker.SpeakAsyncCancelAll(); } catch (Exception) { /* speaker already gone; UI settle happens in StopSpeaking */ }
+        }
+    }
+    static void StopSpeaking() {
+        // Manual stop (ribbon Stop chip, widget Stop voice, chat Stop, backend
+        // stop-voice): cancel audio AND settle UI state immediately. The
+        // completion handler keys on CurrentPrompt, which StopSpeech clears
+        // first, so it cannot resurrect SPEAKING or restart follow-up capture
+        // after a manual stop (previously the ribbon stayed stuck SPEAKING).
+        StopSpeech();
+        if (!Working && Approval.Length == 0) {
+            Phase(WantWake ? "armed" : "ready", WantWake ? "Wake listening resumed." : "Speech stopped. Microphone is off.");
+            if (WantWake) StartRecognition(false);
+        }
     }
     static bool Consent() {
         if (!Connected) return false;
@@ -1551,7 +1565,7 @@ public static class QuasnoozeCompanion {
                 var send = new Button { Text = "Send", Left = 332, Top = 474, Width = 92, Height = 28, FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(18, 28, 46), ForeColor = Color.White };
                 send.Click += (s, e) => { if (SendCommand(ChatInput.Text)) ChatInput.Clear(); };
                 var stop = new Button { Text = "Stop", Left = 332, Top = 508, Width = 92, Height = 22, FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(18, 28, 46), ForeColor = Color.White };
-                stop.Click += (s, e) => { StopSpeech(); StopRecognition(); if (WantWake && !Working) StartRecognition(false); };
+                stop.Click += (s, e) => StopSpeaking();
                 ChatWindow.Controls.AddRange(new Control[] { title, ChatHistory, ChatInput, send, stop });
                 ChatWindow.FormClosing += (s, e) => { e.Cancel = true; ChatWindow.Hide(); };
                 foreach (string line in HistoryLines) ChatHistory.Items.Add(line);
@@ -1653,7 +1667,7 @@ public static class QuasnoozeCompanion {
                 case "dictate": StartDirectDictation(); break;
                 case "set-wake": SetWakePhrase(Value(m, "phrase")); break;
                 case "timers": ApplyTimers(m); break;
-                case "stop-voice": StopSpeech(); if (WantWake && !Working) StartRecognition(false); break;
+                case "stop-voice": StopSpeaking(); break;
                 case "voice-selection": VoiceSelection(m); break;
                 case "show": Window.Show(); break;
                 case "quit": Quitting = true; Window.Close(); break;
@@ -1725,7 +1739,7 @@ public static class QuasnoozeCompanion {
         CompanionArt = new PictureBox { Left = 367, Top = 53, Width = 68, Height = 68, SizeMode = PictureBoxSizeMode.Zoom, BackColor = Window.BackColor, AccessibleName = "Quasnooze Fluid Motion voice mark", TabStop = false };
         Window.Controls.AddRange(new Control[] { Brand, State, Detail, History, Input, CompanionArt });
         ButtonAt("Run", 360, 260, 75, Submit);
-        Action stopVoice = () => { StopSpeech(); if (WantWake && !Working) StartRecognition(false); };
+        Action stopVoice = () => StopSpeaking();
         Action approvePending = () => {
             if (Approval.Length > 0 && Confirm("Allow this exact action once?\n\n" + ApprovalText)) {
                 Emit(new { type = "approval", id = Approval, allowed = true });
