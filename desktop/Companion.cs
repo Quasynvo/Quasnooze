@@ -1725,7 +1725,7 @@ public static class QuasnoozeCompanion {
         menu.Items.Add("Toggle start with Windows", null, (s, e) => Startup());
         menu.Items.Add("Quit Quasnooze", null, (s, e) => { Emit(new { type = "quit" }); Quitting = true; Window.Close(); });
         bool launcherOwnsTray = false;
-        try { System.Threading.Mutex existing = System.Threading.Mutex.OpenExisting("Local\\QuasnoozeDesktopAppMutex"); existing.Dispose(); launcherOwnsTray = true; } catch (WaitHandleCannotBeOpenedException) { } catch (UnauthorizedAccessException) { }
+        try { System.Threading.Mutex existing = System.Threading.Mutex.OpenExisting("Local\\QuasnoozeDesktopAppMutex"); existing.Dispose(); launcherOwnsTray = true; } catch (WaitHandleCannotBeOpenedException) { } catch (UnauthorizedAccessException ex) { Debug.WriteLine("Unable to open launcher mutex due to access restrictions: " + ex.Message); }
         using (var resources = new CompanionResources())
         using (var pulseRibbon = new Quasnooze.QuasnoozePulseBar())
         using (var tray = new NotifyIcon { Icon = SystemIcons.Application, Text = "Quasnooze - muted", Visible = !launcherOwnsTray, ContextMenuStrip = menu }) {
