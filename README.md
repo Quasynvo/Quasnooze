@@ -2,9 +2,9 @@
 
 <h1 align="center">
   <picture>
-    <source media="(prefers-reduced-motion: reduce)" srcset="assets/quasnooze-tech-logo.png" type="image/png" />
-    <source srcset="assets/quasnooze-tech-logo.gif" type="image/gif" />
-    <img src="assets/quasnooze-tech-logo.png" width="192" height="192" alt="Quasnooze — violet isometric technology logo" />
+    <source media="(prefers-reduced-motion: reduce)" srcset="assets/readme-logo-banner.png" type="image/png" />
+    <source srcset="assets/readme-logo-banner.gif" type="image/gif" />
+    <img src="assets/readme-logo-banner.png" width="100%" alt="Quasnooze logo" />
   </picture>
 </h1>
 
@@ -66,11 +66,7 @@ The checkout has zero required runtime dependencies. For a no-model, canned-brai
 
 ## See it in action
 
-<p align="center">
-  <img src="assets/quasnooze-showcase.gif" width="960" alt="Silent scripted preview of Quasnooze Fluid Motion states: ready, listening, processing, speaking, and interrupted" />
-</p>
-
-*Silent **scripted** preview of the five voice-engine states — not a recording of live speech, model inference, or tool use. Try the [scripted browser preview](https://quasynvo.github.io/Quasnooze/demo/) — no install, model, account, or microphone needed. A full request → action preview → approval → Verified screen recording is not published yet; see the [shot list](docs/DEMO-SHOTLIST.md).*
+*Try the [scripted browser preview](https://quasynvo.github.io/Quasnooze/demo/) — a silent, scripted walkthrough of the five voice-engine states, not live speech or model inference. No install, model, account, or microphone needed. A full request → action preview → approval → Verified screen recording is not published yet; see the [shot list](docs/DEMO-SHOTLIST.md).*
 
 <details>
 <summary>Static banner · reduced-motion friendly</summary>
