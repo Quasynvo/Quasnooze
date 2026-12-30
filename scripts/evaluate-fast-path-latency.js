@@ -11,6 +11,7 @@
  */
 import { cpus, platform, arch } from "node:os";
 import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { composeFastReply, matchFastIntent } from "../src/fast-path.js";
 
 function parseArgs(argv) {
@@ -169,7 +170,7 @@ export function measureFastPathLatency({ warm = 50, cold = 5 } = {}) {
 
 function isCli() {
   const entry = process.argv[1];
-  return Boolean(entry && resolve(entry) === resolve(new URL(import.meta.url).pathname));
+  return Boolean(entry && resolve(entry) === fileURLToPath(import.meta.url));
 }
 
 if (isCli()) {

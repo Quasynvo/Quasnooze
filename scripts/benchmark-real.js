@@ -14,7 +14,9 @@
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import os from "node:os";
+import { resolve } from "node:path";
 import { performance } from "node:perf_hooks";
+import { fileURLToPath } from "node:url";
 import { localEvalFetch, serializeEvaluationReport } from "./eval-http.js";
 
 function printHelp() {
@@ -491,7 +493,7 @@ async function main() {
   process.exit(report.status === "PASS" ? 0 : 1);
 }
 
-const isEntry = import.meta.url === `file://${process.argv[1]}`;
+const isEntry = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isEntry) {
   main().catch((err) => {
     console.error(err);

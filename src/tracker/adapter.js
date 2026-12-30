@@ -23,7 +23,8 @@
  * sandbox and the parsers can be unit-tested without booting the agent.
  */
 import { homedir } from 'node:os';
-import { join, isAbsolute, relative, resolve, sep } from 'node:path';
+import { join, isAbsolute, parse, relative, resolve } from 'node:path';
+import { isWithin } from '../path-containment.js';
 
 /* ───────────────────────────── bounds ──────────────────────────────────── */
 
@@ -323,9 +324,7 @@ export const PROTECTED_TRACKER_ROOTS = Object.freeze([
 
 export function isProtectedTrackerRoot(target) {
   const value = String(target);
-  return PROTECTED_TRACKER_ROOTS.some(
-    (p) => value === p || value.startsWith(p + sep) || value.startsWith(p + '/'),
-  );
+  return PROTECTED_TRACKER_ROOTS.some((p) => isWithin(p, value));
 }
 
 /**
@@ -338,7 +337,7 @@ export function assertTrackerRoot(canonical) {
   if (!isAbsolute(value)) {
     throw new TrackerError(TRACKER_CODES.UNSAFE_PATH, 'The tracker directory must be an absolute path.');
   }
-  if (value === resolve('/')) {
+  if (resolve(value) === parse(resolve(value)).root) {
     throw new TrackerError(TRACKER_CODES.UNSAFE_PATH, 'The filesystem root cannot be a tracker directory.');
   }
   if (isProtectedTrackerRoot(value)) {
