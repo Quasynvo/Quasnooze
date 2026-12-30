@@ -38,7 +38,7 @@ Desktop launch binds the service to **127.0.0.1**, creates a random process-life
 
 ### Daily use
 
-1. Use **Enable local wake** in the widget. A default-No consent dialog explains the microphone and nearby-speaker risks. Every restart starts muted.
+1. At rest the Signal Ribbon sits at the top-center of your screen as a compact dim pill (`HEY QUASNOOZE · MUTED`) — click it (or **Talk**) to start listening; it expands while hearing/working and settles back to the pill when muted, at 0% CPU. Use **Enable local wake** in the widget. A default-No consent dialog explains the microphone and nearby-speaker risks. Every restart starts muted.
 2. Say **Hey Quasnooze**, pause until **LISTENING**, then say one instruction. This first implementation is a two-stage local grammar plus dictation recognizer, **not** an acoustic neural wake-word engine and not continuous free-form conversation. Accuracy depends on microphone, noise, speech pack and accent.
 3. Alternatively use **Talk**, **Ctrl+Alt+P**, the widget text field, or the command deck. A hotkey conflict is displayed rather than silently claimed as registered.
 4. **Mute microphone** releases recognition. **Stop voice** cancels speech, but does not cancel a running action or turn off armed wake listening. The mic pauses while working or speaking, to reduce self-triggering.

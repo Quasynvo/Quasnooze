@@ -1696,6 +1696,8 @@ public static class QuasnoozeCompanion {
             Window.DictationHotkey = StartDirectDictation;
             Window.FormClosing += (s, e) => { if (!Quitting) { e.Cancel = true; Window.Hide(); } };
             Window.Shown += (s, e) => {
+                // Resting pill: show the compact muted ribbon from launch so it is discoverable.
+                PulseRibbon.SetState("muted", "", false, false);
                 if (!RegisterHotKey(Window.Handle, 708, 0x0001 | 0x0002 | 0x4000, (uint)Keys.P)) shortcutHint.Text = "Shortcut unavailable - use Talk or the tray menu.";
                 RegisterHotKey(Window.Handle, 709, 0x0001 | 0x0002 | 0x4000, (uint)Keys.D);
                 Emit(new { type = "ready" });
