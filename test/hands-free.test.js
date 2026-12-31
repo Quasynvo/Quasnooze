@@ -4,6 +4,7 @@ import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import { setImmediate as tick } from "node:timers/promises";
 import { parseComputerCommand as parse, handleComputerCommand as handle } from "../src/hands-free.js";
+import { answer } from "../src/local-answers.js";
 import { mkdtemp, copyFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,7 +15,7 @@ async function loadBridge(t) {
   const dir = await mkdtemp(join(tmpdir(), "quasnooze-bridge-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   await writeFile(join(dir, "package.json"), '{"type":"module"}');
-  for (const name of ["windows-companion.js", "hands-free.js"])
+  for (const name of ["windows-companion.js", "hands-free.js", "local-answers.js"])
     await copyFile(new URL("../src/" + name, import.meta.url), join(dir, name));
   await writeFile(join(dir, "config.js"), 'export const ROOT="",config={ownerName:"Test",authKey:"",port:7777,summonKey:{modifiers:3,key:"P",label:"Ctrl+Alt+P"},llm:{presetLabel:"Ollama",provider:"ollama",presetLocal:true,ollamaModel:"test-model",openaiModel:"test-model"}};');
   await writeFile(join(dir, "desktop.js"), 'export const desktop={};');
@@ -71,4 +72,46 @@ test("100 local round trips bypass chat, suppress concurrent duplicates and igno
     }
     assert.equal(chats, 0);
   } finally { host.stop(); child.emit("exit"); }
+});
+
+function engine(n, fail = []) {
+  const calls = [];
+  async function request(path, body) {
+    if (path === "tags") return { models: [{ name: "remote", size: 1, remote_host: "other" }, ...Array.from({ length: n }, (_, i) => ({ name: "m" + i, size: 10 }))] };
+    if (path === "show") return { model_info: {}, capabilities: ["completion"] };
+    calls.push(body);
+    if (fail.includes(calls.length)) throw Error("unavailable");
+    return { done: true, message: { content: "answer " + calls.length } };
+  }
+  return { calls, request };
+}
+const signal = new AbortController().signal;
+test("one selected model, no substitution or remote fallback", async () => {
+  const { calls, request } = engine(3);
+  assert.match(await answer("question", "m1", signal, request), /m1 — answer 1/);
+  for (const name of ["remote", "missing"]) assert.match(await answer("question", name, signal, request), /No compatible/);
+  assert.equal(calls.length, 1);
+});
+test("Auto generates four perspectives even with one model, then synthesizes", async () => {
+  for (const count of [1, 2, 5]) {
+    const { calls, request } = engine(count);
+    assert.match(await answer("question", "Auto", signal, request), /4\/4 drafts.*answer 5/);
+    assert.equal(calls.length, 5);
+    assert.equal(new Set(calls.map(c => c.model)).size, Math.min(4, count));
+    assert.equal(new Set(calls.slice(0, 4).map(c => c.messages[0].content)).size, 4);
+    assert.equal(JSON.parse(calls[4].messages[1].content).drafts.length, 4);
+  }
+});
+test("Auto labels partial results and failed synthesis", async () => {
+  assert.match(await answer("question", "Auto", signal, engine(1, [2, 3, 4]).request), /1\/4 drafts.*no synthesis/);
+  assert.match(await answer("question", "Auto", signal, engine(2, [5]).request), /no synthesis/);
+  assert.match(await answer("question", "Auto", signal, engine(0).request), /No compatible/);
+});
+test("stop cancels the remaining drafts", async () => {
+  const ctrl = new AbortController(), fake = engine(1);
+  await assert.rejects(answer("question", "Auto", ctrl.signal, async (p, b) => {
+    if (p === "chat") ctrl.abort();
+    return fake.request(p, b);
+  }), { name: "AbortError" });
+  assert.equal(fake.calls.length, 1);
 });

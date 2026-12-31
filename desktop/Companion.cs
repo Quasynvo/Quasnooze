@@ -918,7 +918,7 @@ public static class QuasnoozeCompanion {
     static void Post(Action action) { if (Window != null && !Window.IsDisposed && Window.IsHandleCreated) Window.BeginInvoke(action); }
     static string Value(Dictionary<string, object> m, string key) { object v; return m.TryGetValue(key, out v) && v != null ? Convert.ToString(v) : ""; }
     static void Phase(string phase, string detail) {
-        if (ComputerOnly != null) ComputerOnly.Enabled = !Working && Approval.Length == 0;
+        SyncAi();
         VoiceDown = phase != null && phase.IndexOf("voice unavailable", StringComparison.OrdinalIgnoreCase) >= 0;
         State.Text = phase.ToUpperInvariant(); Detail.Text = detail;
         if (Tray != null) Tray.Text = ("Quasnooze - " + phase).Substring(0, Math.Min(63, ("Quasnooze - " + phase).Length));
@@ -960,6 +960,7 @@ public static class QuasnoozeCompanion {
         }
     }
     static void StopSpeaking() {
+        CancelLocal();
         if (ComputerNonce.Length > 0) {
             EndComputer();
             if (Approval.Length == 0) Working = false;
@@ -1444,6 +1445,45 @@ public static class QuasnoozeCompanion {
     // chat history, recognition telemetry, the clipboard or a model.
     static readonly int OwnPid = GetOwnPid();
     static int GetOwnPid() { using (var p = Process.GetCurrentProcess()) return p.Id; }
+    static Button AiToggle, AiRefresh, ChatAi;
+    static ComboBox AiModels;
+    static string AiNonce = "";
+    static bool AiEnabled, AiVoice;
+    static void SyncAi() {
+        if (AiToggle == null || AiRefresh == null || AiModels == null || ComputerOnly == null) return;
+        bool free = !Working && Approval.Length == 0;
+        AiToggle.Enabled = free;
+        AiToggle.Text = AiEnabled ? "AI on" : ComputerOnly.Checked ? "AI off" : "Use local AI";
+        AiRefresh.Enabled = free;
+        AiModels.Enabled = free;
+        ComputerOnly.Enabled = free && !AiEnabled;
+        if (ChatAi != null && !ChatAi.IsDisposed)
+            ChatAi.Text = AiEnabled ? "Local AI settings" : "AI settings";
+    }
+    static void CancelLocal() {
+        if (AiNonce.Length == 0) return;
+        AiNonce = ""; Working = false;
+        Emit(new { type = "cancel_local" });
+        SyncAi();
+    }
+    static bool BeginAnswer(string input, bool voice, float confidence) {
+        if (!AiEnabled) return false;
+        if (Working || !Connected || Approval.Length != 0) return true;
+        StopRecognition(); StopSpeech();
+        if (voice && confidence < 0.75f) { Reply("Please repeat your question.", true); return true; }
+        AiNonce = Guid.NewGuid().ToString("N"); AiVoice = voice; Working = true;
+        string selected = Convert.ToString(AiModels.SelectedItem);
+        Phase("working", selected == "Auto" ? "Local AI comparing four drafts. Stop to cancel." : "Asking " + selected + " locally. Stop to cancel.");
+        Emit(new { type = "ask_local", nonce = AiNonce, text = input, model = selected });
+        return true;
+    }
+    static void ReadAnswer(ListBox list) {
+        if (list.SelectedItem == null) return;
+        var form = new Form { Text = "Quasnooze • Full reply", Width = 550, Height = 420, TopMost = true, StartPosition = FormStartPosition.CenterScreen };
+        form.Controls.Add(new TextBox { Multiline = true, ReadOnly = true, Dock = DockStyle.Fill, ScrollBars = ScrollBars.Vertical, Font = Window.Font, Text = Convert.ToString(list.SelectedItem) });
+        form.FormClosed += (s, e) => form.Dispose();
+        form.Show();
+    }
     static CheckBox ComputerOnly;
     static string ComputerNonce = "";
     static bool ComputerUsed, ComputerSpoken;
@@ -1451,7 +1491,8 @@ public static class QuasnoozeCompanion {
     static AutomationElement ComputerField;
     static bool BeginComputer(string input, bool spoken, float confidence) {
         Match prefix = Regex.Match(input.Trim(), @"^computer\b[\s,:-]*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-        if ((ComputerOnly == null || !ComputerOnly.Checked) &&
+        if (AiEnabled && !prefix.Success) return BeginAnswer(input, spoken, confidence);
+        if (!AiEnabled && (ComputerOnly == null || !ComputerOnly.Checked) &&
             (!prefix.Success || String.Equals(input.Trim(), "computer status", StringComparison.OrdinalIgnoreCase))) return false;
         if (Working || Approval.Length != 0 || !Connected) return true;
         Working = true;
@@ -1470,7 +1511,7 @@ public static class QuasnoozeCompanion {
             try { ComputerField = AutomationElement.FocusedElement; }
             catch (ElementNotAvailableException) { }
             catch (InvalidOperationException) { }
-            catch (COMException ex) { Debug.WriteLine("Failed to capture focused automation element: " + ex.Message); }
+            catch (COMException ex) { Debug.WriteLine("Unable to read focused automation element: " + ex.Message); }
         }
         Phase("working", "Local computer command");
         Emit(new { type = "computer", nonce = ComputerNonce, text = command });
@@ -1536,8 +1577,9 @@ public static class QuasnoozeCompanion {
                         double before = scroll.Current.VerticalScrollPercent;
                         if (!current() || !SameField(field, target)) break;
                         scroll.Scroll(ScrollAmount.NoAmount, value == "down" ? ScrollAmount.LargeIncrement : ScrollAmount.LargeDecrement);
-                        const double SCROLL_EPSILON = 0.01;
-                        return Math.Abs(before - scroll.Current.VerticalScrollPercent) >= SCROLL_EPSILON ? "Scrolled." : "Scroll movement was not confirmed.";
+                        double after = scroll.Current.VerticalScrollPercent;
+                        const double SCROLL_EPSILON = 0.0001;
+                        return Math.Abs(after - before) > SCROLL_EPSILON ? "Scrolled." : "Scroll movement was not confirmed.";
                     }
                 }
                 node = TreeWalker.ControlViewWalker.GetParent(node);
@@ -1797,6 +1839,10 @@ public static class QuasnoozeCompanion {
                 send.Click += (s, e) => { if (SendCommand(ChatInput.Text)) ChatInput.Clear(); };
                 var stop = new Button { Text = "Stop", Left = 332, Top = 508, Width = 92, Height = 22, FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(18, 28, 46), ForeColor = Color.White };
                 stop.Click += (s, e) => StopSpeaking();
+                ChatAi = new Button { Text = "AI settings", Left = 170, Top = 8, Width = 148, Height = 28, FlatStyle = FlatStyle.Flat };
+                ChatAi.Click += (s,e) => { ChatWindow.Hide(); Window.Show(); Window.Activate(); AiToggle.Focus(); };
+                ChatHistory.DoubleClick += (s,e) => ReadAnswer(ChatHistory);
+                ChatWindow.Controls.Add(ChatAi);
                 var attach = new Button { Text = "Attach…", Left = 324, Top = 10, Width = 100, Height = 24, FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(18, 28, 46), ForeColor = Color.White };
                 attach.Click += (s, e) => AttachFileToChat();
                 var fresh = new Button { Text = "New", Left = 324, Top = 38, Width = 100, Height = 24, FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(18, 28, 46), ForeColor = Color.White };
@@ -1898,16 +1944,32 @@ public static class QuasnoozeCompanion {
                     catch (InvalidOperationException) { /* keep the generic OS icon if an asset is unavailable */ }
                     catch (OutOfMemoryException) { /* keep the generic OS icon if an asset is unavailable */ }
                     break;
+                case "models_local": {
+                    if (Working || Approval.Length > 0) break;
+                    string previous = Convert.ToString(AiModels.SelectedItem);
+                    AiModels.Items.Clear(); AiModels.Items.Add("Auto");
+                    foreach (string name in Value(m, "names").Split('\n').Where(name => name.Length > 0 && name != "Auto")) AiModels.Items.Add(name);
+                    if (!AiModels.Items.Contains(previous)) AiModels.Items.Add(previous);
+                    AiModels.SelectedItem = previous;
+                    Detail.Text = Value(m, "names").Length == 0 ? "No local models found. Start Ollama and refresh." : "Choose a model or Auto for four drafts. Double-click a reply to read it.";
+                    break;
+                }
+                case "answer_local":
+                    if (AiNonce.Length > 0 && AiNonce == Value(m, "nonce")) {
+                        AiNonce = "";
+                        if (Approval.Length == 0) Reply(Value(m, "text"), AiVoice);
+                    }
+                    break;
                 case "computer_reply":
                     if (ComputerNonce.Length > 0 && ComputerNonce == Value(m, "nonce")) {
                         EndComputer();
                         if (Approval.Length == 0) Reply(Value(m, "text"), ComputerSpoken);
                     }
                     break;
-                case "working": EndComputer(); Working = true; StopRecognition(); StopSpeech(); Phase("working", "Local request in progress. Microphone paused."); break;
+                case "working": CancelLocal(); EndComputer(); Working = true; StopRecognition(); StopSpeech(); Phase("working", "Local request in progress. Microphone paused."); break;
                 case "state": if (Value(m, "text").Length > 0) Detail.Text = Value(m, "text"); if (Value(m, "draft").Length > 0) SetChatDraft(Value(m, "draft")); break;
-                case "approval": EndComputer(); Approval = Value(m, "id"); ApprovalText = Value(m, "text"); Allow.Visible = ApprovalText.Length <= 1000; Deny.Visible = true; Phase("permission required", ApprovalText); if (ApprovalText.Length > 1000) Detail.Text = "Long action: review the full description and approve in the command deck. " + ApprovalText; Window.Show(); break;
-                case "reply": EndComputer(); Reply(Value(m, "text"), Value(m, "speak").ToLowerInvariant() == "true"); break;
+                case "approval": CancelLocal(); EndComputer(); Approval = Value(m, "id"); ApprovalText = Value(m, "text"); Allow.Visible = ApprovalText.Length <= 1000; Deny.Visible = true; Phase("permission required", ApprovalText); if (ApprovalText.Length > 1000) Detail.Text = "Long action: review the full description and approve in the command deck. " + ApprovalText; Window.Show(); break;
+                case "reply": CancelLocal(); EndComputer(); Reply(Value(m, "text"), Value(m, "speak").ToLowerInvariant() == "true"); break;
                 case "action": NativeAction(m); break;
                 case "os": OsRequest(m); break;
                 case "mute": if (WantWake) ToggleWake(); break;
@@ -2030,7 +2092,7 @@ public static class QuasnoozeCompanion {
         Console.OutputEncoding = new UTF8Encoding(false); Console.InputEncoding = new UTF8Encoding(false);
         Application.EnableVisualStyles();
         LoadVoiceMode();
-        Window = new QuasnoozeWindow { Text = "Quasnooze - resident assistant", Width = 470, Height = 432, FormBorderStyle = FormBorderStyle.FixedToolWindow, TopMost = true, BackColor = Color.FromArgb(9, 13, 27), ForeColor = Color.White, StartPosition = FormStartPosition.Manual, Font = new Font("Segoe UI", 10), ShowInTaskbar = false };
+        Window = new QuasnoozeWindow { Text = "Quasnooze - resident assistant", Width = 470, Height = 478, FormBorderStyle = FormBorderStyle.FixedToolWindow, TopMost = true, BackColor = Color.FromArgb(9, 13, 27), ForeColor = Color.White, StartPosition = FormStartPosition.Manual, Font = new Font("Segoe UI", 10), ShowInTaskbar = false };
         var area = Screen.PrimaryScreen.WorkingArea; Window.Location = new Point(area.Right - Window.Width - 20, area.Bottom - Window.Height - 20);
         Brand = new Label { Text = "QUASNOOZE  /  VOICE ENGINE", Left = 20, Top = 16, Width = 264, ForeColor = Cyan, Font = new Font("Segoe UI", 11, FontStyle.Bold) };
         State = new Label { Text = "MUTED", Left = 20, Top = 49, Width = 330, ForeColor = Color.FromArgb(220, 231, 247) };
@@ -2079,6 +2141,19 @@ public static class QuasnoozeCompanion {
         Deny = ButtonAt("Deny", 155, 339, 95, denyPending);
         Allow.Visible = Deny.Visible = false;
         ShortcutHint = new Label { Text = SummonLabel + " chat · Ctrl+Alt+D dictate · type or talk · local only", Left = 20, Top = 379, Width = 425, AutoEllipsis = true, ForeColor = Color.FromArgb(151, 173, 197), Font = new Font("Segoe UI", 8) }; Window.Controls.Add(ShortcutHint);
+        AiModels = new ComboBox { Left = 135, Top = 407, Width = 208, DropDownWidth = 390, AccessibleName = "Local Ollama model or Auto four drafts", DropDownStyle = ComboBoxStyle.DropDownList };
+        AiModels.Items.Add("Auto"); AiModels.SelectedIndex = 0;
+        Window.Controls.Add(AiModels);
+        AiToggle = ButtonAt("Use local AI", 20, 405, 110, () => {
+            if (Working || Approval.Length != 0) return;
+            AiEnabled = !AiEnabled;
+            ComputerOnly.Checked = !AiEnabled;
+            if (AiEnabled) Emit(new { type = "models_local" });
+            Phase("ready", AiEnabled ? "Local Q&A. Auto combines four drafts. Say Computer before actions." : "AI off. Computer commands only.");
+        });
+        AiRefresh = ButtonAt("Refresh", 349, 405, 86, () => Emit(new { type = "models_local" }));
+        History.DoubleClick += (s, e) => ReadAnswer(History);
+        SyncAi();
         var menu = new ContextMenuStrip();
         menu.Items.Add("Show Quasnooze", null, (s, e) => Summon());
         menu.Items.Add("Mute / enable local wake", null, (s, e) => ToggleWake());
