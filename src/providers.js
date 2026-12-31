@@ -99,6 +99,45 @@ export const PROVIDER_PRESETS = Object.freeze({
   }),
 });
 
+/**
+ * OpenRouter app attribution (https://openrouter.ai/docs/app-attribution).
+ *
+ * OpenRouter ranks apps by token usage, but only usage whose requests
+ * carry an `HTTP-Referer` is attributed to an app — without it, a user's
+ * usage shows as "Unknown" and Quasnooze can never appear in the
+ * rankings. The referer URL is the app's identity, so it is the project
+ * site (whose OpenGraph metadata describes Quasnooze), and the first
+ * attributed request creates Quasnooze's public app page. Categories are
+ * the two per-request slots OpenRouter allows: this is a personal agent
+ * with a terminal client. Headers are sent only when the endpoint host
+ * actually is OpenRouter — never to any other provider.
+ */
+export const OPENROUTER_APP_URL = "https://quasynvo.github.io/Quasnooze/";
+export const OPENROUTER_APP_TITLE = "Quasnooze";
+export const OPENROUTER_APP_CATEGORIES = "personal-agent,cli-agent";
+
+/** True only for a real OpenRouter host (subdomains included, look-alikes excluded). */
+export function isOpenRouterBaseUrl(baseUrl) {
+  try {
+    const host = new URL(baseUrl).hostname.toLowerCase();
+    return host === "openrouter.ai" || host.endsWith(".openrouter.ai");
+  } catch {
+    return false;
+  }
+}
+
+/** Attribution headers for OpenRouter endpoints; `{}` everywhere else. */
+export function openRouterAttributionHeaders(baseUrl) {
+  if (!isOpenRouterBaseUrl(baseUrl)) return {};
+  return Object.freeze({
+    "HTTP-Referer": OPENROUTER_APP_URL,
+    "X-OpenRouter-Title": OPENROUTER_APP_TITLE,
+    // Legacy alias, still accepted by OpenRouter for older clients.
+    "X-Title": OPENROUTER_APP_TITLE,
+    "X-OpenRouter-Categories": OPENROUTER_APP_CATEGORIES,
+  });
+}
+
 /** The preset id for a requested name, or null when the name is unknown. */
 export function providerPreset(name) {
   const id = String(name || "").toLowerCase().trim();
