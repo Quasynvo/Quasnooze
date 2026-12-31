@@ -228,7 +228,7 @@ if (hasDom && !privacyCtrl) {
 }
 
 function apiHeaders(json = false) {
-  const key = new URLSearchParams(location.search).get("key") || localStorage.getItem("pinch.key") || "";
+  const key = new URLSearchParams(location.search).get("key") || sessionStorage.getItem("pinch.key") || localStorage.getItem("pinch.key") || "";
   return { ...(json ? { "content-type": "application/json" } : {}), ...(key ? { "x-quasnooze-key": key } : {}) };
 }
 let speculativeClient = null;
@@ -242,7 +242,7 @@ async function getSpeculativeClient() {
       .then(({ createSpeculativeClient }) => {
         speculativeClient = createSpeculativeClient({
           sessionId: () => sessionId,
-          key: () => new URLSearchParams(location.search).get("key") || localStorage.getItem("pinch.key") || "",
+          key: () => new URLSearchParams(location.search).get("key") || sessionStorage.getItem("pinch.key") || localStorage.getItem("pinch.key") || "",
           enabled: () => speculativePrefetchEnabled,
           cancel: (id, ownerSession) => fetch("/api/voice/speculative/cancel", {
             method: "POST",

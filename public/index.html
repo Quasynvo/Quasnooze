@@ -381,9 +381,12 @@ const $ = (id) => document.getElementById(id);
 const store = {
   sessionId: localStorage.getItem("pinch.session") || "web-main",
   speak: localStorage.getItem("pinch.speak") === "1",
-  key: new URLSearchParams(location.search).get("key") || localStorage.getItem("pinch.key") || "",
+  key: new URLSearchParams(location.search).get("key") || sessionStorage.getItem("pinch.key") || localStorage.getItem("pinch.key") || "",
 };
-if (store.key) localStorage.setItem("pinch.key", store.key);
+/* #535: the panel key lives in sessionStorage (tab-scoped), never localStorage,
+   and any legacy persistent copy is scrubbed on load. */
+try { localStorage.removeItem("pinch.key"); } catch {}
+if (store.key) { try { sessionStorage.setItem("pinch.key", store.key); } catch {} }
 
 const headers = () => ({ "content-type": "application/json", ...(store.key ? { "x-quasnooze-key": store.key } : {}) });
 
