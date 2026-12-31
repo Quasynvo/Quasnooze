@@ -848,6 +848,38 @@ if (!SR) {
   };
 }
 
+/* #532 hold-to-talk: press-and-hold the mic to dictate a turn; a quick
+   tap still toggles (the click handler below). Both drive the same
+   engine, so hold users and click users get identical behaviour. */
+(async () => {
+  const micBtn = $("mic");
+  if (!micBtn || !("pointerdown" in micBtn)) return;
+  try {
+    const mod = await import("/audio-input.js");
+    if (typeof mod.bindHoldToTalk !== "function") return;
+    let holdActive = false;
+    mod.bindHoldToTalk(micBtn, {
+      onStart: async () => {
+        holdActive = true;
+        micBtn.classList.add("listening");
+        // Same routing the click handler uses: local stream -> buffered
+        // local dictation -> (blocked/consented) browser recognition.
+        if (localVoiceCaps.stream && typeof toggleLocalSpeechStream === "function") await toggleLocalSpeechStream();
+        else if (localVoiceCaps.whisper && typeof toggleLocalDictation === "function") await toggleLocalDictation();
+        else if (SR && recognition && !listening) micBtn.click();
+      },
+      onStop: () => {
+        if (!holdActive) return;
+        holdActive = false;
+        micBtn.classList.remove("listening");
+        if (localDictation) { try { localDictation.abort.abort(); } catch {} }
+        else if (localVoiceCaps.stream && typeof toggleLocalSpeechStream === "function") { /* stream toggles itself */ micBtn.click(); }
+        else if (recognition && listening) { try { recognition.stop(); } catch {} }
+      },
+    });
+  } catch { /* a missing audio module never takes the panel down */ }
+})();
+
 if (SR) $("mic").onclick = async () => {
   // Always prefer configured local speech engines even when browser SR exists.
   if (localVoiceCaps.stream && typeof toggleLocalSpeechStream === "function") {
