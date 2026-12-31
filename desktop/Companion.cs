@@ -1511,7 +1511,7 @@ public static class QuasnoozeCompanion {
             try { ComputerField = AutomationElement.FocusedElement; }
             catch (ElementNotAvailableException) { }
             catch (InvalidOperationException) { }
-            catch (COMException) { }
+            catch (COMException ex) { Debug.WriteLine("Unable to read focused automation element: " + ex.Message); }
         }
         Phase("working", "Local computer command");
         Emit(new { type = "computer", nonce = ComputerNonce, text = command });
