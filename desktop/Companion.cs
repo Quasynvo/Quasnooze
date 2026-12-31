@@ -1948,7 +1948,7 @@ public static class QuasnoozeCompanion {
                     if (Working || Approval.Length > 0) break;
                     string previous = Convert.ToString(AiModels.SelectedItem);
                     AiModels.Items.Clear(); AiModels.Items.Add("Auto");
-                    foreach (string name in Value(m, "names").Split('\n')) if (name.Length > 0 && name != "Auto") AiModels.Items.Add(name);
+                    foreach (string name in Value(m, "names").Split('\n').Where(name => name.Length > 0 && name != "Auto")) AiModels.Items.Add(name);
                     if (!AiModels.Items.Contains(previous)) AiModels.Items.Add(previous);
                     AiModels.SelectedItem = previous;
                     Detail.Text = Value(m, "names").Length == 0 ? "No local models found. Start Ollama and refresh." : "Choose a model or Auto for four drafts. Double-click a reply to read it.";
