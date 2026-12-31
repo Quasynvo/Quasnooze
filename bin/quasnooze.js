@@ -48,6 +48,7 @@ ${c.coral("✦ quasnooze")} — local, private, yours
   ${c.bold("quasnooze install")}         Windows one-command install: shortcuts + autostart + cached launcher
   ${c.bold("quasnooze doctor")}          verify configuration and connectivity
   ${c.bold("quasnooze health")}          provider matrix, readiness, and a verdict (--json, --baseline)
+  ${c.bold("quasnooze update")}          check npm for a newer published version (manual; installs nothing)
   ${c.bold("quasnooze chat")}            chat in the terminal
   ${c.bold("quasnooze ask")} "question"  one-shot answer
   ${c.bold("quasnooze pair")}            print a QR + URL to open Quasnooze on your phone
@@ -151,6 +152,9 @@ switch (command) {
     break;
   case "health":
     run("scripts/doctor.js", rest);
+    break;
+  case "update":
+    run("scripts/update-check.js", rest);
     break;
   case "chat":
     run("src/cli.js", ["chat"]);

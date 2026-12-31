@@ -58,6 +58,8 @@ npm run desktop:install
 
 Then launch from the Desktop/Start Menu shortcut (or `npm run desktop`).
 
+**Why Windows shows a SmartScreen warning:** release builds are currently unsigned, so the first run shows *"Windows protected your PC"* (Publisher: Unknown publisher). That is the absence of a code-signing certificate, not a detection. If you verified the download's SHA-256 against the release page — or built from source with the commands above — click **More info**, then **Run anyway**. Signing is a release-process step, not a code property: the same source builds the installer you can inspect.
+
 ## Quick start
 
 Requires [Node.js 22 or newer](https://nodejs.org/).
@@ -79,6 +81,13 @@ node bin/quasnooze.js
 ```
 
 The checkout has zero required runtime dependencies. For a no-model, canned-brain preview, use `npm run demo` instead. **Demo mode disables the panel key: keep it on localhost and do not expose it to a network.**
+
+Later, `quasnooze update` checks npm for a newer published version and prints the exact upgrade command for how you installed — it runs only when you type it and installs nothing by itself. `quasnooze doctor` re-checks Node, the panel port, brain reachability and config paths, including before `.env` exists.
+
+### Uninstall
+
+- Package install: `npm uninstall -g @quasynvo/quasnooze`. Windows desktop: `quasnooze install --uninstall` removes its shortcuts and autostart entry.
+- Your data (config, memory, reminders, keys in `.env`) lives outside the package and is **not** removed by uninstalling: Linux `~/.local/state/quasnooze`, macOS `~/Library/Application Support/quasnooze`, Windows `%LOCALAPPDATA%\quasnooze`; a source checkout keeps `.env` and `data/` in the repo root. Delete that folder too if you want everything gone. `quasnooze export` writes one portable JSON backup first, if you want one.
 
 ## See it in action
 
@@ -194,7 +203,7 @@ Every number has a sample size, method, and reproduce command in [docs/RESULTS.m
 | Retrieval — Recall@1 / Recall@5 · MRR@5 | **0.93 / 1.00 · 1.00** | 7 answerable + 3 no-answer queries | `node scripts/evaluate-retrieval.js` |
 | Speech command accuracy — clean / accented / noisy / numbers-&-names | **100% / 75.0% / 75.0% / 70.0%** | 48 synthetic text utterances | `npm run speech` |
 | Physical-microphone acceptance — Windows host | **withheld — not yet run on hardware** | 0 spoken trials | `npm run speech:hardware` |
-| Full regression suite | **1869/1869 passed** | 189 test files, ~46 s | `node --test --test-concurrency=4` |
+| Full regression suite | **1875/1875 passed** | 190 test files, ~46 s | `node --test --test-concurrency=4` |
 
 Repository harness results, not production benchmarks. The conversation bench uses a mock model; speech scores use synthetic text, not microphone recordings. The fast-path latency figures describe the deterministic path only, not model or speech latency.
 
