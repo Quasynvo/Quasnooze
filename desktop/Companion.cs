@@ -1577,7 +1577,9 @@ public static class QuasnoozeCompanion {
                         double before = scroll.Current.VerticalScrollPercent;
                         if (!current() || !SameField(field, target)) break;
                         scroll.Scroll(ScrollAmount.NoAmount, value == "down" ? ScrollAmount.LargeIncrement : ScrollAmount.LargeDecrement);
-                        return before != scroll.Current.VerticalScrollPercent ? "Scrolled." : "Scroll movement was not confirmed.";
+                        double after = scroll.Current.VerticalScrollPercent;
+                        const double SCROLL_EPSILON = 0.0001;
+                        return Math.Abs(after - before) > SCROLL_EPSILON ? "Scrolled." : "Scroll movement was not confirmed.";
                     }
                 }
                 node = TreeWalker.ControlViewWalker.GetParent(node);
