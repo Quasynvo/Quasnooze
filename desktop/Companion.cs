@@ -1481,6 +1481,7 @@ public static class QuasnoozeCompanion {
         if (list.SelectedItem == null) return;
         var form = new Form { Text = "Quasnooze • Full reply", Width = 550, Height = 420, TopMost = true, StartPosition = FormStartPosition.CenterScreen };
         form.Controls.Add(new TextBox { Multiline = true, ReadOnly = true, Dock = DockStyle.Fill, ScrollBars = ScrollBars.Vertical, Font = Window.Font, Text = Convert.ToString(list.SelectedItem) });
+        form.FormClosed += (s, e) => form.Dispose();
         form.Show();
     }
     static CheckBox ComputerOnly;
