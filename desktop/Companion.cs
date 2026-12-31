@@ -1497,7 +1497,7 @@ public static class QuasnoozeCompanion {
         if (Working || Approval.Length != 0 || !Connected) return true;
         Working = true;
         StopRecognition(); StopSpeech();
-        if (spoken && !(confidence >= 0.75f)) {
+        if (spoken && confidence < 0.75f) {
             Reply("Please repeat the computer command more clearly.", true);
             return true;
         }
