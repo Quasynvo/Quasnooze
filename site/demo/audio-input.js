@@ -863,6 +863,54 @@ export const WAKE_DEFAULTS = Object.freeze({
 const WAKE_WORD = 'quasnooze';
 
 /**
+ * Strip recogniser-inserted non-speech annotations (`[inaudible]`,
+ * `(music playing)`, a bare `BLANK_AUDIO`) from heard text before wake
+ * matching, so an annotation word can never become part of the command tail
+ * and an annotations-only result is silence, not a command. Only known
+ * annotation wordings inside brackets/parentheses are removed — genuine
+ * bracketed dictation survives. Mirrors `stripNoiseAnnotations` in
+ * `src/voice/stream.js` (the local-STT path); keep the word lists in sync.
+ */
+const NOISE_ANNOTATION_WORDS = new Set([
+  'inaudible', 'music', 'music playing', 'musik', 'applause', 'laughter',
+  'laughing', 'cough', 'coughing', 'sigh', 'sighing', 'silence', 'noise',
+  'background noise', 'background music', 'blank audio', 'no speech',
+  'radio playing', 'tv playing', 'television playing', 'phone ringing',
+  'doorbell', 'thunder', 'rain', 'wind', 'static', 'beep', 'tone',
+]);
+
+export function cleanHeardTranscript(value) {
+  if (typeof value !== 'string') return '';
+  return value
+    .replace(/\[([^\]]*)\]|\(([^)]*)\)/g, (whole, bracketed, parenthesised) => {
+      const inner = (bracketed ?? parenthesised ?? '').toLowerCase().replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim();
+      return NOISE_ANNOTATION_WORDS.has(inner) ? ' ' : whole;
+    })
+    .replace(/\bblank[_ ]audio\b/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * True when a wake command tail carries no request — empty, or nothing but
+ * spoken filler ("hey quasnooze thanks", "hey quasnooze please"). Such a
+ * tail must open capture for the real utterance, not be sent to the model
+ * as a message. The set is closed and matched on the whole normalised tail:
+ * "set a timer please" is a command, "please" alone is not.
+ */
+const WAKE_FILLER_ONLY = new Set([
+  'um', 'uh', 'erm', 'please', 'thanks', 'thank you', 'okay', 'ok', 'like', 'well', 'so',
+]);
+
+export function isBareWakeCommand(command) {
+  const words = String(command ?? '').toLowerCase().replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!words) return true;
+  // Multi-word fillers ("thank you") collapse first so the check stays per-word.
+  const collapsed = words.replace(/\bthank you\b/g, 'thanks');
+  return collapsed.split(' ').filter(Boolean).every((word) => WAKE_FILLER_ONLY.has(word));
+}
+
+/**
  * Normalise a transcript for phrase matching.
  *
  * Only the words matter, so punctuation, case, extra whitespace, and the
@@ -915,7 +963,16 @@ export function parseWakePhrase(phrase = `hey ${WAKE_WORD}`) {
  * explicit `arm()` to leave that state. Every transition notifies, so the UI can
  * always answer "is it armed?" without polling a private flag.
  */
-export function createWakeGate({ phrase = 'hey quasnooze', armed = false, onChange = () => {}, now = () => Date.now() } = {}) {
+export function createWakeGate({ phrase = 'hey quasnooze', armed = false, blocked = null, onChange = () => {}, now = () => Date.now() } = {}) {
+  // `blocked` is an optional predicate the surface supplies (for example,
+  // "an approval is pending"). While it returns true the gate hears nothing:
+  // the wake phrase cannot open a command turn on top of a decision the user
+  // has not made yet. It is consulted on every transcript, never cached, and
+  // a blocked phrase does not consume the cooldown — the phrase can fire
+  // again the moment the block clears.
+  if (blocked !== null && typeof blocked !== 'function') {
+    throw new TypeError('createWakeGate: `blocked` must be a function or null.');
+  }
   const matcher = parseWakePhrase(phrase);
   let state = armed ? WAKE_STATES.IDLE : WAKE_STATES.OFF;
   let lastAt = null;
@@ -978,6 +1035,11 @@ export function createWakeGate({ phrase = 'hey quasnooze', armed = false, onChan
     hear(transcript, at = now()) {
       if (state !== WAKE_STATES.IDLE) {
         return { heard: false, state, reason: state === WAKE_STATES.OFF ? 'disarmed' : 'not-idle' };
+      }
+      // Hard block first: a pending approval (or any other surface block) means
+      // the phrase is not even matched, so nothing downstream can act on it.
+      if (blocked?.()) {
+        return { heard: false, state, reason: 'blocked' };
       }
       // Cooldown: a recogniser that repeats its final result must not re-fire.
       // Only forward time counts — a caller on a different clock (or a test with

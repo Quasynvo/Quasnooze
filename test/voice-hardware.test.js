@@ -172,7 +172,9 @@ test("a recorded run reports device, recognizer, room conditions and per-conditi
   // per-condition numbers, which is how we know the two reports are comparable.
   assert.equal(full.conditions.clean.commandAccuracy.value, 1);
   assert.equal(full.conditions.accented.commandAccuracy.value, 0.75);
-  assert.equal(full.conditions.noisy.commandAccuracy.value, 0.6667);
+  // 0.75 since edge-filler stripping landed in the fast-path normaliser
+  // ("um, … please" now routes instead of falling through); was 0.6667.
+  assert.equal(full.conditions.noisy.commandAccuracy.value, 0.75);
   assert.equal(full.conditions["numbers-names"].commandAccuracy.value, 0.7);
   for (const condition of CONDITIONS) {
     const row = full.conditions[condition];
@@ -351,7 +353,7 @@ test("README quotes the hardware numbers next to the synthetic ones, never inste
   // The synthetic row survives, unchanged — hardware never replaces it.
   assert.match(
     readme,
-    /\| Speech command accuracy — clean \/ accented \/ noisy \/ numbers-&-names \| \*\*100% \/ 75\.0% \/ 66\.7% \/ 70\.0%\*\* \| 48 synthetic text utterances \| `npm run speech` \|/,
+    /\| Speech command accuracy — clean \/ accented \/ noisy \/ numbers-&-names \| \*\*100% \/ 75\.0% \/ 75\.0% \/ 70\.0%\*\* \| 48 synthetic text utterances \| `npm run speech` \|/,
   );
   // The hardware line sits in the same table, honest about its state.
   assert.match(
@@ -379,7 +381,7 @@ test("docs/VOICE.md points at the hardware report and its withholding rules", as
 
 test("docs/RESULTS.md carries the hardware row next to the synthetic one", async () => {
   const results = await readFile(new URL("../docs/RESULTS.md", import.meta.url), "utf8");
-  assert.match(results, /\| 8 \| Speech command accuracy \(synthetic text hypotheses\) \| \*\*79\.2% overall, 9\.7% WER\*\*/);
+  assert.match(results, /\| 8 \| Speech command accuracy \(synthetic text hypotheses\) \| \*\*81\.25% overall, 9\.7% WER\*\*/);
   assert.match(results, /\| 9 \| Physical-microphone acceptance \(Windows host\) \| \*\*withheld — not yet run on hardware\*\* \| 0 spoken trials \|/);
   assert.match(results, /VOICE-HARDWARE-V1\.md/);
 });
