@@ -6,6 +6,7 @@ import { normalizeBrandEnv } from "../src/brand-config.js";
 import { parseSetupEnv, renderSetupEnv } from "../src/setup-env.js";
 import { resolveModelChoice, recommendOllamaModel, formatModelDownloadEstimate } from "../src/model-choice.js";
 import { checkVoice } from "../src/voice.js";
+import { detectCli } from "../src/cli-provider.js";
 /**
  * scripts/setup.js — the guided onboarding.
  *
@@ -269,6 +270,7 @@ async function setup() {
     [
       { label: "Ollama (local)", hint: "— private, free, recommended" },
       { label: "OpenAI-compatible API", hint: "— OpenAI, Groq, LM Studio, vLLM, OpenRouter" },
+      { label: "Subscription CLI brain", hint: "— bring your own Claude/Codex/Gemini login; no API key" },
       { label: "Mock brain", hint: "— no model, canned replies, just to try the plumbing" },
     ],
     values.LLM_PROVIDER === "openai" ? 1 : values.LLM_PROVIDER === "mock" ? 2 : 0
@@ -333,6 +335,21 @@ async function setup() {
     values.OPENAI_MODEL = await ask("Model", values.OPENAI_MODEL || "gpt-4o-mini");
     if (values.OPENAI_API_KEY) ok("key saved — Quasnooze will call this endpoint only when you talk to it");
     else warn("no key set — set OPENAI_API_KEY later or the brain will error");
+  } else if (provider.label.startsWith("Subscription")) {
+    const family = [
+      { id: "claude-code", label: "Claude Code", binary: "claude" },
+      { id: "codex", label: "Codex", binary: "codex" },
+      { id: "gemini-cli", label: "Gemini CLI", binary: "gemini" },
+      { id: "cursor-cli", label: "Cursor Agent CLI", binary: "cursor-agent" },
+      { id: "copilot-cli", label: "GitHub Copilot CLI", binary: "copilot" },
+    ];
+    const chosen = await choose("Which CLI is already signed in on this machine?", family.map((f) => ({ label: `${f.label} (${f.binary})` })), 0);
+    const pick = family.find((f) => chosen.label.startsWith(f.label)) || family[0];
+    values.LLM_PROVIDER = pick.id;
+    const found = await detectCli(pick.binary);
+    if (found.found) ok(`${pick.binary} found${found.version ? ` (${found.version})` : ""} — run \`${pick.binary}\` once to sign in if you have not already`);
+    else warn(`${pick.binary} is not on PATH yet — install it and sign in once; Quasnooze will happily wait`);
+    hint("Each turn is handed to that CLI on stdin; nothing goes anywhere else.");
   } else {
     values.LLM_PROVIDER = "mock";
     warn("mock brain selected: the plumbing works, the intelligence does not.");

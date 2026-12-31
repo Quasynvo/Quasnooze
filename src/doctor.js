@@ -264,7 +264,7 @@ export async function runDoctor({
 
   /* ── the brain: configured, then actually reachable ──────────────────── */
   const provider = cfg.llm.provider;
-  const model = provider === "openai" ? cfg.llm.openaiModel : provider === "mock" ? "mock" : cfg.llm.ollamaModel;
+  const model = provider === "openai" ? cfg.llm.openaiModel : provider === "cli" ? (cfg.llm.cliPreset?.id || "cli") : provider === "mock" ? "mock" : cfg.llm.ollamaModel;
   checks.push(check("brain", "Selected brain", STATUS.OK, `${provider} / ${model}`));
   // Selected model's digest/quantisation when the probe reported it, for the baseline.
   let modelInfo = null;

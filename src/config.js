@@ -118,6 +118,7 @@ export const config = Object.freeze({
     const resolved = resolveProvider((env.LLM_PROVIDER || "ollama").toLowerCase(), env);
     return {
     provider: resolved.transport,
+    cliPreset: resolved.transport === "cli" ? resolved.cliPreset : null,
     preset: resolved.preset,
     presetLabel: resolved.label,
     presetLocal: resolved.local,
