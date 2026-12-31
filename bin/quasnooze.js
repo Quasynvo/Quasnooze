@@ -67,6 +67,7 @@ ${c.coral("✦ quasnooze")} — local, private, yours
   ${c.bold("quasnooze storage")}         what is stored, how big, what is capped (stats --json)
   ${c.bold("quasnooze export")}          write everything Quasnooze knows to one JSON file
   ${c.bold("quasnooze cost")}            what the last 30 days of turns would have cost
+  ${c.bold("quasnooze usage")}           your declared plan vs this period's actual use (--json)
 
 Everything is configured in .env — no accounts, no cloud, no telemetry.
 `);
@@ -213,6 +214,12 @@ switch (command) {
   case "cost": {
     const { costReport } = await import("../src/cost.js");
     console.log(costReport({ days: Number(rest[0]) || 30, json: rest.includes("--json") }));
+    process.exit(0);
+  }
+
+  case "usage": {
+    const { usageReport } = await import("../src/cost.js");
+    console.log(usageReport({ json: rest.includes("--json") }));
     process.exit(0);
   }
 

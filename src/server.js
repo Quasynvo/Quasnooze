@@ -150,7 +150,7 @@ import { registerSender } from "./outbound.js";
 import { normalizeStages, stats as turnStats, record } from "./telemetry.js";
 import { capabilitySummary, listCapabilities } from "./capabilities.js";
 import { TELEMETRY_SCHEMA, previewTelemetryPayload } from "./telemetry-preview.js";
-import { costSummary, costLedger, spendState } from "./cost.js";
+import { costSummary, costLedger, spendState, planUsage } from "./cost.js";
 import { ctx as ctxWindow } from "./budget.js";
 import { createTurnStreamStore, normalizeIdempotencyKey, parseEventId } from "./event-stream.js";
 
@@ -552,6 +552,7 @@ async function handleApi(req, res, url) {
       ledger: costLedger({ limit: 50 }),
       summary: costSummary({ days: 30 }),
       spend: spendState({ limitUsd: config.spendCapUsd }),
+      planUsage: planUsage(),
     });
   }
 
