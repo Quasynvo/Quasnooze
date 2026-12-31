@@ -68,6 +68,7 @@ ${c.coral("✦ quasnooze")} — local, private, yours
   ${c.bold("quasnooze export")}          write everything Quasnooze knows to one JSON file
   ${c.bold("quasnooze cost")}            what the last 30 days of turns would have cost
   ${c.bold("quasnooze usage")}           your declared plan vs this period's actual use (--json)
+  ${c.bold("quasnooze egress")}          every host a byte can leave to, and what silences it
 
 Everything is configured in .env — no accounts, no cloud, no telemetry.
 `);
@@ -220,6 +221,13 @@ switch (command) {
   case "usage": {
     const { usageReport } = await import("../src/cost.js");
     console.log(usageReport({ json: rest.includes("--json") }));
+    process.exit(0);
+  }
+
+  case "egress": {
+    const { config } = await import("../src/config.js");
+    const { egressReport } = await import("../src/egress.js");
+    console.log(egressReport(config, process.env));
     process.exit(0);
   }
 
