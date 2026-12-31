@@ -495,7 +495,14 @@ function addSteps() {
   return el;
 }
 
+// Approvals currently on screen and unanswered. While any is pending the
+// "Hey Quasnooze" wake gate is hard-blocked (see createWakeGate's `blocked`):
+// a stray phrase — from the room, a recording, the reply itself — must never
+// open a new command turn while the user still owes a decision on this one.
+let pendingApprovals = 0;
+
 function addApproval(id, description, onAnswer, preview) {
+  pendingApprovals += 1;
   const isDestructive = preview?.action === "delete" || /permanently delete|destructive/i.test(`${description || ""} ${preview?.riskRationale || ""}`);
   const el = document.createElement("div");
   el.className = isDestructive ? "approval destructive" : "approval";
@@ -532,8 +539,16 @@ function addApproval(id, description, onAnswer, preview) {
   denyBtn.type = "button";
   denyBtn.className = "deny";
   denyBtn.textContent = "Deny";
-  const denyAction = () => { onAnswer(false); el.remove(); };
-  allowBtn.onclick = () => { onAnswer(true); el.remove(); };
+  let settled = false;
+  const settle = (allowed) => {
+    if (settled) return;
+    settled = true;
+    pendingApprovals = Math.max(0, pendingApprovals - 1);
+    onAnswer(allowed);
+    el.remove();
+  };
+  const denyAction = () => settle(false);
+  allowBtn.onclick = () => settle(true);
   denyBtn.onclick = denyAction;
   if (typeof el.addEventListener === "function") {
     el.addEventListener("keydown", (ev) => {
@@ -1144,6 +1159,9 @@ async function startGateSession() {
   const gate = lib.createWakeGate({
     phrase: wakePhrase,
     armed: true,
+    // Hard block while an approval card is unanswered (coucou-style wake
+    // filtering): the phrase is not matched at all until the user decides.
+    blocked: () => pendingApprovals > 0,
     onChange: (change) => paintGate(change.state, change),
   });
   const abort = new AbortController();
@@ -1163,11 +1181,15 @@ async function startGateSession() {
     // handles the transcript below, phrase match or not (issue #169).
     bargeIn("voice");
     for (let i = event.resultIndex; i < event.results.length; i++) {
-      const transcript = event.results[i][0].transcript;
+      // Annotations-only results are silence, never a command: strip known
+      // non-speech tags before matching so they cannot enter the command tail.
+      const transcript = lib.cleanHeardTranscript(event.results[i][0].transcript);
       const final = event.results[i].isFinal;
       const heard = gate.hear(transcript);
       if (heard.heard) {
-        if (heard.command.length > 2) {
+        // A filler-only tail ("hey quasnooze thanks") is still a bare phrase:
+        // open capture instead of sending the filler as a chat message.
+        if (heard.command.length > 2 && !lib.isBareWakeCommand(heard.command)) {
           // The whole request came with the trigger: no second utterance needed.
           $("input").value = heard.command;
           autoGrow();
@@ -1575,6 +1597,7 @@ function markInterrupted(source = "voice") {
   // The server denies a pending approval when the turn is cancelled, so the
   // card must not outlive the turn it belongs to.
   for (const card of $("thread").querySelectorAll(".approval")) card.remove();
+  pendingApprovals = 0;
   const note = document.createElement("div");
   note.className = "step";
   note.innerHTML = `<span>⏹</span><b>interrupted</b><span>${source === "voice"

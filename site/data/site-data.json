@@ -21,10 +21,10 @@
   },
   "benchmarks": {
     "suite": {
-      "tests": 1859,
-      "pass": 1856,
+      "tests": 1869,
+      "pass": 1866,
       "fail": 0,
-      "files": 188
+      "files": 189
     },
     "fastPath": {
       "corpus": 59,
@@ -62,11 +62,11 @@
     },
     "speech": {
       "utterances": 48,
-      "overall_accuracy": 0.7917,
+      "overall_accuracy": 0.8125,
       "wer": 0.0974,
       "clean": 1,
       "accented": 0.75,
-      "noisy": 0.6667,
+      "noisy": 0.75,
       "numbers_names": 0.7
     }
   },
