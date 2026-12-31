@@ -5,7 +5,7 @@
  * encryption key material (src/crypto-store.js, Keychain/DPAPI/libsecret
  * with a 0600-file fallback). The OWNER's secrets — the OpenAI key, the
  * Telegram/Discord/Slack tokens, the Matrix access token — sat in plain
- * .env. This module extends the same backends to those, opt-in:
+ * .env. The extension below covers those, opt-in:
  *
  *   QUASNOOZE_SECRET_STORE=on
  *

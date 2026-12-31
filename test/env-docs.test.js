@@ -55,6 +55,8 @@ test('desktop is enabled only by Windows process flag 1, with safety overrides',
     copyFileSync(join(root, 'src', 'brand-config.js'), join(fixture, 'src', 'brand-config.js'));
     copyFileSync(join(root, 'src', 'model-choice.js'), join(fixture, 'src', 'model-choice.js'));
     copyFileSync(join(root, 'src', 'providers.js'), join(fixture, 'src', 'providers.js'));
+    copyFileSync(join(root, 'src', 'secret-store.js'), join(fixture, 'src', 'secret-store.js'));
+    copyFileSync(join(root, 'src', 'cli-provider.js'), join(fixture, 'src', 'cli-provider.js'));
     writeFileSync(join(fixture, 'package.json'), '{"type":"module"}');
     writeFileSync(join(fixture, '.env'), 'PINCH_DESKTOP=1\nPINCH_HOST=0.0.0.0\nPINCH_AUTO_APPROVE=true\nPINCH_KEY=\n');
     const inspect = (platform, flag) => {
