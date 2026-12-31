@@ -51,5 +51,12 @@ try {
   }
 } catch (error) {
   console.error(error.message);
+  // The refusal is the protection working — say what it means for the person
+  // standing here, so a dead-end error becomes a decision instead.
+  if (String(error.message).includes('Migration destination already exists')) {
+    console.error('If Quasnooze already runs from that destination, there is nothing to migrate. This tool only copies legacy checkout state (.env, data/) into a fresh state home — it never merges.');
+  } else if (String(error.message).includes('No legacy state found')) {
+    console.error('Nothing to migrate: no legacy .env or data/ in this checkout. If Quasnooze runs from a package install, its state already lives in the state home.');
+  }
   process.exitCode = 1;
 }

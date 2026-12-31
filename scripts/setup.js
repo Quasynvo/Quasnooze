@@ -680,8 +680,11 @@ try {
 } catch (err) {
   if (err?.code === "PINCH_EOF") {
     console.log(`\n  ${C.gold("▲")} Input ended before setup finished — ${C.bold("nothing was written")}.`);
-    console.log(`    Re-run ${C.bold("npm run setup")} when you are ready.\n`);
-    process.exit(0);
+    console.log(`    Re-run ${C.bold(setupCommandHint(paths, ROOT))} when you are ready.\n`);
+    // Exit 1, not 0: setup did not complete, and anything scripting around it
+    // (a dotfiles installer, a CI bootstrap) must be able to tell. A human at
+    // a terminal reads the message above either way.
+    process.exit(1);
   }
   console.error(`\n${C.red("setup failed:")} ${err.message}\n`);
   process.exit(1);
