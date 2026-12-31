@@ -101,14 +101,6 @@ export const PROVIDER_PRESETS = Object.freeze({
   "gemini-cli": Object.freeze({ label: "Gemini CLI (subscription CLI)", transport: "cli", cliPreset: "gemini-cli", local: false }),
   "cursor-cli": Object.freeze({ label: "Cursor Agent CLI (subscription)", transport: "cli", cliPreset: "cursor-cli", local: false }),
   "copilot-cli": Object.freeze({ label: "GitHub Copilot CLI (subscription)", transport: "cli", cliPreset: "copilot-cli", local: false }),
-  // Subscription agent CLIs (#533): transport "cli" — the user's own
-  // installed `claude` / `codex` / `gemini` … answers via stdin. The
-  // machine is the vendor's, the maths is not: keys never leave their vault.
-  "claude-code": Object.freeze({ label: "Claude Code (subscription CLI)", transport: "cli", cliPreset: "claude-code", local: false }),
-  "codex": Object.freeze({ label: "Codex (subscription CLI)", transport: "cli", cliPreset: "codex", local: false }),
-  "gemini-cli": Object.freeze({ label: "Gemini CLI (subscription CLI)", transport: "cli", cliPreset: "gemini-cli", local: false }),
-  "cursor-cli": Object.freeze({ label: "Cursor Agent CLI (subscription)", transport: "cli", cliPreset: "cursor-cli", local: false }),
-  "copilot-cli": Object.freeze({ label: "GitHub Copilot CLI (subscription)", transport: "cli", cliPreset: "copilot-cli", local: false }),
   mock: Object.freeze({
     label: "Mock (offline demo/tests)", transport: "mock", local: true,
     baseUrl: "", keyEnv: null, defaultModel: "mock",
