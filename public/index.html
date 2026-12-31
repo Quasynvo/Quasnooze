@@ -255,13 +255,13 @@
   <aside class="sidebar" id="sidebar">
     <div class="brand">
       <span class="lob"><img class="quasnooze-mark" src="/brand/voice-engine.svg" width="28" height="28" alt=""></span>
-      <span>Quasnooze<small id="ownerLine">local assistant</small></span>
+      <span>Quasnooze<small id="ownerLine" data-i18n="ownerLine">local assistant</small></span>
     </div>
-    <button class="newbtn" id="newChat">＋ New chat</button>
+    <button class="newbtn" id="newChat" data-i18n="newChat">＋ New chat</button>
     <div class="sessions" id="sessions"></div>
     <div class="sidefoot">
-      <span class="chip"><span class="dot" id="liveDot"></span><span id="liveText">connecting…</span></span>
-      <button class="chip" type="button" id="openMemory" aria-label="Open memory, tasks and status">🧠 memory</button>
+      <span class="chip"><span class="dot" id="liveDot"></span><span id="liveText" data-i18n="live.connecting">connecting…</span></span>
+      <button class="chip" type="button" id="openMemory" data-i18n-attr="aria-label:mem.aria" aria-label="Open memory, tasks and status">🧠 memory</button>
       <button class="chip" type="button" id="closeSide" aria-label="Close sidebar">✕</button>
     </div>
   </aside>
@@ -274,16 +274,21 @@
         <div class="sub" id="brainLine">local · private · yours</div>
       </div>
       <div class="spacer"></div>
+      <select class="hbtn" id="uiLang" aria-label="Panel language" title="Panel language" style="width:auto;padding:0 8px;font-size:.75rem">
+        <option value="en">EN</option>
+        <option value="hi-IN">हिन्दी</option>
+        <option value="ta-IN">தமிழ்</option>
+      </select>
       <select class="hbtn" id="micLang" aria-label="Dictation language" title="Dictation language" style="width:auto;padding:0 8px;font-size:.75rem">
         <option value="en-IN">EN·IN</option>
         <option value="en-US">EN·US</option>
         <option value="ta-IN">தமிழ்</option>
         <option value="hi-IN">हिन्दी</option>
       </select>
-      <button class="hbtn" type="button" id="wakeToggle" aria-label="Toggle Hey Quasnooze wake listening" title="Listen for &quot;Hey Quasnooze&quot; while this page is open">👂</button>
-      <button class="hbtn" type="button" id="speakToggle" aria-label="Toggle spoken replies" title="Read replies aloud with an installed local voice" aria-pressed="false">🔈</button>
-      <button class="hbtn" type="button" id="memBtn" aria-label="Memory, tasks and status" title="Memory & status">🧠</button>
-      <button class="hbtn" type="button" id="tourBtn" aria-label="Show the panel tour" title="Panel tour — what everything here does">?</button>
+      <button class="hbtn" type="button" id="wakeToggle" data-i18n-attr="aria-label:wake.aria;title:wake.title" aria-label="Toggle Hey Quasnooze wake listening" title="Listen for &quot;Hey Quasnooze&quot; while this page is open">👂</button>
+      <button class="hbtn" type="button" id="speakToggle" data-i18n-attr="aria-label:speak.aria;title:speak.title" aria-label="Toggle spoken replies" title="Read replies aloud with an installed local voice" aria-pressed="false">🔈</button>
+      <button class="hbtn" type="button" id="memBtn" data-i18n-attr="aria-label:mem.aria;title:mem.title" aria-label="Memory, tasks and status" title="Memory & status">🧠</button>
+      <button class="hbtn" type="button" id="tourBtn" data-i18n-attr="aria-label:tour.aria;title:tour.title" aria-label="Show the panel tour" title="Panel tour — what everything here does">?</button>
     </header>
 
     <div class="log" id="log">
@@ -293,12 +298,12 @@
     <div class="composer">
       <div class="attachbar" id="attachbar" hidden></div>
       <div class="inner">
-        <button class="iconbtn" type="button" id="attach" aria-label="Attach a file, photo or PDF" title="Attach a file, photo or PDF">📎</button>
+        <button class="iconbtn" type="button" id="attach" data-i18n-attr="aria-label:attach.aria;title:attach.title" aria-label="Attach a file, photo or PDF" title="Attach a file, photo or PDF">📎</button>
         <input type="file" id="filepicker" multiple hidden
                accept=".txt,.md,.csv,.json,.log,.yaml,.yml,.js,.ts,.py,.sh,.sql,.html,.css,.xml,.pdf,.docx,image/*">
-        <button class="iconbtn" type="button" id="mic" aria-label="Talk to Quasnooze" title="Talk to Quasnooze">🎙️</button>
-        <textarea id="input" rows="1" aria-label="Message Quasnooze" placeholder="Message Quasnooze…  (or hold the mic and just talk)"></textarea>
-        <button class="iconbtn send" type="button" id="send" aria-label="Send message" title="Send">➤</button>
+        <button class="iconbtn" type="button" id="mic" data-i18n-attr="aria-label:mic.aria;title:mic.title" aria-label="Talk to Quasnooze" title="Talk to Quasnooze">🎙️</button>
+        <textarea id="input" rows="1" data-i18n-attr="aria-label:input.aria;placeholder:input.placeholder" aria-label="Message Quasnooze" placeholder="Message Quasnooze…  (or hold the mic and just talk)"></textarea>
+        <button class="iconbtn send" type="button" id="send" data-i18n-attr="aria-label:send.aria;title:send.title" aria-label="Send message" title="Send">➤</button>
       </div>
       <div class="hint">
         <span><kbd>Enter</kbd> send · <kbd>Shift</kbd>+<kbd>Enter</kbd> newline</span>
@@ -318,7 +323,7 @@
 <div class="wake-pill" id="wakePill"><i></i><span>listening for “Hey Quasnooze”…</span></div>
 <div class="toast" id="toast"></div>
 
-<div class="drawer" id="drawer" role="dialog" aria-modal="true" aria-label="Memory, tasks, reminders and status">
+<div class="drawer" id="drawer" role="dialog" aria-modal="true" data-i18n-attr="aria-label:drawer.aria" aria-label="Memory, tasks, reminders and status">
   <div class="scrim" id="scrim"></div>
   <div class="sheet">
     <h3>🧠 Memory, Tasks &amp; Status <span class="spacer"></span><button class="hbtn" type="button" id="closeDrawer" aria-label="Close memory and status">✕</button></h3>
@@ -374,6 +379,7 @@
 <script src="/approval-preview.js"></script>
 <script src="/speech-privacy.js"></script>
 <script src="/tour.js"></script>
+<script src="/ui-i18n.js"></script>
 <script>
 // The brand mark, inlined once so every use costs no extra request.
 const QUASNOOZE_MARK = '<img src="/brand/voice-engine.svg" width="28" height="28" alt="">';
