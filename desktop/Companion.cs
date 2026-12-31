@@ -1470,7 +1470,7 @@ public static class QuasnoozeCompanion {
         if (!AiEnabled) return false;
         if (Working || !Connected || Approval.Length != 0) return true;
         StopRecognition(); StopSpeech();
-        if (voice && !(confidence >= 0.75f)) { Reply("Please repeat your question.", true); return true; }
+        if (voice && confidence < 0.75f) { Reply("Please repeat your question.", true); return true; }
         AiNonce = Guid.NewGuid().ToString("N"); AiVoice = voice; Working = true;
         string selected = Convert.ToString(AiModels.SelectedItem);
         Phase("working", selected == "Auto" ? "Local AI comparing four drafts. Stop to cancel." : "Asking " + selected + " locally. Stop to cancel.");
