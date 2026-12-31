@@ -143,7 +143,7 @@ sum reported wrong (2+2=5)       contradicted  contradicted  ✓
 | 🏠 **Local by default** | Ollama on your own machine and local state by default; cloud providers are opt-in only. Try: “Remind me to call Priya in 15 minutes.” |
 | 💾 **Memory, tasks, documents** | Remembers facts, tracks tasks and reminders, and searches documents and past chats with citations. Try: “Find the travel policy in my documents.” |
 | ↩️ **Reversible file work** | Moves, renames, and trash operations are journalled, so an approved batch can be inspected and undone. |
-| 🔌 **Any model, MCP too** | Local (Ollama, LM Studio, llama.cpp, vLLM) or cloud providers, switchable in config; third-party MCP tools are approval-gated, and a standalone verifier MCP server ships as `quasnooze verify-mcp`. |
+| 🔌 **Any model, MCP too** | Local (Ollama, LM Studio, llama.cpp, vLLM) or cloud providers (OpenAI, Anthropic, OpenRouter, Groq, and more), switchable in config; third-party MCP tools are approval-gated, and a standalone verifier MCP server ships as `quasnooze verify-mcp`. |
 | 🎙️ **Optional voice and channels** | Windows voice preview (starts muted), plus Telegram, Discord, Slack, Matrix, and WhatsApp only if you connect them. |
 
 ## How it works
