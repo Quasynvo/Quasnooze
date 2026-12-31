@@ -40,6 +40,34 @@ LLM_PROVIDER=groq
 GROQ_API_KEY=gsk_…
 ```
 
+### OpenRouter attribution
+
+OpenRouter ranks apps by token usage, but only attributed usage counts:
+a request without an `HTTP-Referer` header shows up as "Unknown" and is
+never listed. So whenever the configured endpoint host is
+`openrouter.ai` — the `openrouter` preset, or a custom
+`OPENAI_BASE_URL` pointing there — Quasnooze sends OpenRouter's
+[app attribution headers](https://openrouter.ai/docs/app-attribution)
+on every chat request (and the doctor's `/models` probe):
+
+- `HTTP-Referer: https://quasynvo.github.io/Quasnooze/` — the app identity
+- `X-OpenRouter-Title: Quasnooze`
+- `X-OpenRouter-Categories: personal-agent,cli-agent`
+
+```env
+LLM_PROVIDER=openrouter
+OPENROUTER_API_KEY=sk-or-…
+# OPENROUTER_MODEL=openai/gpt-4o-mini   # optional; any provider-prefixed model works
+```
+
+The first attributed request creates Quasnooze's public app page
+([openrouter.ai/apps?url=…](https://openrouter.ai/apps?url=https%3A%2F%2Fquasynvo.github.io%2FQuasnooze%2F)),
+and real usage from every user choosing this preset is what moves it up
+the [personal-agent rankings](https://openrouter.ai/apps/category/productivity/personal-agent).
+The headers carry no prompt content and nothing beyond the normal
+`Authorization` header; no attribution headers are ever sent to any
+other provider.
+
 ## Images and vision models
 
 For local image turns, set `VISION_MODEL` to an installed, vision-capable Ollama

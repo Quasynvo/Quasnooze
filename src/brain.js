@@ -19,6 +19,7 @@ import { CODES, QuasError, classify, fromStatus, planFor } from "./failure.js";
 import { spendState } from "./cost.js";
 import { ResilientRouter } from "./router.js";
 import { sortToolsForStablePrefix } from "./prompt-cache.js";
+import { openRouterAttributionHeaders } from "./providers.js";
 
 
 /* ── Adaptive concurrency gate (#365) ────────────────────────────────────── */
@@ -433,7 +434,12 @@ const openai = {
       body.tool_choice = "auto";
     }
     const url = `${config.llm.openaiBaseUrl}/chat/completions`;
-    const headers = { authorization: `Bearer ${config.llm.openaiKey}` };
+    const headers = {
+      authorization: `Bearer ${config.llm.openaiKey}`,
+      // Empty unless the endpoint is OpenRouter, where attribution is
+      // what makes usage count as Quasnooze in OpenRouter's rankings.
+      ...openRouterAttributionHeaders(config.llm.openaiBaseUrl),
+    };
 
     if (!onDelta) {
       const out = await postJson(url, body, headers, undefined, signal);

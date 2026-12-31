@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { PROVIDER_PRESETS, resolveProvider, providerCatalogue, renderProviderCatalogue } from "../src/providers.js";
+import { readFileSync } from "node:fs";
+import {
+  PROVIDER_PRESETS, resolveProvider, providerCatalogue, renderProviderCatalogue,
+  OPENROUTER_APP_URL, openRouterAttributionHeaders, isOpenRouterBaseUrl,
+} from "../src/providers.js";
 import { matchFastIntent } from "../src/fast-path.js";
 
 test("every preset resolves to a known transport with an endpoint", () => {
@@ -48,6 +52,38 @@ test("the catalogue marks configuration without ever printing a key", () => {
   assert.equal(rows.find((r) => r.id === "openai").configured, false);
   assert.ok(!JSON.stringify(rows).includes("gsk_secret_value"));
   assert.ok(!renderProviderCatalogue(rows).includes("gsk_secret_value"));
+});
+
+test("OpenRouter attribution headers identify Quasnooze, only on OpenRouter hosts", () => {
+  const headers = openRouterAttributionHeaders("https://openrouter.ai/api/v1");
+  // HTTP-Referer is the required identity header: without it OpenRouter
+  // attributes usage to nobody and the app never enters the rankings.
+  assert.equal(headers["HTTP-Referer"], OPENROUTER_APP_URL);
+  assert.match(headers["HTTP-Referer"], /^https:\/\//);
+  assert.equal(headers["X-OpenRouter-Title"], "Quasnooze");
+  assert.match(headers["X-OpenRouter-Categories"], /\bpersonal-agent\b/);
+  assert.equal(isOpenRouterBaseUrl("https://openrouter.ai/api/v1"), true);
+
+  for (const url of [
+    "https://api.openai.com/v1",
+    "https://api.groq.com/openai/v1",
+    "https://openrouter.ai.evil.example/v1",
+    "https://notopenrouter.ai/v1",
+    "http://127.0.0.1:11434",
+    "not a url",
+    "",
+  ]) {
+    assert.deepEqual(openRouterAttributionHeaders(url), {}, url);
+    assert.equal(isOpenRouterBaseUrl(url), false, url);
+  }
+});
+
+test("both OpenAI-compatible call sites send OpenRouter attribution", () => {
+  // brain.chat is the token-spending path; doctor's /models probe is the only other one.
+  for (const path of ["../src/brain.js", "../src/doctor.js"]) {
+    const source = readFileSync(new URL(path, import.meta.url), "utf8");
+    assert.match(source, /openRouterAttributionHeaders\(/, path);
+  }
 });
 
 test("spoken digit groups are joined before the fast path routes them", () => {
