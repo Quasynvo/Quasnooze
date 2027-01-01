@@ -60,11 +60,6 @@ jobs:
         with:
           fail-on-severity: moderate
           comment-summary-in-pr: on-failure
-          # GHSA-rr9w-vmjp-9cg9 (pillow <= 13.0.0, ImageMath only): no patched
-          # release exists yet (advisory first_patched_version is null, checked
-          # 2027-01-01), and scripts/render_contributors.py never imports
-          # ImageMath. Remove this allowance when a fixed pillow ships.
-          allow-ghsas: GHSA-rr9w-vmjp-9cg9
 
   scorecard:
     name: OpenSSF Scorecard
