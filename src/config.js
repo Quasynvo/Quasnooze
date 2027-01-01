@@ -6,6 +6,7 @@
  */
 import { resolveStatePaths, assertNoLegacyState } from "./state-paths.js";
 import { resolveProvider } from "./providers.js";
+import { resolveSecret, SECRET_NAMES, secretStoreEnabled } from "./secret-store.js";
 import { normalizeBrandEnv } from "./brand-config.js";
 import { readFileSync, existsSync } from "node:fs";
 import { DEFAULT_OLLAMA_MODEL } from "./model-choice.js";
@@ -70,6 +71,22 @@ export function parseSummonKey(raw) {
 }
 
 const env = loadEnv();
+
+// #535: owner secrets may live in the OS credential store. Resolution is
+// env -> OS keystore -> .env, and only when QUASNOOZE_SECRET_STORE=on.
+// loadEnv already merged .env under process env, so env[name] is set when
+// either source has it; the keystore fills only the gaps, and an explicit
+// process-env value always wins (CI, tests, one-off overrides).
+if (secretStoreEnabled(env)) {
+  try {
+    const { dataDir: secretDataDir } = resolveStatePaths({ root: ROOT });
+    for (const name of SECRET_NAMES) {
+      if (env[name]) continue;
+      const r = resolveSecret(name, { env, dataDir: secretDataDir, fileValue: "" });
+      if (r.source === "keystore") env[name] = r.value;
+    }
+  } catch { /* store unavailable: .env posture stands, never a crash */ }
+}
 const statePaths = resolveStatePaths({ root: ROOT });
 const dataDir = env.PINCH_DATA || statePaths.dataDir;
 // Only the explicit Windows launcher enables the resident companion.
@@ -118,6 +135,7 @@ export const config = Object.freeze({
     const resolved = resolveProvider((env.LLM_PROVIDER || "ollama").toLowerCase(), env);
     return {
     provider: resolved.transport,
+    cliPreset: resolved.transport === "cli" ? resolved.cliPreset : null,
     preset: resolved.preset,
     presetLabel: resolved.label,
     presetLocal: resolved.local,

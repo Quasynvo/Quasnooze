@@ -67,6 +67,9 @@ ${c.coral("✦ quasnooze")} — local, private, yours
   ${c.bold("quasnooze storage")}         what is stored, how big, what is capped (stats --json)
   ${c.bold("quasnooze export")}          write everything Quasnooze knows to one JSON file
   ${c.bold("quasnooze cost")}            what the last 30 days of turns would have cost
+  ${c.bold("quasnooze usage")}           your declared plan vs this period's actual use (--json)
+  ${c.bold("quasnooze egress")}          every host a byte can leave to, and what silences it
+  ${c.bold("quasnooze secrets")}         OS credential store for owner keys: status | migrate
 
 Everything is configured in .env — no accounts, no cloud, no telemetry.
 `);
@@ -213,6 +216,40 @@ switch (command) {
   case "cost": {
     const { costReport } = await import("../src/cost.js");
     console.log(costReport({ days: Number(rest[0]) || 30, json: rest.includes("--json") }));
+    process.exit(0);
+  }
+
+  case "usage": {
+    const { usageReport } = await import("../src/cost.js");
+    console.log(usageReport({ json: rest.includes("--json") }));
+    process.exit(0);
+  }
+
+  case "secrets": {
+    const { SECRET_NAMES, secretStoreStatus, secretsStatusReport, setStoredSecret, readDotEnvValue } = await import("../src/secret-store.js");
+    const { resolveStatePaths } = await import("../src/state-paths.js");
+    const { ROOT } = await import("../src/config.js");
+    const paths = resolveStatePaths({ root: ROOT });
+    const sub = rest[0] || "status";
+    if (sub === "migrate") {
+      const results = [];
+      for (const name of SECRET_NAMES) {
+        const value = readDotEnvValue(paths.envPath, name);
+        if (!value) { results.push(`${name}: nothing in .env to migrate`); continue; }
+        const backend = setStoredSecret(name, value, { dataDir: paths.dataDir });
+        results.push(backend ? `${name}: stored (${backend}) — remove it from .env when ready` : `${name}: no OS credential store available on this platform; left in .env`);
+      }
+      console.log(results.join("\n"));
+    } else {
+      console.log(secretsStatusReport(secretStoreStatus({ env: process.env, dataDir: paths.dataDir, envPath: paths.envPath })));
+    }
+    process.exit(0);
+  }
+
+  case "egress": {
+    const { config } = await import("../src/config.js");
+    const { egressReport } = await import("../src/egress.js");
+    console.log(egressReport(config, process.env));
     process.exit(0);
   }
 

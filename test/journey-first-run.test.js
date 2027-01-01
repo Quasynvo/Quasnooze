@@ -152,6 +152,44 @@ test("doctor with no config yet reports Node, port, brain and paths — and exit
 
 /* ─────────────────── boot refusal on unsupported Node ───────────────────── */
 
+/** Copy a package-shaped tree (no .git) so state resolves under a temp HOME. */
+function copyPackageTree(home, scripts) {
+  const pkg = join(home, "pkg");
+  mkdirSync(join(pkg, "scripts"), { recursive: true });
+  cpSync(join(ROOT, "src"), join(pkg, "src"), { recursive: true });
+  for (const s of scripts) cpSync(join(ROOT, "scripts", s), join(pkg, "scripts", s));
+  cpSync(join(ROOT, "package.json"), join(pkg, "package.json"));
+  return pkg;
+}
+
+test("setup cut off by EOF exits non-zero and says nothing was written", async () => {
+  const home = mkdtempSync(join(tmpdir(), "quasnooze-journey-eof-"));
+  try {
+    const pkg = copyPackageTree(home, ["setup.js"]);
+    const { code, out } = await runNode(["scripts/setup.js"], { cwd: pkg, env: { HOME: home } });
+    assert.equal(code, 1, "an unfinished setup must not look like success to scripts");
+    assert.match(out, /nothing was written/);
+    assert.match(out, /quasnooze setup/);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("migrate-state explains the refusal instead of dead-ending", async () => {
+  const home = mkdtempSync(join(tmpdir(), "quasnooze-journey-migrate-"));
+  try {
+    const pkg = copyPackageTree(home, ["migrate-state.js"]);
+    // Destination (the package state home under this HOME) already exists.
+    mkdirSync(join(home, ".local", "state", "quasnooze"), { recursive: true });
+    const { code, out } = await runNode(["scripts/migrate-state.js"], { cwd: pkg, env: { HOME: home } });
+    assert.equal(code, 1);
+    assert.match(out, /Migration destination already exists; refusing to merge/);
+    assert.match(out, /nothing to migrate/);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test("booting on a below-minimum Node refuses with the reason and exit 1", async () => {
   const dir = mkdtempSync(join(tmpdir(), "quasnooze-node-shim-"));
   try {

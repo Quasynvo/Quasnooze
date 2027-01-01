@@ -47,6 +47,7 @@
     "evaluate:acceptance": "node scripts/evaluate-acceptance.js",
     "speculative:eval": "node scripts/evaluate-speculative.js",
     "evaluate:voice": "node scripts/evaluate-voice-scenarios.js",
+    "evaluate:all": "node scripts/evaluate-all.js",
     "validate:product": "node scripts/validate-product.js",
     "validate:windows": "node scripts/validate-windows.js",
     "soak": "node scripts/soak-beta.js",

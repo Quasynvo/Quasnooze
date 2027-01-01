@@ -119,6 +119,7 @@ function bootPanel({
   const context = createContext({
     console, document, window, PINCH_MARK: "<svg></svg>", QUASNOOZE_MARK: "<svg></svg>",
     localStorage: { getItem: (k) => (k === "pinch.speak" ? speak : null), setItem() {}, removeItem() {} },
+    sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
     location: { search: "", origin: "http://127.0.0.1:7777", pathname: "/" },
     navigator: { language: "en-IN" }, performance: { now: () => 0 },
     requestAnimationFrame: (f) => f(), setInterval() {}, setTimeout() {}, clearTimeout() {},
