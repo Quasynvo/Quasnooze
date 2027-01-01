@@ -378,3 +378,80 @@ test(
     },
   ),
 );
+
+/* ── #209: verified OS vocabulary over the real tools ─────────────────── */
+
+test("restore_window restores a minimised window by name and reports its handle", async () => {
+  const bridge = fakeBridge((payload) => {
+    if (payload.kind === "list_windows") return { windows: WINDOWS, count: WINDOWS.length };
+    if (payload.kind === "restore_window") {
+      assert.equal(payload.handle, "1001");
+      return { handle: "1001", title: "Home - Spotify", process: "Spotify.exe" };
+    }
+    throw new Error(`unexpected kind ${payload.kind}`);
+  });
+  desktop.attach(bridge);
+  try {
+    const result = await TOOL_MAP.get("restore_window").run({ name: "spotify" });
+    assert.equal(result.ok, true);
+    assert.match(result.output, /Restored window "Home - Spotify"/);
+    assert.equal(result.targetHandle, "1001");
+    assert.deepEqual(bridge.calls.map((c) => c.kind), ["list_windows", "restore_window"]);
+  } finally { desktop.detach(); }
+});
+
+test("focus_window attaches an undo descriptor naming the previously focused window", async () => {
+  const windows = WINDOWS.map((w) => ({ ...w, focused: w.handle === "1004" }));
+  const bridge = fakeBridge((payload) => {
+    if (payload.kind === "list_windows") return { windows, count: windows.length };
+    if (payload.kind === "focus_window") return { handle: "1001", title: "Home - Spotify", process: "Spotify.exe", focused: true };
+    throw new Error(`unexpected kind ${payload.kind}`);
+  });
+  desktop.attach(bridge);
+  try {
+    const result = await TOOL_MAP.get("focus_window").run({ name: "spotify" });
+    assert.equal(result.ok, true);
+    assert.equal(result.targetHandle, "1001");
+    assert.deepEqual(result.undo, { tool: "focus_window", args: { name: "Quasnooze - Visual Studio Code" } });
+  } finally { desktop.detach(); }
+});
+
+test("minimise_window attaches a restore undo; close_window is labelled non-reversible", async () => {
+  const bridge = fakeBridge((payload) => {
+    if (payload.kind === "list_windows") return { windows: WINDOWS, count: WINDOWS.length };
+    if (payload.kind === "minimise_window") return { handle: payload.handle, title: "Home - Spotify", process: "Spotify.exe" };
+    if (payload.kind === "close_window") return { handle: payload.handle, title: "notes - Notepad", process: "notepad.exe", closed: true };
+    throw new Error(`unexpected kind ${payload.kind}`);
+  });
+  desktop.attach(bridge);
+  try {
+    const min = await TOOL_MAP.get("minimise_window").run({ name: "spotify" });
+    assert.equal(min.ok, true);
+    assert.equal(min.targetHandle, "1001");
+    assert.deepEqual(min.undo, { tool: "restore_window", args: { name: "spotify" } });
+
+    const close = await TOOL_MAP.get("close_window").run({ name: "notes - notepad" });
+    assert.equal(close.ok, true);
+    assert.equal(close.closed, true);
+    assert.equal(close.undo, null);
+    assert.match(close.output, /cannot be undone/i);
+  } finally { desktop.detach(); }
+});
+
+test("type_text preparation refuses secret-shaped text before any native preview", async () => {
+  const bridge = fakeBridge(() => { throw new Error("preview must not be called for refused text"); });
+  desktop.attach(bridge);
+  try {
+    await assert.rejects(
+      () => TOOL_MAP.get("type_text").prepare({ text: "password=supersecretvalue" }),
+      /secret/i,
+    );
+    assert.equal(bridge.calls.length, 0);
+  } finally { desktop.detach(); }
+});
+
+test("the companion window list reports focused and minimized state for read-backs", () => {
+  const cs = readFileSync(new URL("../desktop/Companion.cs", import.meta.url), "utf8");
+  assert.match(cs, /info\["focused"\]/);
+  assert.match(cs, /info\["minimized"\]/);
+});

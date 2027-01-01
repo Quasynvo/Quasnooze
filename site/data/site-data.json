@@ -21,8 +21,8 @@
   },
   "benchmarks": {
     "suite": {
-      "tests": 2059,
-      "pass": 2056,
+      "tests": 2067,
+      "pass": 2064,
       "fail": 0,
       "skipped": 3,
       "files": 208

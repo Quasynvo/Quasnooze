@@ -248,6 +248,10 @@ export class DesktopRuntime {
       handle: String(w?.handle ?? ""),
       title: String(w?.title ?? "").slice(0, 200),
       process: String(w?.process ?? "").slice(0, 120),
+      // Read-back state for verified window ops (#209); undefined on old
+      // hosts so verifiers report "unknown" instead of a false contradiction.
+      focused: typeof w?.focused === "boolean" ? w.focused : undefined,
+      minimized: typeof w?.minimized === "boolean" ? w.minimized : undefined,
     })).filter((w) => w.handle && (w.title || w.process));
   }
   /**

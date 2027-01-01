@@ -44,6 +44,27 @@ import { classifyMacroStep, expandMacroName, macroCalls, matchMacroPhrase } from
 import { parseWorkflowCommand, createWorkflow, submitDesign, approveDesign, beginExecution, finishExecution,
   cancelWorkflow, activeWorkflowFor, loadWorkflow, renderPlan, WorkflowStoreError, WorkflowLimitError, LIMITS as WORKFLOW_LIMITS } from "./agent/workflow.js";
 import { verifyAction, describeVerification, CONTRADICTED as VERIFY_CONTRADICTED } from "./verify.js";
+
+/**
+ * Verification context with the real OS read-back seams (#209): the desktop
+ * bridge (window list) and the system clipboard reader. Loaded lazily into a
+ * cached module reference so turns that verify nothing OS-shaped pay nothing,
+ * and hosts without a companion simply report the read-back as unavailable
+ * (→ unverified) instead of breaking the turn.
+ */
+export async function verifyContext(ctx = {}) {
+  const desktop = await import("./desktop.js").then((m) => m.desktop).catch(() => null);
+  const { readSystemClipboard } = await import("./tools.js");
+  return {
+    ...ctx,
+    desktop: desktop && typeof desktop.listWindows === "function" ? { listWindows: (...a) => desktop.listWindows(...a) } : undefined,
+    readClipboard: async () => {
+      const res = await readSystemClipboard();
+      if (!res.ok) throw new Error(res.error || "clipboard unavailable");
+      return res.text;
+    },
+  };
+}
 import { createReceiptLedger, buildTurnPlan, auditReceiptClaims, buildReceiptCorrection,
   renderReceipts, summarizeTurn, MAX_CLAIM_CORRECTIONS } from "./agent/receipts.js";
 import { createTaskRecord, approveTaskPlan, beginTaskExecution, recordExecutionReceipt,
@@ -949,7 +970,7 @@ async function runAgentTurn({
         } catch (err) {
           fastResult = { ok: false, output: err instanceof SafePathError ? err.message : `Tool ${fast.name} threw: ${err.message}` };
         }
-        const fastVerification = await verifyAction(fast.name, fast.args, { sessionId, channel }, fastResult);
+        const fastVerification = await verifyAction(fast.name, fast.args, await verifyContext({ sessionId, channel }), fastResult);
         if (activeHarness) {
           const fastRaw = String(fastResult?.output ?? "");
           await activeHarness.afterTool(
@@ -1944,7 +1965,7 @@ async function runAgentTurn({
       // the model is allowed to describe what happened; a contradiction goes
       // into the tool message so the model must correct itself rather than
       // reporting an action that did not take effect.
-      const verification = await verifyAction(tool.name, call.arguments || {}, ctx, result);
+      const verification = await verifyAction(tool.name, call.arguments || {}, await verifyContext(ctx), result);
       if (verification) {
         onEvent({ type: "verification", name: tool.name, status: verification.status, detail: verification.detail });
       }

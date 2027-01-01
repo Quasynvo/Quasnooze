@@ -298,6 +298,52 @@ test("the happy path is verified, not merely allowed", async () => {
   }
 });
 
+/* ─────────────── OS actions (#209): read the world back or it didn't happen ─────────────── */
+
+test("OS window ops are verified against the window list, not the tool's claim", async () => {
+  const W = (handle, extra = {}) => ({ handle, title: `Win ${handle}`, process: "app.exe", ...extra });
+  const listCtx = (windows) => ({ desktop: { listWindows: async () => windows } });
+
+  // focus: actually frontmost → verified; claimed but not frontmost → contradicted
+  assert.equal((await verifyAction("focus_window", { name: "x" }, listCtx([W("2", { focused: true })]), { ok: true, targetHandle: "2" })).status, VERIFIED);
+  assert.equal((await verifyAction("focus_window", { name: "x" }, listCtx([W("2", { focused: false }), W("1", { focused: true })]), { ok: true, targetHandle: "2" })).status, CONTRADICTED);
+  // name fallback when the tool attached no handle
+  assert.equal((await verifyAction("focus_window", { name: "spotify" }, listCtx([{ handle: "7", title: "Home - Spotify", process: "Spotify.exe", focused: true }]), { ok: true })).status, VERIFIED);
+  // minimise / restore
+  assert.equal((await verifyAction("minimise_window", { name: "x" }, listCtx([W("2", { minimized: true })]), { ok: true, targetHandle: "2" })).status, VERIFIED);
+  assert.equal((await verifyAction("minimise_window", { name: "x" }, listCtx([W("2", { minimized: false })]), { ok: true, targetHandle: "2" })).status, CONTRADICTED);
+  assert.equal((await verifyAction("restore_window", { name: "x" }, listCtx([W("2", { minimized: false })]), { ok: true, targetHandle: "2" })).status, VERIFIED);
+  assert.equal((await verifyAction("restore_window", { name: "x" }, listCtx([W("2", { minimized: true })]), { ok: true, targetHandle: "2" })).status, CONTRADICTED);
+  // close: gone → verified; claimed gone but still listed → contradicted; honest still-open → verified
+  assert.equal((await verifyAction("close_window", { name: "x" }, listCtx([W("1")]), { ok: true, targetHandle: "2", closed: true })).status, VERIFIED);
+  assert.equal((await verifyAction("close_window", { name: "x" }, listCtx([W("2")]), { ok: true, targetHandle: "2", closed: true })).status, CONTRADICTED);
+  assert.equal((await verifyAction("close_window", { name: "x" }, listCtx([W("2")]), { ok: true, targetHandle: "2", closed: false })).status, VERIFIED);
+  // read-back unavailable → unverified, never verified
+  const noList = { desktop: { listWindows: async () => { throw new Error("companion gone"); } } };
+  assert.equal((await verifyAction("focus_window", { name: "x" }, noList, { ok: true, targetHandle: "2" })).status, UNVERIFIED);
+});
+
+test("launch_app and clipboard writes read the world back; type_text stays honestly unverified", async () => {
+  const { sha256Hex } = await import("../src/os-vocabulary.js");
+  const listCtx = (windows) => ({ desktop: { listWindows: async () => windows }, retryDelayMs: 0 });
+  const launched = { ok: true, launchedName: "calculator", launchedPath: "C:\\Windows\\System32\\calc.exe" };
+  assert.equal((await verifyAction("launch_app", { name: "calculator" }, listCtx([{ handle: "9", title: "Calculator", process: "calc.exe" }]), launched)).status, VERIFIED);
+  assert.equal((await verifyAction("launch_app", { name: "calculator" }, listCtx([{ handle: "1", title: "Other", process: "other.exe" }]), launched)).status, CONTRADICTED);
+
+  const text = "hello clipboard";
+  const clipResult = { ok: true, bytes: Buffer.byteLength(text, "utf8"), sha256: sha256Hex(text) };
+  assert.equal((await verifyAction("write_clipboard", { text }, { readClipboard: async () => text }, clipResult)).status, VERIFIED);
+  assert.equal((await verifyAction("write_clipboard", { text }, { readClipboard: async () => "something else entirely" }, clipResult)).status, CONTRADICTED);
+  assert.equal((await verifyAction("write_clipboard", { text }, { readClipboard: async () => { throw new Error("no clipboard"); } }, clipResult)).status, UNVERIFIED);
+  // Evidence carries counts and hash only — never clipboard content.
+  const verdict = await verifyAction("write_clipboard", { text }, { readClipboard: async () => text }, clipResult);
+  assert.equal(JSON.stringify(verdict.evidence).includes(text), false);
+
+  const typed = await verifyAction("type_text", { text: "hello" }, {}, { ok: true, sent: 5, keystrokes: 5 });
+  assert.equal(typed.status, UNVERIFIED);
+  assert.match(typed.detail, /cannot be read back/i);
+});
+
 test("a failed action is not verified at all", async () => {
   const verdict = await verifyAction("write_file", { path: "x", content: "y" }, {}, { ok: false, output: "boom" });
   assert.equal(verdict, null, "ok:false is already the honest record; there is nothing to read back");

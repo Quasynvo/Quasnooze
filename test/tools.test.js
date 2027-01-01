@@ -458,6 +458,36 @@ test("write_clipboard validates input bounds and writes exact text", async () =>
   }
 });
 
+test("write_clipboard refuses secret-shaped text and attaches an undo for the previous content", async () => {
+  let current = "previous clip";
+  setClipboardAdapterForTests({
+    read: async () => current,
+    write: async (next) => { const previous = current; current = next; return { ok: true, previousContent: previous }; },
+  });
+  try {
+    const secret = await TOOL_MAP.get("write_clipboard").run({ text: "password=supersecretvalue" });
+    assert.equal(secret.ok, false);
+    assert.match(secret.output, /secret/i);
+    assert.equal(current, "previous clip", "secret-shaped text must not be written");
+
+    const ok = await TOOL_MAP.get("write_clipboard").run({ text: "fresh text" });
+    assert.equal(ok.ok, true);
+    assert.equal(current, "fresh text");
+    assert.equal(ok.bytes, Buffer.byteLength("fresh text", "utf8"));
+    assert.match(ok.sha256, /^[a-f0-9]{64}$/);
+    assert.deepEqual(ok.undo, { tool: "write_clipboard", args: { text: "previous clip" } });
+
+    // Previous content that is itself secret-shaped is never retained for undo.
+    current = "api_key=supersecretvalue42";
+    const again = await TOOL_MAP.get("write_clipboard").run({ text: "another" });
+    assert.equal(again.ok, true);
+    assert.equal(again.undo, null);
+    assert.match(again.output, /not retained/i);
+  } finally {
+    clearClipboardStateForTests();
+  }
+});
+
 /* ── file actions: move, rename, trash, undo journal (#129 / laptop-05) ──
  *
  * The contract under test is the issue's acceptance list, one test per line:
