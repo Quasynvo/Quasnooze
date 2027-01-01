@@ -1829,15 +1829,14 @@ public static class QuasnoozeCompanion {
         Phase("speaking", spoken); Emit(new { type = "state", phase = "speaking" });
         Task.Run(() => {
             string error = null;
-            SoundPlayer player = null;
             try {
                 byte[] wav = FetchLoopbackWav(spoken);
                 if (!Object.ReferenceEquals(LoopbackPlaybackToken, token)) return;
-                player = new SoundPlayer(new MemoryStream(wav));
-                LoopbackPlayer = player;
-                player.PlaySync();
+                using (var player = new SoundPlayer(new MemoryStream(wav))) {
+                    LoopbackPlayer = player;
+                    player.PlaySync();
+                }
             } catch (Exception e) { error = e.Message; }
-            finally { if (player != null) { try { player.Dispose(); } catch (Exception) { } } }
             Post(() => {
                 if (!Object.ReferenceEquals(LoopbackPlaybackToken, token)) return;
                 LoopbackPlaybackToken = null; LoopbackPlayer = null;
