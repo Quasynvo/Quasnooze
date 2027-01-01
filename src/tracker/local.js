@@ -110,27 +110,32 @@ function ticketPath(root, id) {
  *   • The bytes are then read from that same descriptor, so what was measured
  *     is what is read.
  *
- * `O_NOFOLLOW` does not exist on Windows; there the identity check below is the
- * guard, and a symlink swapped in would still have to pass the `isFile` and
- * size checks against the opened handle.
+ * `O_NOFOLLOW` does not exist on Windows, where the open follows a link and the
+ * descriptor describes its target. There the name is checked after the open: it
+ * must not be a link, and must still be the same file as the descriptor.
  */
 function readBoundedSync(path, limit) {
   const noFollow = constants.O_NOFOLLOW ?? 0;
+  const refuseLink = () => {
+    throw new TrackerError(TRACKER_CODES.UNSAFE_PATH, `${path} is a symlink; tickets must be regular files.`);
+  };
   let fd;
   try {
     fd = openSync(path, constants.O_RDONLY | noFollow);
   } catch (error) {
+    // Without O_NOFOLLOW a dangling or directory link fails with some other code.
+    if (error?.code === 'ELOOP' || (!noFollow && lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink())) refuseLink();
     if (error?.code === 'ENOENT' || error?.code === 'ENOTDIR') return null;
-    if (error?.code === 'ELOOP') {
-      throw new TrackerError(TRACKER_CODES.UNSAFE_PATH, `${path} is a symlink; tickets must be regular files.`);
-    }
     throw error;
   }
   try {
     // Everything below describes the opened descriptor, never the path again.
     const opened = fstatSync(fd);
-    if (opened.isSymbolicLink()) {
-      throw new TrackerError(TRACKER_CODES.UNSAFE_PATH, `${path} is a symlink; tickets must be regular files.`);
+    if (opened.isSymbolicLink()) refuseLink();
+    if (!noFollow) {
+      const named = lstatSync(path, { bigint: true, throwIfNoEntry: false });
+      const held = fstatSync(fd, { bigint: true });
+      if (!named || named.isSymbolicLink() || named.dev !== held.dev || named.ino !== held.ino) refuseLink();
     }
     if (!opened.isFile()) {
       throw new TrackerError(TRACKER_CODES.INVALID, `${path} is not a regular file.`);

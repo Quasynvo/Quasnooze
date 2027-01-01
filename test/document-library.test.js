@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -130,5 +130,26 @@ test("validate-product.js rejects stale/mismatched installer reports", () => {
     assert.match(packCat.summary, /REJECTED/i);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("preview refuses a file reached through a linked folder", async () => {
+  const base = mkdtempSync(join(tmpdir(), "quas-lib-link-"));
+  const approved = join(base, "approved");
+  const outside = join(base, "outside");
+  mkdirSync(approved);
+  mkdirSync(outside);
+  writeFileSync(join(outside, "private.txt"), "outside the approved folder");
+  writeFileSync(join(approved, "own.txt"), "inside the approved folder");
+  // "junction" needs no special permission on Windows and is ignored elsewhere.
+  symlinkSync(outside, join(approved, "linked"), "junction");
+  let store;
+  const lib = createDocumentLibrary({ loadState: () => store, saveState: (s) => { store = s; } });
+  try {
+    await lib.addFolder({ path: approved });
+    assert.match((await lib.preview({ path: join(approved, "own.txt") })).content, /inside/);
+    await assert.rejects(lib.preview({ path: join(approved, "linked", "private.txt") }), /outside approved/);
+  } finally {
+    rmSync(base, { recursive: true, force: true });
   }
 });
