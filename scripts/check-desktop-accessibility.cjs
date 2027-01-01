@@ -122,7 +122,7 @@ catch { ({ chromium } = require('playwright-core')); }
     passed.push('named native help dialog: keyboard entry, focus containment, Escape and return');
 
     await page.locator('#modelButton').focus(); await page.keyboard.press('Space');
-    await page.getByRole('dialog', { name: 'Choose the real local model' }).waitFor();
+    await page.getByRole('dialog', { name: 'Choose a local model' }).waitFor();
     await page.waitForFunction(() => !document.getElementById('saveModel').disabled);
     assert.equal(await active(), 'modelSelect');
     await page.keyboard.press('Tab'); assert.equal(await active(), 'saveModel');

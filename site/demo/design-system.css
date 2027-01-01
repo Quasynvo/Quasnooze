@@ -1,11 +1,4 @@
-/* Quasnooze Unified Design System — Phase 7.6
- * Preserves the dark cosmic identity, delivers a complete WCAG 2.2 AA light theme,
- * zero-CLS shell reservation, voice-first empty state styling, consistent typography
- * & spacing, reliable skip links, collapsible app shell, keyboard-operable command
- * palette (Ctrl+K), tabbed drawer, and motion controls.
- * Zero external fonts or CDNs. 100% local-first.
- */
-
+/* Quasnooze shared styles */
 :root {
   /* Cosmic Dark (default) */
   --qz-bg: #090d1b;
@@ -43,7 +36,6 @@
   --qz-shadow: 0 12px 36px rgba(0, 0, 0, 0.35);
 }
 
-/* Complete Semantic Light Theme (WCAG 2.2 AA contrast >= 4.5:1 normal, >= 3:1 large) */
 html[data-theme="light"] {
   color-scheme: light;
   --qz-bg: #f4f6fa;
@@ -99,7 +91,6 @@ html[data-theme="light"] {
   --blue: #1d4ed8;
 }
 
-/* Base Light Theme surfaces & typography */
 html[data-theme="light"] body {
   background: var(--qz-bg) !important;
   color: var(--qz-text) !important;
@@ -183,7 +174,6 @@ html[data-theme="light"] .presence:before {
   opacity: 0.2 !important;
 }
 
-/* Light Theme interactive controls — buttons, links, nav, pills, tabs, chips */
 html[data-theme="light"] button,
 html[data-theme="light"] .btn,
 html[data-theme="light"] a.link,
@@ -252,7 +242,6 @@ html[data-theme="light"] .step-pill.done {
   border-color: #34d399 !important;
 }
 
-/* Light Theme Primary & Danger actions */
 html[data-theme="light"] button.primary,
 html[data-theme="light"] .primary,
 html[data-theme="light"] .btn.primary,
@@ -316,7 +305,6 @@ html[data-theme="light"] .btn:disabled {
   opacity: 0.72 !important;
 }
 
-/* Light Theme form controls, logs, code & tables */
 html[data-theme="light"] input,
 html[data-theme="light"] select,
 html[data-theme="light"] textarea,
@@ -411,7 +399,6 @@ html[data-theme="light"] .dropzone {
   border-color: var(--qz-line-strong) !important;
 }
 
-/* Light Theme notices, badges, messages, plan/sources/guard */
 html[data-theme="light"] .notice,
 html[data-theme="light"] .notice.warn,
 html[data-theme="light"] .warnbox,
@@ -510,7 +497,6 @@ html[data-theme="light"] .msg.user .who {
   border-color: #5eead4 !important;
 }
 
-/* Light Theme secondary text, metadata & links */
 html[data-theme="light"] .result,
 html[data-theme="light"] .card.accent p,
 html[data-theme="light"] .clock,
@@ -633,13 +619,11 @@ html[data-theme="light"] body[data-state="error"] .qz-state-pills [data-s="error
   border-color: var(--qz-accent) !important;
 }
 
-/* Unified focus visibility (WCAG 2.2 AA) */
 :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
   outline: 2px solid var(--qz-focus);
   outline-offset: 2px;
 }
 
-/* Zero-CLS reservation before deferred app-shell.js mounts #qzShellBar */
 body.qz-shell-reserve {
   padding-top: 48px;
 }
@@ -647,7 +631,6 @@ body.qz-shell-reserve > .app {
   height: calc(100dvh - 48px);
 }
 
-/* Accessible skip-to-content link */
 .qz-skip-link {
   position: fixed;
   left: 12px;
@@ -667,7 +650,6 @@ body.qz-shell-reserve > .app {
   top: 12px;
 }
 
-/* Coherent top application bar (sub-pages) */
 .qz-shell-bar {
   display: flex;
   align-items: center;
@@ -775,7 +757,6 @@ body.qz-shell-reserve > .app {
   display: none;
 }
 
-/* Voice-first centered empty state (voice.html) */
 .qz-voice-empty {
   margin: auto 0;
   padding: 28px 24px;
@@ -835,7 +816,6 @@ body.qz-shell-reserve > .app {
   display: none !important;
 }
 
-/* Command Deck cosmic polish & readable typography (Phase 7.5 / 7.6) */
 html[data-qz-page="desktop"] .rail {
   background: var(--qz-surface-rail);
 }
@@ -938,7 +918,6 @@ html[data-qz-page="desktop"] .presence {
   background: radial-gradient(ellipse at 50% 50%, #26395d66, transparent 70%), var(--qz-surface);
 }
 
-/* Ensure crisp dark-mode contrast on subtle helper text & placeholders across all pages */
 html:not([data-theme="light"]) input::placeholder,
 html:not([data-theme="light"]) textarea::placeholder,
 html:not([data-theme="light"]) ::placeholder {
@@ -969,7 +948,6 @@ html:not([data-theme="light"])[data-qz-page="index"] .composer {
   background: rgba(12, 18, 34, 0.92);
 }
 
-/* Expandable diagnostics area inside Command Deck */
 .qz-diagnostics {
   margin-top: 12px;
   border-top: 1px solid var(--qz-line);
@@ -985,7 +963,6 @@ html:not([data-theme="light"])[data-qz-page="index"] .composer {
   color: var(--qz-text);
 }
 
-/* Tabbed Memory / Tasks / Reminders / Status drawer (index.html) */
 .qz-drawer-tabs {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -1010,7 +987,6 @@ html:not([data-theme="light"])[data-qz-page="index"] .composer {
   display: none !important;
 }
 
-/* Voice state pills & quick navigation links (cosmic.html & voice.html) */
 .qz-state-pills {
   display: flex;
   flex-wrap: wrap;
@@ -1053,7 +1029,6 @@ body[data-state="error"] .qz-state-pills [data-s="error"] {
   text-decoration: underline;
 }
 
-/* Command palette dialog (Ctrl+K / Cmd+K) */
 .qz-palette {
   width: min(540px, 92vw);
   background: var(--qz-surface);
@@ -1239,4 +1214,18 @@ html[data-qz-page="index"] .drawer {
     padding: 5px 8px;
     font-size: 11.5px;
   }
+}
+
+/* Leave room for navigation on short displays and translated tab labels. */
+@media (max-width: 1020px) {
+  .qz-shell-bar.is-nav-open .qz-shell-nav {
+    max-height: 55dvh;
+    overflow-y: auto;
+    flex-basis: 100%;
+  }
+}
+.qz-drawer-tab { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 480px) {
+  .qz-drawer-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .qz-drawer-tab { min-height: 40px; }
 }

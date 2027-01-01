@@ -211,6 +211,13 @@ function mockApiRoute(page, origin, stateRef) {
     await deck.getByText('LOCAL SERVICE CONNECTED', { exact: true }).waitFor();
     assert.equal(await deck.locator('#micState').textContent(), 'OFF');
     assert.match(await deck.locator('#notice').textContent(), /not running/);
+    await deck.setViewportSize({ width: 375, height: 667 });
+    await deck.locator('#deckMenu').click();
+    assert.ok(await deck.locator('#historyLink').isVisible());
+    await deck.keyboard.press('Escape');
+    assert.equal(await deck.locator('#historyLink').isVisible(), false);
+    await deck.setViewportSize({ width: 1568, height: 1000 });
+    assert.ok(await deck.locator('#historyLink').isVisible());
     await deck.locator('#command').fill('what time is it');
     await deck.locator('#runButton').click();
     await deck.waitForFunction(() => (document.querySelector('#result')?.textContent || '').startsWith('It is'));
@@ -264,6 +271,20 @@ function mockApiRoute(page, origin, stateRef) {
         await chat.setViewportSize({ width, height: 900 });
         assert.equal(await chat.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `index.html horizontal overflow at ${width}`);
       }
+      await chat.locator('#burger').click();
+      await chat.locator('#openMemory').click();
+      assert.equal(await chat.evaluate(() => document.activeElement.id), 'tabMemory');
+      await chat.keyboard.press('ArrowLeft');
+      assert.equal(await chat.evaluate(() => document.activeElement.id), 'tabReminders');
+      await chat.keyboard.press('Escape');
+      assert.equal(await chat.evaluate(() => document.activeElement.id), 'burger');
+      assert.equal(await chat.locator('#sidebar').isVisible(), false);
+      await chat.locator('#qzNavToggle').click();
+      await chat.keyboard.press('Escape');
+      assert.equal(await chat.locator('#qzNavToggle').getAttribute('aria-expanded'), 'false');
+      await chat.setViewportSize({ width: 1280, height: 900 });
+      assert.equal(await chat.locator('#burger').isVisible(), false);
+      assert.ok(await chat.locator('#sidebar').isVisible());
       passed.push('index.html: tabbed memory/tasks/reminders/status drawer, XSS-safe rendering, 1280/768/390 layout');
     }
 
