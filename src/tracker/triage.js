@@ -203,7 +203,14 @@ export function createDraftTriagePipeline({
       if (unattended) {
         throw new TrackerError(TRACKER_CODES.NO_APPROVAL, "Publishing drafts is disabled in unattended mode.");
       }
-      assertWriteApproval(approval, "tracker_draft");
+      // Identity gate only: the token must be a genuine, unconsumed approval
+      // minted in-process. Tool/scope pinning belongs to the adapter — the
+      // local adapter pins its tool name, remote adapters pin origin, repo,
+      // operation and preview hash and consume single-use — so local and
+      // remote adapters see the same normalized draft and neither can be
+      // bypassed through this pipeline. The approval travels as the draft
+      // options argument, never inside the ticket payload.
+      assertWriteApproval(approval);
       if (!adapter || typeof adapter.draft !== "function") {
         throw new TrackerError(TRACKER_CODES.UNCONFIGURED, "A valid tracker adapter is required.");
       }
@@ -218,13 +225,15 @@ export function createDraftTriagePipeline({
         .filter(Boolean)
         .join("\n");
 
-      return adapter.draft({
-        id: target.id,
-        title: target.title,
-        body: bodyLines,
-        labels: [...target.labels],
-        approval,
-      });
+      return adapter.draft(
+        {
+          id: target.id,
+          title: target.title,
+          body: bodyLines,
+          labels: [...target.labels],
+        },
+        { approval },
+      );
     },
   };
 }
