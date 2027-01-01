@@ -114,6 +114,64 @@ a whole one.
 None. The contributor queue, roadmap bots and PR governance are repository
 workflows under `.github/`; this is a local runtime feature under `src/tracker/`.
 They share no code, and a test asserts the contributor workflow neither mentions
-these tools nor the feature switch. The remote GitHub/GitLab adapters are a
-separate, later roadmap item (`harness-11-tracker-remote`) and are not part of
-this one.
+these tools nor the feature switch.
+
+## Optional remote adapters (#189)
+
+The local tools above remain offline. GitHub and GitLab are separate,
+explicitly selected adapters in `src/tracker/github.js` and
+`src/tracker/gitlab.js` (also exported from `src/tracker/remote.js`). Construction
+is offline and requires `enabled: true`, an exact API `host`, and an exact
+`repo`; discovery suggestions never authorize a request. GitHub uses an API
+host such as `https://api.github.com`; GitLab accepts `https://gitlab.com` or
+an owner-approved self-hosted API base URL.
+
+Credentials are supplied by the caller or by `QUASNOOZE_GITHUB_TOKEN` /
+`QUASNOOZE_GITLAB_TOKEN`, never by tracker configuration or ticket text. Use a
+fine-grained token with only the required issue read/write permission. Requests
+use HTTPS (loopback HTTP is available only with `allowLoopbackForTests: true`
+for fake transports), `redirect: "manual"`, an exact-origin check, bounded
+pages, and bounded response reads. Redirects, cross-origin responses, malformed
+responses, and credential-shaped content are refused without echoing secrets.
+
+Every create, comment, or label change has a preview and a single-use approval
+bound to the session, origin, repository, target issue, operation, and preview
+SHA-256. Denied, unattended, mismatched, cross-repository, cross-issue, and
+replayed approvals make zero write requests:
+
+```js
+import { mintWriteApproval } from "./src/tracker/adapter.js";
+import { createGitHubTrackerAdapter } from "./src/tracker/github.js";
+
+const tracker = createGitHubTrackerAdapter({
+  enabled: true,
+  host: "https://api.github.com",
+  repo: "owner/repository",
+  token: process.env.QUASNOOZE_GITHUB_TOKEN,
+  sessionId: "owner-session",
+});
+const input = { title: "A draft", body: "Details", labels: ["triage"] };
+const preview = await tracker.draft({ ...input, previewOnly: true });
+const approval = mintWriteApproval({
+  tool: "tracker_draft",
+  sessionId: "owner-session",
+  origin: tracker.origin,
+  repo: tracker.repo,
+  operation: "draft",
+  previewSha256: preview.sha256,
+  target: preview.target ?? "",
+});
+const created = await tracker.draft({ ...input, preview, approval });
+```
+
+`comment()` and `setLabels()` (also `updateLabels()`) follow the same preview
+and approval contract and each send exactly one request. There is no bulk
+mutation, automatic pull-request creation, or silent fallback to another host
+or to local storage.
+
+For registry-based use, `configureRemote()` requires a single-use setup approval
+bound to the session, origin, and exact repository, and stores only provider,
+host, and repository. Call
+`registry.remoteAdapterFor(repoDir)`—or `adapterFor(repoDir, { remote: true })`—to
+explicitly select remote access. Ordinary `adapterFor()` calls remain local-only
+and cannot trigger remote egress.
