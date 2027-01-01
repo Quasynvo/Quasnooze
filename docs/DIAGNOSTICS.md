@@ -251,6 +251,26 @@ Mic returned to muted afterwards:    yes / no
 Anything surprising (no transcript, no prompt/response text):
 ```
 
+### First-answer timings (from `npm run first-answer`, #356)
+
+The guided local path prints three separate numbers — publish them separately,
+never averaged together, always with the device line it prints:
+
+```text
+Device (printed by the tool):             <platform/arch · CPU · RAM · node>
+Model / provider:                         ollama · <model>
+Download duration (cold, consented pull): <ms or "already installed (cached)">
+First response after download (cold):     <ms or n/a>
+First response on a cached model:         <ms or n/a>
+Attempts / verified-ready completions:    <n> / <n>
+```
+
+Cold means the model was downloaded in that run; cached means it was already
+installed. A run ending `backend-missing`, `download-declined`, `pull-failed`,
+`completion-failed` or `timeout` counts as an attempt without a completion —
+that is what makes a completion rate honest. Fields with no observation stay
+blank.
+
 If any field cannot be filled from an actual observation, it stays blank and the run
 does not count as the accepted first turn.
 

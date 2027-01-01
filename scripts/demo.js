@@ -12,4 +12,12 @@ process.env.QUASNOOZE_KEY = "";
 process.env.PINCH_KEY = ""; // demo only — never leave the panel open on a real LAN
 process.env.PINCH_WORKSPACE = process.env.PINCH_WORKSPACE || process.cwd();
 
+console.log(`
+  ┌─ CANNED DEMO ───────────────────────────────────────────────┐
+  │ The brain is a script, not a model — replies are pre-written │
+  │ so you can check the panel and permission flow anywhere.     │
+  │ For a first real local answer:  npm run first-answer         │
+  └──────────────────────────────────────────────────────────────┘
+`);
+
 await import("../src/index.js");

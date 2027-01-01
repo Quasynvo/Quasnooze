@@ -83,6 +83,8 @@ node bin/quasnooze.js
 
 The checkout has zero required runtime dependencies. For a no-model, canned-brain preview, use `npm run demo` instead. **Demo mode disables the panel key: keep it on localhost and do not expose it to a network.**
 
+**First real local answer:** when the canned demo has shown you the plumbing, `npm run first-answer` takes the short local-only path — it probes Ollama, asks before downloading the configured model (interrupted downloads resume), then requires one real completion whose reply is read back on screen before it reports ready. An already-installed model skips the download; a missing backend, a declined download, an interrupted pull, or a timeout each say so plainly, keep your settings for a retry, and never substitute a canned reply. `npm run setup -- --local` folds the same path into setup writing your `.env`. The timings it prints — download duration, first response cold vs. cached, with device details — are yours to publish in a filled record in [docs/DIAGNOSTICS.md](docs/DIAGNOSTICS.md).
+
 Later, `quasnooze update` checks npm for a newer published version and prints the exact upgrade command for how you installed — it runs only when you type it and installs nothing by itself. `quasnooze doctor` re-checks Node, the panel port, brain reachability and config paths, including before `.env` exists.
 
 ### Uninstall
@@ -204,7 +206,7 @@ Every number has a sample size, method, and reproduce command in [docs/RESULTS.m
 | Retrieval — Recall@1 / Recall@5 · MRR@5 | **0.93 / 1.00 · 1.00** | 7 answerable + 3 no-answer queries | `node scripts/evaluate-retrieval.js` |
 | Speech command accuracy — clean / accented / noisy / numbers-&-names | **100% / 75.0% / 75.0% / 70.0%** | 48 synthetic text utterances | `npm run speech` |
 | Physical-microphone acceptance — Windows host | **withheld — not yet run on hardware** | 0 spoken trials | `npm run speech:hardware` |
-| Full regression suite | **2016/2019 passed (3 skipped)** | 206 test files, ~46 s | `node --test --test-concurrency=4` |
+| Full regression suite | **2033/2036 passed (3 skipped)** | 207 test files, ~46 s | `node --test --test-concurrency=4` |
 
 Repository harness results, not production benchmarks. The conversation bench uses a mock model; speech scores use synthetic text, not microphone recordings. The fast-path latency figures describe the deterministic path only, not model or speech latency.
 

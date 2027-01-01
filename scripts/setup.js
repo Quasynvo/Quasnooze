@@ -7,10 +7,12 @@ import { parseSetupEnv, renderSetupEnv } from "../src/setup-env.js";
 import { resolveModelChoice, recommendOllamaModel, formatModelDownloadEstimate } from "../src/model-choice.js";
 import { checkVoice } from "../src/voice.js";
 import { detectCli } from "../src/cli-provider.js";
+import { runFirstAnswerFlow, ollamaCompletion, formatFirstAnswerReport, FIRST_ANSWER_STATUSES } from "../src/first-answer.js";
 /**
  * scripts/setup.js — the guided onboarding.
  *
  *   npm run setup          walk through everything, write .env, verify
+ *   npm run setup -- --local  short local-only path to a verified first answer (#356)
  *   npm run doctor         just verify (same code, no prompts)
  *
  * Design rules:
@@ -242,6 +244,55 @@ async function checkSlack(token) {
 }
 
 /* ──────────────────────────────── the wizard ───────────────────────────── */
+
+/**
+ * Atomic .env write shared by full and local setup: back up the previous
+ * file (0600), write to a sibling temp file, then rename over .env.
+ */
+function writeEnvFile(values) {
+  // Copy rather than check-then-copy: if there is no .env, ENOENT tells us so
+  // and there is nothing to back up. Same outcome, no race.
+  try {
+    const backup = `${ENV_PATH}.backup-${Date.now()}`;
+    copyFileSync(ENV_PATH, backup);
+    try { chmodSync(backup, 0o600); } catch { /* Windows ACLs handle ownership */ }
+    hint(`previous .env copied to ${basename(backup)}`);
+  } catch (err) {
+    if (err.code !== "ENOENT") hint(`could not back up the old .env: ${err.message}`);
+  }
+  mkdirSync(dirname(ENV_PATH), { recursive: true, mode: 0o700 });
+  const envTmp = `${ENV_PATH}.${process.pid}.tmp`;
+  try {
+    const fd = openSync(envTmp, "w", 0o600);
+    try {
+      try { fchmodSync(fd, 0o600); } catch { /* Windows ACLs handle ownership */ }
+      writeFileSync(fd, renderEnv(values), "utf8");
+    } finally {
+      closeSync(fd);
+    }
+    renameSync(envTmp, ENV_PATH);
+  } catch (err) {
+    try { unlinkSync(envTmp); } catch { /* best-effort tmp cleanup */ }
+    throw err;
+  }
+  console.log(`\n  ${C.green("✔")} wrote ${C.bold(".env")} (permissions: keep this file private)\n`);
+}
+
+/** Streamed `ollama pull` for the local path; rejects so the flow can report
+ *  an interrupted download instead of claiming success. */
+function pullOllamaModel(model) {
+  return new Promise((resolve, reject) => {
+    console.log(C.dim(`\n   streaming: ollama pull ${model}\n`));
+    const child = spawn("ollama", ["pull", model], { stdio: "inherit" });
+    child.on("error", (err) => reject(new Error(
+      `could not run \`ollama\` (${err.code || err.message}) — install it from https://ollama.com, then retry`,
+    )));
+    child.on("exit", (code) => {
+      if (code === 0) resolve();
+      else reject(new Error(`ollama pull exited with code ${code} — re-running resumes from the partial download`));
+    });
+  });
+}
 
 async function setup() {
   const existing = parseEnvFile(ENV_PATH);
@@ -541,32 +592,7 @@ async function setup() {
   values.QUASNOOZE_AUTO_APPROVE = autoApprove ? "true" : "false";
 
   /* ── write ───────────────────────────────────────────────────────────── */
-  // Copy rather than check-then-copy: if there is no .env, ENOENT tells us so
-  // and there is nothing to back up. Same outcome, no race.
-  try {
-    const backup = `${ENV_PATH}.backup-${Date.now()}`;
-    copyFileSync(ENV_PATH, backup);
-    try { chmodSync(backup, 0o600); } catch { /* Windows ACLs handle ownership */ }
-    hint(`previous .env copied to ${basename(backup)}`);
-  } catch (err) {
-    if (err.code !== "ENOENT") hint(`could not back up the old .env: ${err.message}`);
-  }
-  mkdirSync(dirname(ENV_PATH), { recursive: true, mode: 0o700 });
-  const envTmp = `${ENV_PATH}.${process.pid}.tmp`;
-  try {
-    const fd = openSync(envTmp, "w", 0o600);
-    try {
-      try { fchmodSync(fd, 0o600); } catch { /* Windows ACLs handle ownership */ }
-      writeFileSync(fd, renderEnv(values), "utf8");
-    } finally {
-      closeSync(fd);
-    }
-    renameSync(envTmp, ENV_PATH);
-  } catch (err) {
-    try { unlinkSync(envTmp); } catch { /* best-effort tmp cleanup */ }
-    throw err;
-  }
-  console.log(`\n  ${C.green("✔")} wrote ${C.bold(".env")} (permissions: keep this file private)\n`);
+  writeEnvFile(values);
 
   /* ── verify ──────────────────────────────────────────────────────────── */
   await doctor(values);
@@ -574,6 +600,94 @@ async function setup() {
 }
 
 /* ──────────────────────────────── doctor ───────────────────────────────── */
+
+/**
+ * The short local-only path (#356): no identity/channel/voice/lockdown
+ * prompts — a local brain, a consented download, and a verified first
+ * answer read back before "ready". Settings are written either way so a
+ * retry keeps them; a mock is never substituted.
+ */
+async function setupLocal() {
+  const existing = parseEnvFile(ENV_PATH);
+  const values = { ...existing };
+
+  console.log(C.coral(`
+   ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+      ✦  ${C.bold("Q U A S N O O Z E")} ${C.dim("setup --local")}
+   ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀`));
+  console.log(`
+   The short path to a first real local answer. Identity, chat apps,
+   voice and lockdown prompts are skipped — run full ${C.bold("npm run setup")}
+   any time to change them. Microphone and cloud stay off.
+   ${C.dim("Nothing is uploaded anywhere by this script.")}
+`);
+
+  // Identity defaults are kept silently so the local path stays short;
+  // existing .env values always win.
+  values.OWNER_NAME = values.OWNER_NAME || "friend";
+  values.OWNER_TIMEZONE = values.OWNER_TIMEZONE || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+
+  section("The brain (local only)", "Ollama on this machine — private, free, no key, no cloud.");
+  values.LLM_PROVIDER = "ollama";
+  values.OLLAMA_URL = await ask("Ollama URL", values.OLLAMA_URL || "http://127.0.0.1:11434");
+  const rec = recommendOllamaModel({ totalMemBytes: totalmem() });
+  hint(`Recommended for this machine: ${rec.model} (~${rec.approxDownloadGb} GB) — ${rec.reason}`);
+  const probe = await checkOllama(values.OLLAMA_URL);
+  if (probe.ok) {
+    ok(`Ollama is running — ${probe.models.length} model(s) installed`);
+    probe.models.forEach((name, index) => hint(`${index + 1}. ${name}`));
+    let selected = false;
+    while (!selected) {
+      try {
+        values.OLLAMA_MODEL = resolveModelChoice(
+          await ask("Model number or name", values.OLLAMA_MODEL || probe.models[0] || rec.model),
+          probe.models,
+          probe.models[0] || rec.model
+        );
+        selected = true;
+      } catch (err) { warn(err.message); }
+    }
+  } else {
+    warn(`Ollama is not reachable at ${values.OLLAMA_URL} (${probe.error})`);
+    hint("Install: https://ollama.com  →  then run `ollama serve` in another terminal.");
+    values.OLLAMA_MODEL = await ask("Model to use once it is running", values.OLLAMA_MODEL || rec.model);
+  }
+
+  const settings = { provider: "ollama", url: values.OLLAMA_URL, model: values.OLLAMA_MODEL };
+  const result = await runFirstAnswerFlow({
+    settings,
+    estimate: formatModelDownloadEstimate(settings.model, rec),
+    probe: () => checkOllama(settings.url),
+    confirmDownload: ({ model, estimate }) =>
+      confirm(`Download "${model}" now? (${estimate}; interrupted downloads resume)`, true),
+    pull: (model) => pullOllamaModel(model),
+    complete: (prompt, { signal } = {}) => ollamaCompletion({ url: settings.url, model: settings.model, prompt, signal }),
+    onEvent: (event) => {
+      if (event.type === "cached") ok(`"${event.model}" is already installed — no download`);
+      if (event.type === "completing") console.log(C.dim("   asking the model one real question …"));
+    },
+  });
+
+  // Local defaults for the skipped lockdown step: localhost-only panel,
+  // a generated key if none exists yet, approvals stay manual.
+  values.QUASNOOZE_HOST = values.QUASNOOZE_HOST || "127.0.0.1";
+  values.QUASNOOZE_PORT = values.QUASNOOZE_PORT || "7777";
+  if (!values.QUASNOOZE_KEY) values.QUASNOOZE_KEY = randomBytes(18).toString("hex");
+  if (values.QUASNOOZE_AUTO_APPROVE === undefined) values.QUASNOOZE_AUTO_APPROVE = "false";
+
+  writeEnvFile(values);
+
+  console.log("");
+  for (const line of formatFirstAnswerReport(result).split("\n")) console.log(`  ${line}`);
+  console.log("");
+
+  if (result.status === FIRST_ANSWER_STATUSES.READY) {
+    await doctor(values);
+    return true;
+  }
+  warn("Not ready yet — the settings above were saved, so a retry keeps them. Fix the step named in the report, then re-run `npm run first-answer` or `npm run setup -- --local`.");
+  return false;
+}
 
 async function doctor(values = parseEnvFile(ENV_PATH)) {
   section("Verifying", "Actually calls each service — no guesses.");
@@ -691,6 +805,11 @@ try {
     await doctor();
     rl.close();
     process.exit(0);
+  }
+  if (args.includes("--local")) {
+    const readyNow = await setupLocal();
+    rl.close();
+    process.exit(readyNow ? 0 : 1);
   }
   await setup();
   process.exit(0);
