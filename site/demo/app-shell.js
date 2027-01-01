@@ -119,9 +119,60 @@
     document.body.insertBefore(skip, document.body.firstChild);
   }
 
+  function safeSessionGet(key) {
+    try { return window.sessionStorage ? window.sessionStorage.getItem(key) : null; } catch { return null; }
+  }
+
+  function isPreviewOrDemo() {
+    if (document.documentElement.getAttribute("data-preview") === "true") return true;
+    try {
+      var params = new URLSearchParams(window.location.search || "");
+      if (params.get("demo") === "1") return true;
+    } catch { /* ignore */ }
+    return false;
+  }
+
+  function getPanelAuthKey() {
+    try {
+      var q = new URLSearchParams(window.location.search || "").get("key");
+      if (q) return q;
+    } catch { /* ignore */ }
+    return safeSessionGet("pinch.desktop.key") || safeGet("pinch.key") || "";
+  }
+
+  function buildAuthHeaders() {
+    var key = getPanelAuthKey();
+    return key ? { "x-quasnooze-key": key } : {};
+  }
+
+  function stripUntrustedText(value, maxLen) {
+    var clean = String(value == null ? "" : value)
+      .replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (maxLen && clean.length > maxLen) {
+      return clean.slice(0, maxLen - 1) + "…";
+    }
+    return clean;
+  }
+
+  function openSavedSession(sessionId) {
+    if (typeof globalThis.QuasnoozeOpenSession === "function") {
+      globalThis.QuasnoozeOpenSession(sessionId);
+      return;
+    }
+    window.location.href = "/index.html?session=" + encodeURIComponent(sessionId);
+  }
+
   var paletteLastFocus = null;
   var paletteActiveIndex = 0;
   var paletteShown = [];
+  var paletteSavedSessions = [];
+  var paletteSearchHits = [];
+  var paletteActiveQuery = "";
+  var paletteFetchController = null;
+  var paletteSearchController = null;
+  var paletteSearchTimer = null;
 
   function updatePaletteHighlight(listEl) {
     var items = listEl.querySelectorAll('[role="option"]');
@@ -175,8 +226,10 @@
     input.type = "search";
     input.id = "qzPaletteInput";
     input.className = "qz-palette-input";
-    input.placeholder = "Jump to page or toggle theme / motion...";
-    input.setAttribute("aria-label", "Filter pages and actions");
+    input.placeholder = isPreviewOrDemo()
+      ? "Jump to page or toggle theme / motion..."
+      : "Jump to page, saved conversation, or theme / motion...";
+    input.setAttribute("aria-label", "Filter pages, conversations, and actions");
     input.setAttribute("aria-controls", "qzPaletteList");
     input.setAttribute("autocomplete", "off");
 
@@ -190,12 +243,13 @@
     list.id = "qzPaletteList";
     list.className = "qz-palette-list";
     list.setAttribute("role", "listbox");
-    list.setAttribute("aria-label", "Matching pages and actions");
+    list.setAttribute("aria-label", "Matching pages, conversations, and actions");
 
-    var actions = ALL_NAV.map(function (it) {
+    var staticActions = ALL_NAV.map(function (it) {
       return {
         label: it.label,
         hint: it.hint,
+        searchText: (it.label + " " + it.hint).toLowerCase(),
         run: function () {
           closePalette(dlg);
           window.location.href = it.href;
@@ -205,28 +259,89 @@
       {
         label: "Toggle Light / Dark Theme",
         hint: "Appearance",
+        searchText: "toggle light / dark theme appearance",
         run: function () { toggleTheme(); closePalette(dlg); }
       },
       {
         label: "Toggle Reduce Motion",
         hint: "Accessibility",
+        searchText: "toggle reduce motion accessibility",
         run: function () { toggleMotion(); closePalette(dlg); }
       }
     ]);
 
-    function render(filterText) {
+    function buildConversationItems(q) {
+      if (isPreviewOrDemo()) return [];
+      var items = [];
+      var seen = new Set();
+
+      if (q) {
+        for (var i = 0; i < paletteSearchHits.length; i++) {
+          var hit = paletteSearchHits[i];
+          if (!hit || typeof hit.sessionId !== "string" || !hit.sessionId || seen.has(hit.sessionId)) continue;
+          seen.add(hit.sessionId);
+          var snippet = stripUntrustedText(hit.snippet, 90);
+          var safeId = stripUntrustedText(hit.sessionId, 48);
+          items.push({
+            label: snippet || safeId,
+            hint: "Conversation · " + safeId,
+            searchText: (snippet + " " + safeId).toLowerCase(),
+            run: (function (sid) {
+              return function () {
+                closePalette(dlg);
+                openSavedSession(sid);
+              };
+            })(hit.sessionId)
+          });
+        }
+      }
+
+      for (var j = 0; j < paletteSavedSessions.length; j++) {
+        var s = paletteSavedSessions[j];
+        if (!s || typeof s.id !== "string" || !s.id || seen.has(s.id)) continue;
+        var preview = stripUntrustedText(s.preview, 80);
+        var sidLabel = stripUntrustedText(s.id, 48);
+        var haystack = (preview + " " + sidLabel).toLowerCase();
+        if (q && haystack.indexOf(q) < 0) continue;
+        seen.add(s.id);
+        items.push({
+          label: preview && preview !== "—" ? preview : sidLabel,
+          hint: "Conversation · " + sidLabel,
+          searchText: haystack,
+          run: (function (sid) {
+            return function () {
+              closePalette(dlg);
+              openSavedSession(sid);
+            };
+          })(s.id)
+        });
+        if (!q && items.length >= 8) break;
+      }
+
+      return items;
+    }
+
+    function render(filterText, preserveIndex) {
       var q = String(filterText || "").trim().toLowerCase();
+      paletteActiveQuery = q;
       while (list.firstChild) list.removeChild(list.firstChild);
-      paletteShown = actions.filter(function (a) {
-        return !q || a.label.toLowerCase().indexOf(q) >= 0 || a.hint.toLowerCase().indexOf(q) >= 0;
+      var matchedStatic = staticActions.filter(function (a) {
+        return !q || a.searchText.indexOf(q) >= 0;
       });
-      paletteActiveIndex = 0;
+      var matchedSessions = buildConversationItems(q);
+      paletteShown = matchedStatic.concat(matchedSessions);
+
+      if (!preserveIndex || paletteActiveIndex >= paletteShown.length) {
+        paletteActiveIndex = 0;
+      }
 
       if (!paletteShown.length) {
         status.textContent = "0 matching results.";
         var empty = document.createElement("li");
         empty.className = "qz-palette-empty";
-        empty.textContent = "No matching pages or actions.";
+        empty.textContent = isPreviewOrDemo()
+          ? "No matching pages or actions."
+          : "No matching pages, conversations, or actions.";
         list.appendChild(empty);
         return;
       }
@@ -239,8 +354,8 @@
         btn.type = "button";
         btn.className = "qz-palette-item";
         btn.setAttribute("role", "option");
-        btn.setAttribute("aria-selected", idx === 0 ? "true" : "false");
-        if (idx === 0) btn.classList.add("is-active");
+        btn.setAttribute("aria-selected", idx === paletteActiveIndex ? "true" : "false");
+        if (idx === paletteActiveIndex) btn.classList.add("is-active");
         var lbl = document.createElement("span");
         lbl.textContent = a.label;
         var hnt = document.createElement("span");
@@ -257,7 +372,68 @@
       });
     }
 
-    input.addEventListener("input", function () { render(input.value); });
+    function scheduleHistorySearch(rawQuery) {
+      if (paletteSearchTimer) {
+        clearTimeout(paletteSearchTimer);
+        paletteSearchTimer = null;
+      }
+      if (paletteSearchController) {
+        paletteSearchController.abort();
+        paletteSearchController = null;
+      }
+      var q = String(rawQuery || "").trim();
+      if (!q || isPreviewOrDemo() || typeof globalThis.fetch !== "function") {
+        paletteSearchHits = [];
+        return;
+      }
+      var expected = q.toLowerCase();
+      paletteSearchTimer = setTimeout(function () {
+        paletteSearchTimer = null;
+        if (paletteActiveQuery !== expected) return;
+        var ctrl = typeof AbortController === "function" ? new AbortController() : null;
+        paletteSearchController = ctrl;
+        globalThis.fetch("/api/sessions?q=" + encodeURIComponent(q) + "&limit=8", {
+          headers: buildAuthHeaders(),
+          signal: ctrl ? ctrl.signal : undefined
+        })
+          .then(function (res) { return res && res.ok ? res.json() : []; })
+          .then(function (hits) {
+            if (paletteActiveQuery !== expected || !dlg.open) return;
+            paletteSearchHits = Array.isArray(hits) ? hits : [];
+            render(input.value, true);
+          })
+          .catch(function () { /* ignore aborted or offline errors */ });
+      }, 90);
+    }
+
+    input.addEventListener("input", function () {
+      paletteSearchHits = [];
+      render(input.value, false);
+      scheduleHistorySearch(input.value);
+    });
+
+    dlg._qzRefreshSessions = function () {
+      if (paletteFetchController) {
+        paletteFetchController.abort();
+        paletteFetchController = null;
+      }
+      paletteSavedSessions = [];
+      paletteSearchHits = [];
+      if (isPreviewOrDemo() || typeof globalThis.fetch !== "function") return;
+      var ctrl = typeof AbortController === "function" ? new AbortController() : null;
+      paletteFetchController = ctrl;
+      globalThis.fetch("/api/sessions", {
+        headers: buildAuthHeaders(),
+        signal: ctrl ? ctrl.signal : undefined
+      })
+        .then(function (res) { return res && res.ok ? res.json() : []; })
+        .then(function (rows) {
+          if (!dlg.open) return;
+          paletteSavedSessions = Array.isArray(rows) ? rows : [];
+          render(input.value, true);
+        })
+        .catch(function () { /* ignore aborted or offline errors */ });
+    };
 
     dlg.addEventListener("keydown", function (e) {
       if (e.key === "ArrowDown") {
@@ -282,6 +458,18 @@
     });
 
     dlg.addEventListener("close", function () {
+      if (paletteSearchTimer) {
+        clearTimeout(paletteSearchTimer);
+        paletteSearchTimer = null;
+      }
+      if (paletteFetchController) {
+        paletteFetchController.abort();
+        paletteFetchController = null;
+      }
+      if (paletteSearchController) {
+        paletteSearchController.abort();
+        paletteSearchController = null;
+      }
       restorePaletteFocus();
     });
 
@@ -289,7 +477,7 @@
       if (e.target === dlg) closePalette(dlg);
     });
 
-    render("");
+    render("", false);
     dlg.append(head, input, status, list);
     document.body.appendChild(dlg);
     return dlg;
@@ -311,6 +499,9 @@
         inp.value = "";
         inp.dispatchEvent(new Event("input"));
         inp.focus();
+      }
+      if (typeof dlg._qzRefreshSessions === "function") {
+        dlg._qzRefreshSessions();
       }
     }
   }
@@ -605,5 +796,12 @@
     parseSseFrame: parseSseFrame,
     reconnectDelayMs: reconnectDelayMs,
     streamWithReconnect: streamWithReconnect,
+  };
+
+  globalThis.QuasnoozePalette = {
+    openPalette: openPalette,
+    closePalette: closePalette,
+    buildPalette: buildPalette,
+    isPreviewOrDemo: isPreviewOrDemo,
   };
 })();

@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { buildRetentionPlan, retentionPolicies, renderRetentionPlan, RETENTION_CATEGORIES } from '../src/retention-plan.js';
+// The planner needs descriptor-based traversal and reports itself unavailable on Windows.
+const posixTest = process.platform === 'win32' ? test.skip : test;
 const NOW = Date.parse('2026-11-04T12:00:00Z'), DAY = 86_400_000;
 function fixture(fn) {
   const base = fs.mkdtempSync(join(tmpdir(), 'quas-retention-')), root = join(base, 'data');
@@ -27,7 +29,7 @@ function fixture(fn) {
 const plan = (root, opts = {}) => buildRetentionPlan({ dataDir: root, now: () => NOW, ...opts });
 const allPolicies = Object.fromEntries(RETENTION_CATEGORIES.map(name => [name, 30]));
 
-test('default policies are off; metadata-only counts separate all five categories', () => fixture(({ root }) => {
+posixTest('default policies are off; metadata-only counts separate all five categories', () => fixture(({ root }) => {
   const report = plan(root);
   assert.equal(report.status, 'complete');
   assert.deepEqual(Object.keys(report.categories), RETENTION_CATEGORIES);
@@ -46,7 +48,7 @@ test('default policies are off; metadata-only counts separate all five categorie
   assert.equal(report.exclusions['outside-inventory'], 4);
 }));
 
-test('injected clock and explicit ages identify old files but preserve aggregates/active telemetry', () => fixture(({ root }) => {
+posixTest('injected clock and explicit ages identify old files but preserve aggregates/active telemetry', () => fixture(({ root }) => {
   const report = plan(root, { policies: allPolicies });
   assert.equal(report.generatedAt, '2026-11-04T12:00:00.000Z');
   const sessions = report.categories.sessions;
@@ -88,7 +90,7 @@ function snapshot(root) {
   walk(root); return result;
 }
 
-test('zero application mutations and no file-content reads, even with enabled policies', () => fixture(({ root }) => {
+posixTest('zero application mutations and no file-content reads, even with enabled policies', () => fixture(({ root }) => {
   const before = snapshot(root), used = [];
   const allowed = new Set(['constants', 'openSync', 'closeSync', 'opendirSync', 'lstatSync']);
   const io = new Proxy(fs, { get(target, key) {
@@ -105,7 +107,7 @@ test('zero application mutations and no file-content reads, even with enabled po
   assert.ok(!used.includes('readFileSync'));
 }));
 
-test('symlinks, nested directories and unrecognized files are excluded without external traversal', () => fixture(({ base, root }) => {
+posixTest('symlinks, nested directories and unrecognized files are excluded without external traversal', () => fixture(({ base, root }) => {
   const external = join(base, 'outside'); fs.mkdirSync(external);
   fs.writeFileSync(join(external, 'outside-secret.json'), 'external-credential-canary');
   fs.symlinkSync(external, join(root, 'sessions', 'linked.json'));
@@ -126,7 +128,7 @@ test('symlinks, nested directories and unrecognized files are excluded without e
   assert.equal(plan(alias).status, 'unavailable');
 }));
 
-test('descriptor anchoring survives root and session path replacement', () => fixture(({ base, root }) => {
+posixTest('descriptor anchoring survives root and session path replacement', () => fixture(({ base, root }) => {
   const external = join(base, 'outside'); fs.mkdirSync(external);
   fs.writeFileSync(join(external, 'stolen.json'), 'external-secret');
   let swapped = false;
@@ -144,7 +146,7 @@ test('descriptor anchoring survives root and session path replacement', () => fi
   assert.equal(report.categories.memory.observedFiles, 1);
 }));
 
-test('entry/time limits, missing roots, access errors and unsupported traversal report honestly', () => fixture(({ base, root }) => {
+posixTest('entry/time limits, missing roots and access errors report honestly', () => fixture(({ base, root }) => {
   const bounded = plan(root, { maxEntries: 2 });
   assert.equal(bounded.scannedEntries, 2); assert.equal(bounded.truncated, true); assert.equal(bounded.status, 'partial');
   let tick = 0;
@@ -154,6 +156,9 @@ test('entry/time limits, missing roots, access errors and unsupported traversal 
   assert.ok(!fs.existsSync(join(base, 'missing')));
   const failed = plan(root, { io: { ...fs, lstatSync() { throw new Error('credential-canary EACCES'); } } });
   assert.equal(failed.status, 'partial'); assert.ok(!JSON.stringify(failed).includes('credential-canary'));
+}));
+
+test('unsupported traversal reports unavailable without touching files', () => fixture(({ root }) => {
   const unsupported = plan(root, { platform: 'win32', io: new Proxy({}, { get() { throw new Error('must not access files'); } }) });
   assert.equal(unsupported.status, 'unavailable');
   assert.equal(unsupported.exclusions['safe-descriptor-traversal-unavailable'], 1);
@@ -164,7 +169,7 @@ test('invalid options fail before filesystem access', () => {
   for (const options of [{ now: () => NaN }, { maxEntries: 0 }, { maxEntries: Infinity }, { maxDurationMs: Infinity }]) assert.throws(() => plan('/unused', options));
 });
 
-test('CLI uses explicit configured data path, emits no secrets, and rejects mutation options', () => fixture(({ root }) => {
+posixTest('CLI uses explicit configured data path, emits no secrets, and rejects mutation options', () => fixture(({ root }) => {
   const before = snapshot(root);
   const env = { ...process.env, PINCH_DATA: root, QUASNOOZE_DATA: root, PINCH_KEY: 'credential-canary', QUASNOOZE_KEY: 'credential-canary' };
   const raw = execFileSync(process.execPath, ['bin/quasnooze.js', 'retention-plan', '--json', '--sessions-days', '30'], { env, encoding: 'utf8' });
@@ -180,7 +185,7 @@ test('CLI uses explicit configured data path, emits no secrets, and rejects muta
 }));
 
 
-test('an opened session-directory descriptor cannot be redirected by replacement', () => fixture(({ base, root }) => {
+posixTest('an opened session-directory descriptor cannot be redirected by replacement', () => fixture(({ base, root }) => {
   const outside = join(base, 'outside'); fs.mkdirSync(outside);
   fs.writeFileSync(join(outside, 'external.json'), 'external-canary');
   let swapped = false;
@@ -199,7 +204,7 @@ test('an opened session-directory descriptor cannot be redirected by replacement
   assert.equal(report.categories.sessions.observedFiles, 4);
 }));
 
-test('CLI inherits the shared state-home resolver without creating state or saving policies', () => fixture(({ base, root }) => {
+posixTest('CLI inherits the shared state-home resolver without creating state or saving policies', () => fixture(({ base, root }) => {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('PINCH_') && !key.startsWith('QUASNOOZE_')));
   env.QUASNOOZE_STATE_HOME = base;
   const before = snapshot(base);

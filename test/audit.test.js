@@ -68,7 +68,8 @@ test("a symlink to a directory inside the workspace still works", () => {
 test("read_file does not leak a file through a workspace symlink", async () => {
   const link = join(sandbox, "etc-again");
   try {
-    symlinkSync("/etc", link);
+    // The target has to exist: a dangling link is refused with a different message.
+    symlinkSync(process.platform === "win32" ? process.env.SystemRoot : "/etc", link);
   } catch {
     return;
   }
@@ -206,7 +207,9 @@ test("childEnv strips credential-shaped variables", () => {
       assert.equal(env[key], undefined, `${key} leaked into the child environment`);
     }
     assert.equal(env.SAFE_SETTING, "visible");
-    assert.equal(env.PATH, process.env.PATH, "PATH must survive or nothing runs");
+    // Windows usually spells it "Path".
+    const pathKey = Object.keys(env).find((key) => key.toUpperCase() === "PATH");
+    assert.equal(env[pathKey], process.env.PATH, "PATH must survive or nothing runs");
     assert.equal(env.PINCH, "1", "children can tell they are inside Quasnooze");
   } finally {
     for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];

@@ -21,7 +21,8 @@ test('calculates per-area and total changes against the merge base, without exec
   put('assets/image.bin', Buffer.from([0, 1, 2]));
   git('add', '.'); git('commit', '-qm', 'base'); const base = git('rev-parse', 'HEAD');
   put('src/app.js', 'one\ntwo\nthree\n'); put('test/a.test.js', 'one\ntwo\n'); put('docs/guide.md', 'first\n');
-  put('src/odd\n| fake | 999%.js', '#!/bin/sh\ntouch EXECUTED\n');
+  // Windows cannot store a newline or a pipe in a name.
+  put(process.platform === 'win32' ? 'src/odd fake 999%.js' : 'src/odd\n| fake | 999%.js', '#!/bin/sh\ntouch EXECUTED\n');
   put('scripts/added.js', 'throw new Error("must not execute");\n');
   put('assets/image.bin', Buffer.from([0, 3, 4]));
   git('add', '.'); git('commit', '-qm', 'head'); const head = git('rev-parse', 'HEAD');

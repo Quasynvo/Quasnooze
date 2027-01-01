@@ -190,6 +190,33 @@ jobs:
           if git ls-files | grep -q "^data/"; then echo "data/ holds conversations; keep it out"; exit 1; fi
           echo "tree is clean of secrets and personal data"
 
+  test-windows:
+    name: Unit and agent tests (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "22"
+      - name: Unit and agent tests
+        shell: pwsh
+        run: |
+          npm test 2>&1 | Tee-Object -FilePath test-output.log
+          $code = $LASTEXITCODE
+          # Surface each failing test by name as a workflow annotation so it is
+          # visible on the PR without digging through the raw job log.
+          Select-String -Path test-output.log -Pattern "^not ok" | ForEach-Object {
+            Write-Output "::error::Windows suite failure: $($_.Line)"
+          }
+          exit $code
+        env:
+          # The runner's demo Postgres password is "root", which the redaction
+          # would then strip out of ordinary sentences.
+          PGPASSWORD: ""
+
   windows-desktop:
     name: Windows companion compile and contract tests
     runs-on: windows-latest

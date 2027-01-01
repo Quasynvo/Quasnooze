@@ -186,14 +186,18 @@ test("the ledger file is owner-only and written atomically", () => {
   const path = taskLedgerPath();
   const fd = openSync(path, "r");
   try {
-    const mode = fstatSync(fd).mode & 0o777;
-    assert.equal(mode, 0o600, `ledger file must be 0600, got ${mode.toString(8)}`);
+    // Windows reports synthetic mode bits, so only POSIX can check them.
+    if (process.platform !== "win32") {
+      const mode = fstatSync(fd).mode & 0o777;
+      assert.equal(mode, 0o600, `ledger file must be 0600, got ${mode.toString(8)}`);
+    }
     const doc = JSON.parse(readFileSync(fd, "utf8"));
     assert.equal(doc.version, TASK_LEDGER_VERSION);
     assert.ok(Array.isArray(doc.tasks));
   } finally {
     closeSync(fd);
   }
+  if (process.platform === "win32") return;
   const dirMode = statSync(process.env.PINCH_DATA).mode & 0o777;
   // The data dir is created 0700 by ensureData; at minimum it must not be world-readable.
   assert.ok((dirMode & 0o077) === 0, `data dir must not be group/world accessible, got ${dirMode.toString(8)}`);

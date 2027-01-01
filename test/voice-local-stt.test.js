@@ -13,7 +13,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 
 const {
   LOCAL_STT_CODES,
@@ -26,6 +26,8 @@ const providers = await import("../src/voice/providers.js");
 
 const root = mkdtempSync(join(tmpdir(), "pinch-local-stt-"));
 test.after(() => rmSync(root, { recursive: true, force: true }));
+// The fake engines are shebang scripts, which Windows cannot launch directly.
+const SHEBANG = { skip: process.platform === "win32" && "needs shebang scripts" };
 
 function fakeWhisper(dir) {
   const bin = join(dir, "whisper-cli");
@@ -98,7 +100,7 @@ function detectedWhisper(env = {}) {
 test("detection finds a configured binary + model; PATH lookup works for bare names", () => {
   const dir = mkdtempSync(join(root, "path-"));
   const pathBin = fakeWhisper(dir);
-  const found = findBinary("whisper-cli", { env: { PATH: `${dir}:/usr/bin:/bin` } });
+  const found = findBinary("whisper-cli", { env: { PATH: [dir, "/usr/bin", "/bin"].join(delimiter) } });
   assert.equal(found, pathBin);
   const detected = detectLocalEngine({ engine: "whisper-cpp-cli", binary: pathBin, model: fakeModel(dir) });
   assert.equal(detected.available, true);
@@ -199,7 +201,7 @@ test("stable prefix needs two agreeing hypotheses and never retracts", () => {
 
 /* ─────────────────────────────── streaming ─────────────────────────────── */
 
-test("streaming: ordered partials at cadence, one final, stablePrefix on partials, zero network", async () => {
+test("streaming: ordered partials at cadence, one final, stablePrefix on partials, zero network", SHEBANG, async () => {
   const { detected, env } = detectedWhisper({ FAKE_STT_TEXTS_JSON: '["the cat","the cat sat","the cat sat down"]' });
   const frames = Array.from({ length: 5 }, () => l16Frame(framePcm()));
 
@@ -227,7 +229,7 @@ test("streaming: ordered partials at cadence, one final, stablePrefix on partial
   assert.equal(result.events.filter((e) => e.type === "final").length, 1);
 });
 
-test("the final equals the whole-clip transcript over the same PCM (no WER regression by construction)", async () => {
+test("the final equals the whole-clip transcript over the same PCM (no WER regression by construction)", SHEBANG, async () => {
   const { detected, env } = detectedWhisper({ FAKE_STT_MODE: "length" });
   const frames = Array.from({ length: 4 }, (_, i) => l16Frame(Buffer.alloc(3200, i + 1)));
   const streamed = await transcribeLocalStream({ detected, frames, env });
@@ -236,7 +238,7 @@ test("the final equals the whole-clip transcript over the same PCM (no WER regre
   assert.match(whole, /^len-\d+$/);
 });
 
-test("sherpa-onnx fake engine transcribes via stdout JSON", async () => {
+test("sherpa-onnx fake engine transcribes via stdout JSON", SHEBANG, async () => {
   const dir = mkdtempSync(join(root, "sh-"));
   const detected = detectLocalEngine({ engine: "sherpa-onnx-cli", binary: fakeSherpa(dir), model: fakeSherpaModel(dir) });
   assert.equal(detected.available, true, detected.detail);
@@ -264,7 +266,7 @@ test("a missing binary mid-stream surfaces as typed events, not a hang", async (
   assert.equal(result.failure.code, LOCAL_STT_CODES.BINARY_MISSING);
 });
 
-test("a hung engine is killed at the deadline: typed timeout, bounded wall clock", async () => {
+test("a hung engine is killed at the deadline: typed timeout, bounded wall clock", SHEBANG, async () => {
   const { detected, env } = detectedWhisper({ FAKE_STT_SLEEP_MS: "60000" });
   // Single final frame; the engine sleeps forever and must be SIGKILLed.
   const pcm = Buffer.alloc(16000);
