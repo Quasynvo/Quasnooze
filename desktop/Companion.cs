@@ -480,14 +480,27 @@ public static class QuasnoozeWindows {
             map["explorer"] = Subpath(windows, "explorer.exe");
             map["file explorer"] = Subpath(windows, "explorer.exe");
         }
-        foreach (string pfRoot in new[] { Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86) }.Where(p => !String.IsNullOrEmpty(p))) {
-            string chrome = Subpath(Subpath(Subpath(pfRoot, "Google"), "Chrome"), "Application\\chrome.exe");
-            if (!File.Exists(chrome)) continue;
-            map["chrome"] = chrome;
-            map["google chrome"] = chrome;
-            break;
+        string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        string pfx86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+        string lad = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        AddIfExists(map, "chrome", Subpath(Subpath(Subpath(pf, "Google"), "Chrome"), "Application\\chrome.exe"), Subpath(Subpath(Subpath(pfx86, "Google"), "Chrome"), "Application\\chrome.exe"));
+        AddIfExists(map, "google chrome", Subpath(Subpath(Subpath(pf, "Google"), "Chrome"), "Application\\chrome.exe"), Subpath(Subpath(Subpath(pfx86, "Google"), "Chrome"), "Application\\chrome.exe"));
+        AddIfExists(map, "firefox", Subpath(Subpath(pf, "Mozilla Firefox"), "firefox.exe"), Subpath(Subpath(pfx86, "Mozilla Firefox"), "firefox.exe"));
+        AddIfExists(map, "vs code", Subpath(Subpath(pf, "Microsoft VS Code"), "Code.exe"), Subpath(Subpath(pfx86, "Microsoft VS Code"), "Code.exe"), Subpath(Subpath(Subpath(lad, "Programs"), "Microsoft VS Code"), "Code.exe"));
+        AddIfExists(map, "code", Subpath(Subpath(pf, "Microsoft VS Code"), "Code.exe"), Subpath(Subpath(pfx86, "Microsoft VS Code"), "Code.exe"), Subpath(Subpath(Subpath(lad, "Programs"), "Microsoft VS Code"), "Code.exe"));
+        AddIfExists(map, "vlc", Subpath(Subpath(pf, "VideoLAN"), "VLC\\vlc.exe"), Subpath(Subpath(pfx86, "VideoLAN"), "VLC\\vlc.exe"));
+        if (!String.IsNullOrEmpty(sys)) {
+            map["snipping tool"] = Subpath(sys, "SnippingTool.exe");
+            map["task manager"] = Subpath(sys, "taskmgr.exe");
         }
         return map;
+    }
+    // Registers the first candidate that actually exists on this machine, so
+    // the approved list only ever names launchable executables.
+    static void AddIfExists(Dictionary<string, string> map, string key, params string[] paths) {
+        foreach (string p in paths) {
+            if (!String.IsNullOrEmpty(p) && File.Exists(p)) { map[key] = p; return; }
+        }
     }
     // A launch key may only be a plain name: no path separators, no shell
     // metacharacters, no "..". It is used as a dictionary key, nothing else.
@@ -1171,7 +1184,8 @@ public static class QuasnoozeCompanion {
                         StartRecognition(true);
                         return;
                     }
-                    if (e.Result.Confidence < 0.65 || oneShot.Length > 2000) return;
+                    if (oneShot.Length > 2000) return;
+                    if (e.Result.Confidence < 0.65) { Reply("I didn't catch that clearly. Please repeat.", true); return; }
                     if (IsVoiceControlApprovalAttempt(oneShot)) {
                         SpeechStatus("rejected", "Wake phrase cannot approve sensitive actions. Click Allow in the desktop window instead.", oneShot, e.Result.Confidence);
                         return;
