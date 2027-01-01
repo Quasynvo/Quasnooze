@@ -89,8 +89,9 @@ the GitHub Release (using `--clobber` if the release already exists).
 
 ### Backfilling assets on an existing release
 
-`v1.0.0` was published before the asset jobs existed, so its release page
-has no installer. Run the workflow manually with that tag:
+`v1.0.0` was published before the asset jobs existed and was backfilled on
+2027-01-01. If an older release is still missing assets, run the workflow
+manually with its tag:
 
 ```bash
 gh workflow run release.yml -f tag=v1.0.0
@@ -103,6 +104,10 @@ Or use **Actions → release → Run workflow** and enter the tag. A manual run:
 - uploads them to the **existing** release with `--clobber`;
 - never creates a release and never publishes to npm when the tag already
   exists.
+
+A manual run updates assets only; it does not rewrite existing release notes.
+If the release predates the Windows download section, add it by hand after the
+upload.
 
 For a new release, push a `v*` tag as usual; that path creates the release
 and may publish npm when `NPM_PUBLISH=on`.
