@@ -41,6 +41,7 @@ import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { voiceHardwareBaseline } from "./evaluate-voice-hardware.js";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const BASELINE_PATH = join(ROOT, "test-fixtures", "bench", "v1", "baseline.json");
@@ -373,6 +374,22 @@ export function checkDocs(docs, measurement) {
  * Timing / non-reproducible rows: README.md and docs/RESULTS.md must publish
  * the same numbers, and the docs-only rows must at least still parse.
  */
+/**
+ * Voice-hardware report drift (#462): docs/VOICE-HARDWARE-V1.md must be the
+ * runner's own output over the sanitized fixture in
+ * test-fixtures/voice-hardware/v1/results.json. `bench:check` fails when the
+ * committed report is stale or missing, exactly like a drifted table number.
+ */
+export function voiceHardwareDrift(status) {
+  if (!status || typeof status !== "object") {
+    return ["voice-hardware: status unavailable — the hardware report baseline could not be read"];
+  }
+  if (status.baseline === "current") return [];
+  return [
+    `voice-hardware: docs/VOICE-HARDWARE-V1.md is ${status.baseline} — regenerate it with \`npm run speech:hardware\` and keep README.md and docs/RESULTS.md in step`,
+  ];
+}
+
 export function checkCrossDoc(docs) {
   const drift = [];
   for (const row of CROSS_ROWS) {
@@ -476,6 +493,7 @@ if (invokedDirectly) {
         : []),
       ...checkDocs(docs, effective),
       ...checkCrossDoc(docs),
+      ...(check ? voiceHardwareDrift(await voiceHardwareBaseline().catch(() => null)) : []),
     ];
 
     if (json && !check) {

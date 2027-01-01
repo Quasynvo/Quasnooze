@@ -678,6 +678,24 @@ the raw counts stay visible. Until a run is recorded the report reads
 placeholder score. Hardware numbers sit next to the synthetic ones in the
 README, never instead of them.
 
+**Run protocol (issue #462).** On a Windows 10/11 machine with a microphone:
+(1) `npm run desktop:voice-hardware -- --room quiet`, speaking **all 48 prompts
+in each room** — the corpus carries 10–14 utterances per condition, so a full
+pass is **at least eight trials per condition** per room and no row has to
+publish withheld. (2) `npm run desktop:voice-hardware -- --room kitchen-noise
+--wake 60` for the second room plus a full hour of ambient wake monitoring;
+the report then states **false accepts per hour** (withheld below 60 ambient
+minutes, raw counts always visible). (3) Record the tester-observed sweep in
+the results file's mute/release and accessibility rows: mute release, restart
+starts muted, no recognition during work or speech, quit releases the
+microphone, **page hidden releases the microphone**, plus the screen-reader
+and reduced-motion passes. (4) Regenerate with `npm run speech:hardware`,
+confirm with `--json` that every condition and room is reportable, then update
+the hardware rows in README.md and docs/RESULTS.md from withheld to the
+measured values, misses included — the suite fails until the three documents
+agree. Keep `results.json` sanitized throughout: recognized text only, never
+audio files or local paths; the suite asserts exactly that.
+
 ## Risk, read against [AUDIT.md](AUDIT.md)
 
 | Audit finding | Why this change does not reopen it |
