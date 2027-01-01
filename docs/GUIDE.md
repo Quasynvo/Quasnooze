@@ -54,6 +54,13 @@ table below before assuming it is on-device.
   (If you speak Tamil or Hindi, this is the single biggest usability upgrade — it was added for exactly that reason.)
   Browser speech recognition may send microphone audio to the browser vendor, depending on the
   browser and OS. The Windows voice host uses local System.Speech recognition instead.
+- **Hold-to-talk dictation (Windows desktop)** — hold **Right Alt** anywhere (changeable in the
+  companion's Settings to Left Alt / Right Ctrl / Left Ctrl, or a tap-to-toggle hands-free variant),
+  speak, and release: the words are pasted into whatever app you are typing in, with your previous
+  clipboard contents restored afterwards. **Esc** cancels mid-hold (nothing pasted, no audio kept),
+  quick taps and AltGr combinations still behave normally, and dictation never starts while an
+  approval is waiting on the panel. It runs on the built-in local speech engine; research details in
+  [the desktop guide](DESKTOP.md#daily-use).
 - **Spoken replies** — tap 🔈 once to opt in. The panel reads completed answers aloud with an
   installed local voice (`localService=true`), queued so it never talks over itself. No
   `WHISPER_URL`, server TTS endpoint or cloud account is involved. A network-only voice is

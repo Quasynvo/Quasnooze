@@ -116,7 +116,12 @@ function checkPackage(pack) {
   // 1,189,056; delta +3,190 compressed after comment trims). The budget
   // rises to 1 MiB + 144 KiB (1,195,904 bytes) with that measurement
   // recorded here; beyond this, trim.
-  assert.ok(pack.size > 0 && pack.size < 1_195_904, `tarball is ${pack.size} bytes`);
+  // #532 (system-wide hold-to-talk dictation: WH_KEYBOARD_LL hook,
+  // clipboard-swap paste with restore, hold-key settings) measured
+  // 1,198,119 bytes packed (main 12b1362: 1,192,246; delta +5,873
+  // compressed after comment trims). The budget rises to 1 MiB + 148 KiB
+  // (1,200,128 bytes) with that measurement recorded here; beyond this, trim.
+  assert.ok(pack.size > 0 && pack.size < 1_200_128, `tarball is ${pack.size} bytes`);
   const paths = pack.files.map(file => file.path);
   for (const path of paths) {
     assert.ok(!/(^|\/)(data|test|\.github)(\/|$)/.test(path), `local/development state bundled: ${path}`);

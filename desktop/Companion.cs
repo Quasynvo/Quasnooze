@@ -194,7 +194,24 @@ public static class QuasnoozeTyping {
     // Called directly on the console-reader thread: the UI thread is busy sending.
     public static void Abort(string id) { if (!String.IsNullOrEmpty(id)) AbortId = id; }
 
-    static void RefuseCredentialField() {
+    static INPUT KeyInput(uint vk, bool up) {
+        bool extended = vk == 0xA0 || vk == 0xA1 || vk == 0xA2 || vk == 0xA3 || vk == 0xA4 || vk == 0xA5 || vk == 0xA6 || vk == 0xA7;
+        return new INPUT {
+            type = INPUT_KEYBOARD,
+            U = new InputUnion { ki = new KEYBDINPUT { wVk = (ushort)vk, dwFlags = (up ? KEYEVENTF_KEYUP : 0u) | (extended ? 0x0001u : 0u) }
+        };
+    }
+    public static void KeyDown(uint vk) { var i = new[] { KeyInput(vk, false) }; SendInput(1, i, Marshal.SizeOf(typeof(INPUT))); }
+    public static void KeyUp(uint vk) { var i = new[] { KeyInput(vk, true) }; SendInput(1, i, Marshal.SizeOf(typeof(INPUT))); }
+    public static void TapKey(uint vk) { KeyDown(vk); KeyUp(vk); }
+    // Synthetic Ctrl+V for hold-to-talk paste (#532). The caller owns the
+    // credential-field refusal and the clipboard swap around this.
+    public static void SendControlV() {
+        var inputs = new[] { KeyInput(0xA2, false), KeyInput((uint)Keys.V, false), KeyInput((uint)Keys.V, true), KeyInput(0xA2, true) };
+        SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(INPUT)));
+    }
+
+    public static void RefuseCredentialField() {
         try {
             var field = AutomationElement.FocusedElement;
             if (field == null) throw new QuasnoozeWindows.OsFailure("FIELD_UNKNOWN", "The focused field could not be inspected. Nothing was typed.");
@@ -1167,6 +1184,15 @@ public static class QuasnoozeCompanion {
     [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr h, int id, uint modifiers, uint key);
     [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr h);
     [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr h, int id);
+    // Hold-to-talk (#532): WH_KEYBOARD_LL is the only hook that distinguishes
+    // left/right modifiers (RegisterHotKey cannot). The callback stays
+    // allocation-light; all state changes are Posted to the UI thread.
+    [DllImport("user32.dll", SetLastError = true)] static extern IntPtr SetWindowsHookEx(int idHook, LowLevelKeyboardProc lpfn, IntPtr hMod, uint dwThreadId);
+    [DllImport("user32.dll", SetLastError = true)] static extern bool UnhookWindowsHookEx(IntPtr hhk);
+    [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr hhk, int nCode, IntPtr wParam, IntPtr lParam);
+    delegate IntPtr LowLevelKeyboardProc(int nCode, IntPtr wParam, IntPtr lParam);
+    [StructLayout(LayoutKind.Sequential)]
+    struct KbdLlHookStruct { public uint vkCode; public uint scanCode; public uint flags; public uint time; public UIntPtr dwExtraInfo; }
     sealed class CompanionResources : IDisposable {
         public SpeechSynthesizer Speaker;
         public Icon BrandIcon;
@@ -1195,7 +1221,10 @@ public static class QuasnoozeCompanion {
     static Label ShortcutHint;
     static Label ChatDraft;
     static Form SettingsWindow;
-    static Label SettingsVoiceLabel, SettingsWakeLabel, SettingsModelLabel, SettingsMicLabel;
+    static Label SettingsVoiceLabel, SettingsWakeLabel, SettingsModelLabel, SettingsMicLabel, SettingsDictationLabel;
+    static ComboBox HoldKeyPicker;
+    static CheckBox HoldToggleCheck;
+    static bool HoldPopulating;
     static ComboBox MicPicker;
     static bool MicPopulating;
     static string BrainProvider = "—", BrainModel = "—", BrainLocal = "";
@@ -1230,6 +1259,36 @@ public static class QuasnoozeCompanion {
     // WASAPI instead (see QuasnoozeMicCapture).
     static string SelectedMicId = "";
     static string SelectedMicName = "";
+    // Hold-to-talk dictation (#532): configurable hold key (L/R modifiers are
+    // distinct), hold-or-toggle mode, persisted in dictation-key.txt.
+    const uint VK_LCONTROL = 0xA2, VK_RCONTROL = 0xA3, VK_LMENU = 0xA4, VK_RMENU = 0xA5, VK_ESCAPE = 0x1B;
+    static string HoldKeyName = "right-alt";
+    static string HoldKeyMode = "hold";
+    static bool HoldDictation, HoldFinishing, HoldCancelled;
+    static readonly StringBuilder HoldText = new StringBuilder();
+    static DateTime HoldEngagedAt = DateTime.MinValue;
+    static System.Windows.Forms.Timer HoldTimer;
+    static IntPtr HoldHookHandle = IntPtr.Zero;
+    static LowLevelKeyboardProc HoldHookProc;
+    // Hook-thread mirror of the physical key state for the current press.
+    static volatile bool HookPhysicalDown, HookSwallowed, HookPending, HookEngaged, HookCombo, HookPlainRefused;
+    static int HoldVkFor(string name) {
+        if (name == "left-alt") return 0xA4;
+        if (name == "right-control") return 0xA3;
+        if (name == "left-control") return 0xA2;
+        if (name == "right-alt") return 0xA5;
+        return 0;
+    }
+    static string HoldKeyLabel(string name) {
+        if (name == "left-alt") return "Left Alt";
+        if (name == "right-control") return "Right Ctrl";
+        if (name == "left-control") return "Left Ctrl";
+        if (name == "right-alt") return "Right Alt";
+        return "hold key";
+    }
+    static string HoldHintSuffix() {
+        return HoldKeyName == "off" ? "" : " · hold " + HoldKeyLabel(HoldKeyName) + " to dictate";
+    }
     static QuasnoozeMicCapture.Session ActiveMic;
     static PictureBox CompanionArt;
     static bool WantWake, Quitting, Working, FollowUps, Connected, DirectDictation, DictationConsent;
@@ -1503,11 +1562,25 @@ public static class QuasnoozeCompanion {
                     if (e.Result.Confidence < 0.45) {
                         reported = true;
                         DirectDictation = false;
+                        HoldDictation = false;
                         SpeechStatus("rejected", "Low-confidence speech was not executed. Try Talk again and speak clearly into the Windows default microphone.");
                         return;
                     }
                     string text = e.Result.Text;
                     if (text.Length == 0 || text.Length > 2000) return;
+                    if (DirectDictation && HoldDictation) {
+                        // Hold-to-talk: accumulate phrases; the paste happens
+                        // on key release (RecognizeCompleted intercept), not
+                        // at the first pause.
+                        string phrase = text.Trim();
+                        if (phrase.Length > 0) {
+                            if (HoldText.Length > 0) HoldText.Append(' ');
+                            HoldText.Append(phrase);
+                            if (HoldText.Length > 2000) HoldText.Length = 2000;
+                        }
+                        reported = true;
+                        return;
+                    }
                     if (DirectDictation) {
                         DirectDictation = false;
                         reported = true;
@@ -1573,6 +1646,31 @@ public static class QuasnoozeCompanion {
                 string next = SpeechGate.Complete();
                 Voice(false, "Local microphone released");
                 if (!WantWake && !Working) { Phase("muted", "Microphone released."); Emit(new { type = "state", phase = "muted" }); }
+                if (HoldDictation) {
+                    // Hold-to-talk completion (#532) takes precedence over the
+                    // generic wake/command lifecycle below.
+                    if (HoldCancelled) {
+                        CompleteHoldCancel("Dictation cancelled with Esc; nothing was pasted and no audio was retained.");
+                        if (WantWake && !Working && !Quitting && !SpeakingNow) StartRecognition(false);
+                        return;
+                    }
+                    if (e.Cancelled) {
+                        CompleteHoldCancel("Dictation stopped; nothing was pasted.");
+                        if (WantWake && !Working && !Quitting && !SpeakingNow) StartRecognition(false);
+                        return;
+                    }
+                    if (HoldFinishing) {
+                        reported = true;
+                        CompleteHoldPaste();
+                        if (e.Error != null) { WantWake = false; Wake.Text = "Enable local wake"; SpeechGate.FailedStart(); Phase("voice unavailable", e.Error.Message); SpeechStatus("error", e.Error.Message + " Check Windows microphone permissions for desktop apps and your English desktop speech pack."); return; }
+                        if (e.InputStreamEnded) { WantWake = false; Wake.Text = "Enable local wake"; SpeechGate.FailedStart(); Phase("voice unavailable", "The microphone input stream ended."); SpeechStatus("error", "The Windows microphone input stream ended. Check the default recording device and permissions, then use Talk to retry."); return; }
+                        if (WantWake && !Working && !Quitting && !SpeakingNow) StartRecognition(false);
+                        return;
+                    }
+                    if (HookPhysicalDown || HookEngaged) { StartRecognition(true); return; }
+                    CompleteHoldPaste();
+                    return;
+                }
                 if (e.Error != null) { WantWake = false; Wake.Text = "Enable local wake"; SpeechGate.FailedStart(); Phase("voice unavailable", e.Error.Message); SpeechStatus("error", e.Error.Message + " Check Windows microphone permissions for desktop apps and your English desktop speech pack."); return; }
                 if (!e.Cancelled && e.InputStreamEnded) { WantWake = false; Wake.Text = "Enable local wake"; SpeechGate.FailedStart(); Phase("voice unavailable", "The microphone input stream ended."); SpeechStatus("error", "The Windows microphone input stream ended. Check the default recording device and permissions, then use Talk to retry."); return; }
                 if (!e.Cancelled && capture && !reported && !Working) {
@@ -1626,7 +1724,7 @@ public static class QuasnoozeCompanion {
         SpeechStatus("error", message);
     }
     static void ToggleWake() {
-        if (WantWake) { WantWake = false; DirectDictation = false; StopRecognition(); Wake.Text = "Enable local wake"; Phase(SpeechGate.Active ? "muting" : "muted", SpeechGate.Active ? "Microphone stop requested; waiting for Windows to release it." : "Microphone released. Type a command or enable local wake."); Emit(new { type = "state", phase = SpeechGate.Active ? "muting" : "muted" }); }
+        if (WantWake) { WantWake = false; DirectDictation = false; HoldDictation = false; HoldFinishing = false; HoldCancelled = false; HoldText.Length = 0; StopHoldTimer(); StopRecognition(); Wake.Text = "Enable local wake"; Phase(SpeechGate.Active ? "muting" : "muted", SpeechGate.Active ? "Microphone stop requested; waiting for Windows to release it." : "Microphone released. Type a command or enable local wake."); Emit(new { type = "state", phase = SpeechGate.Active ? "muting" : "muted" }); }
         else if (Consent()) { WantWake = true; Wake.Text = "Mute microphone"; StartRecognition(false); }
     }
     static string VoiceModePath() { return JoinPath(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Quasnooze", "voice-mode.txt"); }
@@ -1664,6 +1762,27 @@ public static class QuasnoozeCompanion {
             string p = VoiceModePath();
             Directory.CreateDirectory(Path.GetDirectoryName(p));
             File.WriteAllText(p, VoiceMode);
+        } catch (Exception) { }
+    }
+    static string DictationKeyPath() { return JoinPath(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Quasnooze", "dictation-key.txt"); }
+    static void LoadDictationKey() {
+        try {
+            string p = DictationKeyPath();
+            if (!File.Exists(p)) return;
+            string line = File.ReadAllText(p).Trim();
+            int tab = line.IndexOf('\t');
+            if (tab <= 0) return;
+            string mode = line.Substring(0, tab).Trim().ToLowerInvariant();
+            string key = line.Substring(tab + 1).Trim().ToLowerInvariant();
+            if (mode == "hold" || mode == "toggle") HoldKeyMode = mode;
+            if (key == "right-alt" || key == "left-alt" || key == "right-control" || key == "left-control" || key == "off") HoldKeyName = key;
+        } catch (Exception) { HoldKeyMode = "hold"; HoldKeyName = "right-alt"; }
+    }
+    static void SaveDictationKey() {
+        try {
+            string p = DictationKeyPath();
+            Directory.CreateDirectory(Path.GetDirectoryName(p));
+            File.WriteAllText(p, HoldKeyMode + "\t" + HoldKeyName);
         } catch (Exception) { }
     }
     static void SetVoiceMode(string mode) {
@@ -1708,6 +1827,180 @@ public static class QuasnoozeCompanion {
         WantWake = true;
         Wake.Text = "Mute microphone";
         StartRecognition(true);
+    }
+    /* Hold-to-talk dictation (#532): hold the configured modifier anywhere →
+     * speak → release pastes via clipboard swap + Ctrl+V (previous clipboard
+     * restored). Esc cancels (nothing pasted/retained). Quick taps replay as
+     * plain modifier taps; AltGr combos replay the modifier down first. While
+     * an approval is pending the key is untouched (the #529 wake gate). */
+    const int WH_KEYBOARD_LL_VALUE = 13;
+    static void InstallHoldHook() {
+        RemoveHoldHook();
+        if (HoldVkFor(HoldKeyName) == 0) return;
+        if (HoldHookProc == null) HoldHookProc = HoldKeyboardHook;
+        IntPtr hMod = Marshal.GetHINSTANCE(typeof(QuasnoozeCompanion).Assembly.GetModules()[0]);
+        HoldHookHandle = SetWindowsHookEx(WH_KEYBOARD_LL_VALUE, HoldHookProc, hMod, 0);
+    }
+    static void RemoveHoldHook() {
+        if (HoldHookHandle != IntPtr.Zero) { UnhookWindowsHookEx(HoldHookHandle); HoldHookHandle = IntPtr.Zero; }
+    }
+    static IntPtr HoldKeyboardHook(int nCode, IntPtr wParam, IntPtr lParam) {
+        if (nCode != 0) return CallNextHookEx(HoldHookHandle, nCode, wParam, lParam);
+        KbdLlHookStruct data;
+        try { data = (KbdLlHookStruct)Marshal.PtrToStructure(lParam, typeof(KbdLlHookStruct)); }
+        catch (Exception) { return CallNextHookEx(HoldHookHandle, nCode, wParam, lParam); }
+        if ((data.flags & 0x10) != 0) return CallNextHookEx(HoldHookHandle, nCode, wParam, lParam); // LLKHF_INJECTED: our own replays and SendInput typing
+        uint msg = (uint)wParam;
+        bool isDown = msg == 0x0100 || msg == 0x0104;
+        bool isUp = msg == 0x0101 || msg == 0x0105;
+        if (!isDown && !isUp) return CallNextHookEx(HoldHookHandle, nCode, wParam, lParam);
+        uint vk = data.vkCode;
+        uint holdVk = (uint)HoldVkFor(HoldKeyName);
+        if (vk == VK_ESCAPE && isDown && HoldDictation) {
+            Post(() => CancelHoldDictation());
+            return (IntPtr)1;
+        }
+        if (vk != holdVk) {
+            if (isDown && HookPending && !HookCombo) {
+                HookCombo = true; HookPending = false;
+                QuasnoozeTyping.KeyDown(holdVk);
+                Post(() => StopHoldTimer());
+            }
+            return CallNextHookEx(HoldHookHandle, nCode, wParam, lParam);
+        }
+        if (isDown) {
+            if (HookPhysicalDown) return HookSwallowed ? (IntPtr)1 : CallNextHookEx(HoldHookHandle, nCode, wParam, lParam);
+            HookPhysicalDown = true; HookSwallowed = false; HookCombo = false; HookPlainRefused = false;
+            if (!Connected || Working || Quitting || Approval.Length > 0) return CallNextHookEx(HoldHookHandle, nCode, wParam, lParam);
+            HookSwallowed = true;
+            if (SelectedStt != "system-speech-stt") { HookPlainRefused = true; Post(() => PlainSttRefusal()); return (IntPtr)1; }
+            if (HoldKeyMode == "toggle") {
+                Post(() => {
+                    if (HoldDictation) { HookEngaged = false; FinishHoldDictation(); }
+                    else { HookEngaged = true; BeginHoldDictation(); }
+                });
+                return (IntPtr)1;
+            }
+            HookPending = true;
+            Post(() => StartHoldTimer());
+            return (IntPtr)1;
+        }
+        HookPhysicalDown = false;
+        if (!HookSwallowed) return CallNextHookEx(HoldHookHandle, nCode, wParam, lParam);
+        HookSwallowed = false;
+        if (HoldKeyMode == "toggle") return (IntPtr)1;
+        if (HookPlainRefused) { HookPlainRefused = false; QuasnoozeTyping.TapKey(holdVk); return (IntPtr)1; }
+        if (HookCombo) { HookCombo = false; QuasnoozeTyping.KeyUp(holdVk); return (IntPtr)1; }
+        if (HookPending) { HookPending = false; Post(() => StopHoldTimer()); QuasnoozeTyping.TapKey(holdVk); return (IntPtr)1; }
+        if (HookEngaged) { HookEngaged = false; Post(() => FinishHoldDictation()); return (IntPtr)1; }
+        return (IntPtr)1;
+    }
+    static void PlainSttRefusal() {
+        string detail = "Hold-to-talk dictation needs the built-in local speech engine. The selected speech-to-text engine (" + SelectedStt + ") is not available in the desktop companion; browser speech recognition is not used on desktop. Nothing was recorded.";
+        Phase("attention", detail);
+        Emit(new { type = "dictation", status = "refused", text = "", detail = detail });
+    }
+    static void BeginHoldDictation() {
+        if (!Connected || Working || Quitting || Approval.Length > 0) return;
+        if (SelectedStt != "system-speech-stt") { PlainSttRefusal(); return; }
+        if (!WantWake && !DictationConsent) {
+            if (!Consent()) return;
+            DictationConsent = true;
+        }
+        StopSpeech();
+        DirectDictation = true;
+        HoldDictation = true; HoldFinishing = false; HoldCancelled = false;
+        HoldText.Length = 0;
+        HoldEngagedAt = DateTime.UtcNow;
+        WantWake = true;
+        Wake.Text = "Mute microphone";
+        StartRecognition(true);
+        Phase("dictating", HoldKeyMode == "toggle"
+            ? "Hands-free dictation: speak, then press " + HoldKeyLabel(HoldKeyName) + " again to paste. Esc cancels."
+            : "Hold to talk: speak now, release " + HoldKeyLabel(HoldKeyName) + " to paste. Esc cancels.");
+    }
+    static void FinishHoldDictation() {
+        if (!HoldDictation || HoldFinishing) return;
+        HoldFinishing = true;
+        if (Recognizer != null) {
+            try { Recognizer.RecognizeAsyncStop(); return; }
+            catch (Exception) { /* fall through: paste what was accumulated */ }
+        }
+        CompleteHoldPaste();
+    }
+    static void CancelHoldDictation() {
+        if (!HoldDictation) return;
+        HoldCancelled = true; HoldFinishing = true;
+        HoldText.Length = 0;
+        StopHoldTimer();
+        if (Recognizer != null) StopRecognition();
+        else CompleteHoldCancel("Dictation cancelled with Esc; nothing was pasted and no audio was retained.");
+    }
+    static void CompleteHoldCancel(string detail) {
+        HoldDictation = false; HoldFinishing = false; HoldCancelled = false; DirectDictation = false;
+        HookEngaged = false;
+        HoldText.Length = 0;
+        StopHoldTimer();
+        Phase(WantWake ? "armed" : "muted", detail);
+        Emit(new { type = "dictation", status = "cancelled", text = "", detail = detail });
+    }
+    static void CompleteHoldPaste() {
+        string text = HoldText.ToString().Trim();
+        HoldText.Length = 0;
+        HoldDictation = false; HoldFinishing = false; HoldCancelled = false; DirectDictation = false;
+        HookEngaged = false;
+        StopHoldTimer();
+        if (text.Length == 0) {
+            string detail = "No speech was recognized during the hold; nothing was pasted.";
+            Phase(WantWake ? "armed" : "muted", detail);
+            Emit(new { type = "dictation", status = "refused", text = "", detail = detail });
+            return;
+        }
+        try {
+            PasteTranscript(text);
+            Phase(WantWake ? "armed" : "muted", "Pasted dictation into the focused app; clipboard restored.");
+            Emit(new { type = "dictation", status = "pasted", text = text, detail = "Pasted into the focused app; your previous clipboard content was restored." });
+        } catch (Exception ex) {
+            Phase("attention", ex.Message);
+            Emit(new { type = "dictation", status = "refused", text = "", detail = ex.Message });
+        }
+    }
+    static void PasteTranscript(string text) {
+        if (text.Length == 0 || text.Length > 2000) throw new QuasnoozeWindows.OsFailure("BAD_TEXT", "Dictated text must contain 1-2000 characters. Nothing was pasted.");
+        // Same credential-field refusal as typed dictation: pasting into a
+        // password field would be worse than typing, so the check is identical.
+        QuasnoozeTyping.RefuseCredentialField();
+        string previous = Clipboard.ContainsText() ? Clipboard.GetText() : null;
+        Clipboard.SetText(text);
+        QuasnoozeTyping.SendControlV();
+        var restore = new System.Windows.Forms.Timer { Interval = 150 };
+        restore.Tick += (s, e) => {
+            restore.Stop(); restore.Dispose();
+            try { if (previous != null) Clipboard.SetText(previous); else Clipboard.Clear(); } catch (Exception) { }
+        };
+        restore.Start();
+    }
+    static void StartHoldTimer() {
+        if (HoldTimer == null) {
+            HoldTimer = new System.Windows.Forms.Timer { Interval = 120 };
+            HoldTimer.Tick += (s, e) => HoldTimerTick();
+        }
+        HoldTimer.Interval = 120;
+        HoldTimer.Start();
+    }
+    static void StopHoldTimer() { if (HoldTimer != null) HoldTimer.Stop(); }
+    static void HoldTimerTick() {
+        if (HookPending && HookPhysicalDown && !HookCombo && !HoldDictation) {
+            HookPending = false; HookEngaged = true;
+            BeginHoldDictation();
+            if (HoldTimer != null) HoldTimer.Interval = 250;
+            return;
+        }
+        if (HoldDictation && (DateTime.UtcNow - HoldEngagedAt).TotalSeconds > 120) {
+            HookEngaged = false;
+            FinishHoldDictation();
+            Phase("dictating", "Hold limit reached; pasting what was recognized.");
+        }
     }
     static void PromptWakePhrase() {
         using (var dlg = new Form { Text = "Quasnooze - custom wake phrase", Width = 360, Height = 152, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, StartPosition = FormStartPosition.CenterParent, BackColor = Color.FromArgb(9, 13, 27), ForeColor = Color.White })
@@ -2344,7 +2637,7 @@ public static class QuasnoozeCompanion {
         // browser): voice mode, wake phrase, brain/model status, startup.
         Post(() => {
             if (SettingsWindow == null || SettingsWindow.IsDisposed) {
-                SettingsWindow = new Form { Text = "Quasnooze settings", Width = 460, Height = 560, FormBorderStyle = FormBorderStyle.FixedToolWindow, TopMost = true, BackColor = Color.FromArgb(9, 13, 27), ForeColor = Color.White, Font = new Font("Segoe UI", 10), StartPosition = FormStartPosition.Manual };
+                SettingsWindow = new Form { Text = "Quasnooze settings", Width = 460, Height = 648, FormBorderStyle = FormBorderStyle.FixedToolWindow, TopMost = true, BackColor = Color.FromArgb(9, 13, 27), ForeColor = Color.White, Font = new Font("Segoe UI", 10), StartPosition = FormStartPosition.Manual };
                 var settingsArea = Screen.PrimaryScreen.WorkingArea;
                 SettingsWindow.Location = new Point(settingsArea.Right - SettingsWindow.Width - 20, Math.Max(settingsArea.Top, settingsArea.Bottom - SettingsWindow.Height - 20));
                 var title = new Label { Text = "QUASNOOZE  /  SETTINGS", Left = 16, Top = 12, ForeColor = Color.FromArgb(103, 232, 249), Font = new Font("Segoe UI", 11, FontStyle.Bold) };
@@ -2383,11 +2676,30 @@ public static class QuasnoozeCompanion {
                 SettingsMicLabel = new Label { Left = 16, Top = 472, Width = 420, ForeColor = Color.FromArgb(151, 173, 197) };
                 var btnSound = new Button { Text = "Sound settings…", Left = 326, Top = 438, Width = 110, Height = 28, FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(18, 28, 46), ForeColor = Color.White };
                 btnSound.Click += (s, e) => { try { Process.Start(new ProcessStartInfo("ms-settings:sounds") { UseShellExecute = true }); } catch (Exception) { } };
+                var dictHead = new Label { Text = "Hold-to-talk dictation", Left = 16, Top = 502, ForeColor = Color.FromArgb(220, 231, 247), Font = new Font("Segoe UI", 10, FontStyle.Bold) };
+                HoldKeyPicker = new ComboBox { Left = 16, Top = 526, Width = 220, DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Hold-to-talk key" };
+                HoldKeyPicker.Items.AddRange(new object[] { "Right Alt", "Left Alt", "Right Ctrl", "Left Ctrl", "Off" });
+                HoldKeyPicker.SelectedIndexChanged += (s, e) => {
+                    if (HoldPopulating || HoldKeyPicker.SelectedItem == null) return;
+                    string picked = Convert.ToString(HoldKeyPicker.SelectedItem);
+                    HoldKeyName = picked == "Left Alt" ? "left-alt" : picked == "Right Ctrl" ? "right-control" : picked == "Left Ctrl" ? "left-control" : picked == "Off" ? "off" : "right-alt";
+                    SaveDictationKey();
+                    InstallHoldHook();
+                    RefreshSettingsLabels();
+                };
+                HoldToggleCheck = new CheckBox { Text = "Tap toggles hands-free", Left = 246, Top = 528, Width = 200, Height = 24, ForeColor = Color.White, AccessibleName = "Tap hold key to toggle dictation instead of holding" };
+                HoldToggleCheck.CheckedChanged += (s, e) => {
+                    HoldKeyMode = HoldToggleCheck.Checked ? "toggle" : "hold";
+                    SaveDictationKey();
+                    RefreshSettingsLabels();
+                };
+                SettingsDictationLabel = new Label { Left = 16, Top = 560, Width = 420, Height = 36, ForeColor = Color.FromArgb(151, 173, 197) };
                 var hint = new Label { Text = "Microphone starts muted unless you choose Hands-free. Model and voice changes apply without a browser; full setup remains in the dashboard.", Left = 16, Top = 348, Width = 420, Height = 60, ForeColor = Color.FromArgb(151, 173, 197), Font = new Font("Segoe UI", 8.5f) };
-                SettingsWindow.Controls.AddRange(new Control[] { title, voiceHead, SettingsVoiceLabel, btnSilent, btnPtt, btnHands, wakeHead, SettingsWakeLabel, btnWake, modelHead, SettingsModelLabel, btnStartup, btnChat, btnBrowser, btnQuit, hint, micHead, MicPicker, SettingsMicLabel, btnSound });
+                SettingsWindow.Controls.AddRange(new Control[] { title, voiceHead, SettingsVoiceLabel, btnSilent, btnPtt, btnHands, wakeHead, SettingsWakeLabel, btnWake, modelHead, SettingsModelLabel, btnStartup, btnChat, btnBrowser, btnQuit, hint, micHead, MicPicker, SettingsMicLabel, btnSound, dictHead, HoldKeyPicker, HoldToggleCheck, SettingsDictationLabel });
                 SettingsWindow.FormClosing += (s, e) => { e.Cancel = true; SettingsWindow.Hide(); };
             }
             PopulateMicPicker();
+            PopulateHoldKeyPicker();
             RefreshSettingsLabels();
             SettingsWindow.Show();
             SettingsWindow.Activate();
@@ -2413,8 +2725,20 @@ public static class QuasnoozeCompanion {
             MicPicker.SelectedIndex = 0;
         } finally { MicPopulating = false; }
     }
+    static void PopulateHoldKeyPicker() {
+        if (HoldKeyPicker == null) return;
+        HoldPopulating = true;
+        try {
+            string label = HoldKeyLabel(HoldKeyName);
+            HoldKeyPicker.SelectedItem = label == "hold key" ? "Off" : label;
+            if (HoldToggleCheck != null) HoldToggleCheck.Checked = HoldKeyMode == "toggle";
+        } finally { HoldPopulating = false; }
+    }
     static void RefreshSettingsLabels() {
         if (SettingsWindow == null || SettingsWindow.IsDisposed) return;
+        if (SettingsDictationLabel != null) SettingsDictationLabel.Text = HoldKeyName == "off"
+            ? "Hold-to-talk is off. Ctrl+Alt+D dictation still works."
+            : "Hold " + HoldKeyLabel(HoldKeyName) + " anywhere, speak, release to paste" + (HoldKeyMode == "toggle" ? " (tap toggles hands-free)" : "") + ". Esc cancels; clipboard is restored after paste.";
         if (SettingsVoiceLabel != null) SettingsVoiceLabel.Text = "Mode: " + VoiceMode + " · Microphone: " + (WantWake ? "ON — wake listening" : "off");
         if (SettingsWakeLabel != null) SettingsWakeLabel.Text = "Say: \"" + WakePhrase + "\"";
         if (SettingsMicLabel != null) SettingsMicLabel.Text = "Talk listens on: " + (SelectedMicId.Length > 0 ? SelectedMicName : "Windows default");
@@ -2520,7 +2844,7 @@ public static class QuasnoozeCompanion {
                     UnregisterHotKey(Window.Handle, 708);
                     SummonRegistered = RegisterHotKey(Window.Handle, 708, (uint)SummonModifiers | 0x4000, (uint)SummonVk());
                     if (ShortcutHint != null && !ShortcutHint.IsDisposed) {
-                        ShortcutHint.Text = SummonLabel + (SummonRegistered ? " chat · Ctrl+Alt+D dictate · type or talk · local only" : " unavailable - use Talk or the tray menu.");
+                        ShortcutHint.Text = SummonLabel + (SummonRegistered ? " chat · Ctrl+Alt+D dictate" + HoldHintSuffix() + " · type or talk · local only" : " unavailable - use Talk or the tray menu.");
                     }
                     try {
                         using (var art = Image.FromFile(JoinPath(Root, "public", "brand", "voice-engine-native.png"))) {
@@ -2721,6 +3045,8 @@ public static class QuasnoozeCompanion {
         if (!string.Equals(DesktopContractVersion, "1", StringComparison.Ordinal)) throw new Exception("Desktop contract version drift; mirror src/desktop-contract.js.");
         if (!IsKnownDesktopOp("speaking") || !IsKnownDesktopOp("abort_type") || IsKnownDesktopOp("bogus-op")) throw new Exception("Desktop op registry regression");
         if (PickCultureName(new[] { "en-US", "ta-IN" }, "ta") != "ta-IN" || PickCultureName(new[] { "en-IN", "en-US" }, "hi") != "en-IN" || PickCultureName(new[] { "fr-FR" }, "en-IN") != null) throw new Exception("Recognizer culture selection regression");
+        if (HoldVkFor("right-alt") != 0xA5 || HoldVkFor("left-alt") != 0xA4 || HoldVkFor("right-control") != 0xA3 || HoldVkFor("left-control") != 0xA2 || HoldVkFor("off") != 0 || HoldVkFor("bogus") != 0) throw new Exception("Hold-key mapping regression");
+        if (HoldKeyLabel("right-alt") != "Right Alt" || HoldKeyLabel("left-control") != "Left Ctrl" || HoldKeyLabel("bogus") != "hold key") throw new Exception("Hold-key label regression");
         if (!IsLoopbackEndpoint("http://127.0.0.1:5000") || !IsLoopbackEndpoint("http://localhost:43121") || IsLoopbackEndpoint("http://example.com:5000") || IsLoopbackEndpoint("http://0.0.0.0:5000") || IsLoopbackEndpoint("http://user@127.0.0.1:5000") || IsLoopbackEndpoint("")) throw new Exception("Loopback endpoint policy regression");
         if (!QuasnoozeWindows.ValidAppKey("spotify") || !QuasnoozeWindows.ValidAppKey("my app 2")) throw new InvalidOperationException("App-name policy rejected a plain name");
         if (QuasnoozeWindows.ValidAppKey("") || QuasnoozeWindows.ValidAppKey("note; echo x") || QuasnoozeWindows.ValidAppKey("../outside") || QuasnoozeWindows.ValidAppKey("sub\\app") || QuasnoozeWindows.ValidAppKey(new string('a', 61))) throw new InvalidOperationException("App-name policy accepted a path or shell string");
@@ -2744,6 +3070,7 @@ public static class QuasnoozeCompanion {
         Application.EnableVisualStyles();
         LoadVoiceMode();
         LoadMicSelection();
+        LoadDictationKey();
         Window = new QuasnoozeWindow { Text = "Quasnooze - resident assistant", Width = 470, Height = 478, FormBorderStyle = FormBorderStyle.FixedToolWindow, TopMost = true, BackColor = Color.FromArgb(9, 13, 27), ForeColor = Color.White, StartPosition = FormStartPosition.Manual, Font = new Font("Segoe UI", 10), ShowInTaskbar = false };
         var area = Screen.PrimaryScreen.WorkingArea; Window.Location = new Point(area.Right - Window.Width - 20, area.Bottom - Window.Height - 20);
         Brand = new Label { Text = "QUASNOOZE  /  VOICE ENGINE", Left = 20, Top = 16, Width = 264, ForeColor = Cyan, Font = new Font("Segoe UI", 11, FontStyle.Bold) };
@@ -2794,7 +3121,7 @@ public static class QuasnoozeCompanion {
         Allow = ButtonAt("Allow once", 20, 339, 125, approvePending);
         Deny = ButtonAt("Deny", 155, 339, 95, denyPending);
         Allow.Visible = Deny.Visible = false;
-        ShortcutHint = new Label { Text = SummonLabel + " chat · Ctrl+Alt+D dictate · type or talk · local only", Left = 20, Top = 379, Width = 425, AutoEllipsis = true, ForeColor = Color.FromArgb(151, 173, 197), Font = new Font("Segoe UI", 8) }; Window.Controls.Add(ShortcutHint);
+        ShortcutHint = new Label { Text = SummonLabel + " chat · Ctrl+Alt+D dictate" + HoldHintSuffix() + " · type or talk · local only", Left = 20, Top = 379, Width = 425, AutoEllipsis = true, ForeColor = Color.FromArgb(151, 173, 197), Font = new Font("Segoe UI", 8) }; Window.Controls.Add(ShortcutHint);
         AiModels = new ComboBox { Left = 135, Top = 407, Width = 208, DropDownWidth = 390, AccessibleName = "Local Ollama model or Auto four drafts", DropDownStyle = ComboBoxStyle.DropDownList };
         AiModels.Items.Add("Auto"); AiModels.SelectedIndex = 0;
         Window.Controls.Add(AiModels);
@@ -2868,6 +3195,7 @@ public static class QuasnoozeCompanion {
                     Post(() => { Quitting = true; Window.Close(); });
                 });
             };
+            InstallHoldHook();
             try {
                 Application.Run(Window);
             } finally {
@@ -2882,6 +3210,7 @@ public static class QuasnoozeCompanion {
                 }
                 UnregisterHotKey(Window.Handle, 708);
                 UnregisterHotKey(Window.Handle, 709);
+                RemoveHoldHook();
                 PulseRibbon = null;
                 Resources = null;
             }

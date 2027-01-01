@@ -384,6 +384,14 @@ test("desktop supports custom wake phrase, pinned timer chip, and focus-safe dic
   assert.equal(runtime.snapshot().lastDictation.status, "typed");
   assert.equal(runtime.dictation({ status: "refused", text: "secret", detail: "password field" }), true);
   assert.equal(runtime.snapshot().lastDictation.text, "");
+  // Hold-to-talk outcomes (#532): a pasted transcript is kept like a typed
+  // one; a cancelled hold keeps no text at all.
+  assert.equal(runtime.dictation({ status: "pasted", text: "Hold to talk works" }), true);
+  assert.equal(runtime.snapshot().lastDictation.status, "pasted");
+  assert.equal(runtime.snapshot().lastDictation.text, "Hold to talk works");
+  assert.equal(runtime.dictation({ status: "cancelled", text: "draft that must not stick" }), true);
+  assert.equal(runtime.snapshot().lastDictation.status, "cancelled");
+  assert.equal(runtime.snapshot().lastDictation.text, "");
 });
 
 /* ── media / volume transport (laptop-01) ─────────────────────────────── */

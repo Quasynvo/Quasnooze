@@ -183,7 +183,7 @@
       "evidence": [
         "public/index.html: createSpeechOut() reads completed answers and reminders with a localService=true SpeechSynthesisVoice; speakToggle is opt-in",
         "public/index.html: speechChunks() preserves long replies and stop()/generation invalidates cancelled utterances; the speech-out block makes no network call",
-        "desktop/Companion.cs: System.Speech SpeechSynthesizer reads results back, with local wake/dictation recognition on Windows",
+        "desktop/Companion.cs: System.Speech SpeechSynthesizer reads results back, with local wake/dictation recognition on Windows, plus system-wide hold-to-talk dictation (configurable Right/Left Alt or Ctrl hold key, clipboard-swap paste with restore, Esc cancels, hard-blocked while an approval is pending)",
         "src/voice.js: optional OpenAI-compatible Whisper adapter for recorded audio",
         "src/server.js: /api/transcribe keeps audio uploads behind the existing host, origin, key and MIME guards",
         "src/numeric-confirmation.js: numeric reminder/task/memory arguments get an exact read-back and a bounded session-scoped wrong correction path",

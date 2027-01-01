@@ -455,3 +455,46 @@ test("the companion window list reports focused and minimized state for read-bac
   assert.match(cs, /info\["focused"\]/);
   assert.match(cs, /info\["minimized"\]/);
 });
+
+/* ── #532: system-wide hold-to-talk dictation ─────────────────────────── */
+
+test("hold-to-talk uses a low-level keyboard hook with L/R-distinguishable modifiers, default right Alt", () => {
+  const cs = readFileSync(new URL("../desktop/Companion.cs", import.meta.url), "utf8");
+  assert.match(cs, /WH_KEYBOARD_LL/, "a WH_KEYBOARD_LL hook distinguishes left/right modifier keys");
+  assert.match(cs, /SetWindowsHookEx/, "the hook is installed with SetWindowsHookEx");
+  assert.match(cs, /"right-alt"/, "the hold key is configurable by name");
+  assert.match(cs, /VK_RMENU\s*=\s*0xA5/, "right Alt maps to VK_RMENU");
+  assert.match(cs, /VK_LMENU\s*=\s*0xA4/, "left Alt is distinguishable (VK_LMENU)");
+  assert.match(cs, /VK_RCONTROL\s*=\s*0xA3/, "right Ctrl alternative (VK_RCONTROL)");
+  assert.match(cs, /VK_LCONTROL\s*=\s*0xA2/, "left Ctrl alternative (VK_LCONTROL)");
+});
+
+test("hold-to-talk never engages while an approval is pending, and Esc cancels a hold", () => {
+  const cs = readFileSync(new URL("../desktop/Companion.cs", import.meta.url), "utf8");
+  const begin = cs.indexOf("static void BeginHoldDictation");
+  assert.ok(begin > 0, "BeginHoldDictation exists");
+  const slice = cs.slice(begin, begin + 1200);
+  assert.match(slice, /Approval\.Length/, "the engage path is hard-gated on no pending approval");
+  assert.match(cs, /VK_ESCAPE/, "Esc is watched during a hold");
+  assert.match(cs, /status = "cancelled"/, "an Esc-cancelled hold emits a cancelled dictation status");
+});
+
+test("hold-to-talk pastes via clipboard swap, restores the previous clipboard, and reuses the credential refusal", () => {
+  const cs = readFileSync(new URL("../desktop/Companion.cs", import.meta.url), "utf8");
+  assert.match(cs, /status = "pasted"/, "a successful hold paste emits a pasted dictation status");
+  assert.match(cs, /Clipboard\.SetText\(previous\)/, "the pre-hold clipboard content is restored after paste");
+  const credentialCalls = cs.match(/RefuseCredentialField\(\);/g) || [];
+  assert.ok(credentialCalls.length >= 2, "the paste path reuses the typing credential-field refusal");
+});
+
+test("hold-to-talk refuses plainly when the selected STT engine is not the built-in local one", () => {
+  const cs = readFileSync(new URL("../desktop/Companion.cs", import.meta.url), "utf8");
+  assert.match(cs, /browser speech recognition is not used on desktop/i, "the refusal says plainly that browser SR is not a desktop fallback");
+});
+
+test("the hold key is configurable in companion settings and persisted", () => {
+  const cs = readFileSync(new URL("../desktop/Companion.cs", import.meta.url), "utf8");
+  assert.match(cs, /dictation-key\.txt/, "the hold-key choice persists next to the other voice settings");
+  assert.match(cs, /Right Alt/, "settings offer Right Alt");
+  assert.match(cs, /Left Alt/, "settings offer Left Alt");
+});
