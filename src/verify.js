@@ -21,7 +21,8 @@
 import { readFile } from "node:fs/promises";
 import { loadMemory, loadTasks, loadWorkflowsState, pendingReminders } from "./store.js";
 import { parseWhen } from "./timeparse.js";
-import { calculate, resolveInWorkspace } from "./tools.js";
+import { calculate, resolveInWorkspace, matchWindows, readSystemClipboard } from "./tools.js";
+import { sha256Hex } from "./os-vocabulary.js";
 import {
   VERIFIED,
   CONTRADICTED,
@@ -56,6 +57,36 @@ const clip = (text, n = 120) => {
  * entry here is honestly `unverified` rather than optimistically green: a shell
  * command's exit code is the tool's own report, not the world's.
  */
+
+/* ── OS read-back helpers (#209) ──────────────────────────────────────────
+ * The window list and the clipboard are the systems of record for OS actions.
+ * ctx.desktop / ctx.readClipboard are the test seam; production falls back to
+ * the real companion bridge / clipboard readers. A read-back that throws is
+ * caught by verifyAction and reported `unverified` — never verified. */
+async function listWindowsForVerify(ctx) {
+  if (ctx?.desktop?.listWindows) return ctx.desktop.listWindows();
+  const { desktop } = await import("./desktop.js");
+  return desktop.listWindows();
+}
+
+function windowFromResult(args, result, windows) {
+  const handle = result?.targetHandle;
+  if (handle) {
+    const hit = (windows || []).find((w) => String(w.handle) === String(handle));
+    if (hit) return hit;
+  }
+  const match = matchWindows(args?.name || "", windows || []);
+  return match.status === "unique" ? match.matches[0] : null;
+}
+
+async function verifyWindowState(args, ctx, result, judge) {
+  const windows = await listWindowsForVerify(ctx);
+  const hit = windowFromResult(args, result, windows);
+  if (!hit) {
+    return bad("the target window is not in the window-list read-back", { targetHandle: result?.targetHandle ?? null });
+  }
+  return judge(hit);
+}
 const VERIFIERS = {
   async write_file({ path, content }) {
     if (typeof content !== "string") {
@@ -403,6 +434,100 @@ const VERIFIERS = {
       });
     }
     return unknown(`no read-back rule defined for workflow_control action “${clip(action, 40)}”`, { id, action });
+  },
+
+  /* ── OS actions (#209) ── */
+  async focus_window(args, ctx, result) {
+    return verifyWindowState(args, ctx, result, (hit) =>
+      hit.focused === true
+        ? ok(`window list confirms "${clip(hit.title, 80)}" is frontmost`, { handle: hit.handle })
+        : hit.focused === false
+          ? bad(`window list shows "${clip(hit.title, 80)}" is not frontmost`, { handle: hit.handle })
+          : unknown("the window list does not report focus state for this host", { handle: hit.handle }));
+  },
+
+  async minimise_window(args, ctx, result) {
+    return verifyWindowState(args, ctx, result, (hit) =>
+      hit.minimized === true
+        ? ok(`window list confirms "${clip(hit.title, 80)}" is minimised`, { handle: hit.handle })
+        : hit.minimized === false
+          ? bad(`window list shows "${clip(hit.title, 80)}" is not minimised`, { handle: hit.handle })
+          : unknown("the window list does not report minimised state for this host", { handle: hit.handle }));
+  },
+
+  async restore_window(args, ctx, result) {
+    return verifyWindowState(args, ctx, result, (hit) =>
+      hit.minimized === false
+        ? ok(`window list confirms "${clip(hit.title, 80)}" is restored`, { handle: hit.handle })
+        : hit.minimized === true
+          ? bad(`window list shows "${clip(hit.title, 80)}" is still minimised`, { handle: hit.handle })
+          : unknown("the window list does not report minimised state for this host", { handle: hit.handle }));
+  },
+
+  async close_window(args, ctx, result) {
+    const windows = await listWindowsForVerify(ctx);
+    const hit = windowFromResult(args, result, windows);
+    if (result?.closed === false) {
+      return hit
+        ? ok(`window list confirms "${clip(hit.title, 80)}" is still open, as reported`, { handle: hit.handle })
+        : bad("the tool reported the window still open, but it is gone from the window list", { targetHandle: result?.targetHandle ?? null });
+    }
+    return hit
+      ? bad(`the window "${clip(hit.title, 80)}" is still in the window list after a reported close`, { handle: hit.handle })
+      : ok("window list confirms the window is gone", { targetHandle: result?.targetHandle ?? null });
+  },
+
+  async launch_app(args, ctx, result) {
+    // A launching app may need a moment to create its window; look a few
+    // times before contradicting. Tests inject retryDelayMs: 0.
+    const delayMs = Number.isFinite(ctx?.retryDelayMs) ? Math.max(0, ctx.retryDelayMs) : 250;
+    const wanted = new Set();
+    const name = String(result?.launchedName || args?.name || "").trim().toLowerCase();
+    const base = String(result?.launchedPath || "").split(/[\\/]/).filter(Boolean).pop()?.toLowerCase().replace(/\.exe$/, "") || "";
+    if (name) wanted.add(name);
+    if (base) wanted.add(base);
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const windows = await listWindowsForVerify(ctx);
+      const hit = (windows || []).find((w) => {
+        const proc = String(w.process || "").toLowerCase().replace(/\.exe$/, "");
+        if (wanted.has(proc)) return true;
+        const title = String(w.title || "").toLowerCase();
+        return [...wanted].some((token) => token.length > 2 && title.includes(token));
+      });
+      if (hit) return ok(`window list shows "${clip(hit.title, 80)}" (${hit.process}) after launch`, { handle: hit.handle });
+      if (attempt < 3 && delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+    return bad("no window for the launched app appeared in the window list", { launchedName: result?.launchedName ?? args?.name ?? null });
+  },
+
+  async write_clipboard(args, ctx, result) {
+    let readBack;
+    if (typeof ctx?.readClipboard === "function") {
+      readBack = await ctx.readClipboard();
+    } else {
+      const res = await readSystemClipboard();
+      if (!res.ok) return unknown(`the clipboard could not be read back (${res.error})`);
+      readBack = res.text;
+    }
+    if (typeof readBack !== "string") return unknown("the clipboard read-back returned no text");
+    const bytes = Buffer.byteLength(readBack, "utf8");
+    const hash = sha256Hex(readBack);
+    const expectedBytes = Number.isFinite(result?.bytes) ? result.bytes : Buffer.byteLength(String(args?.text ?? ""), "utf8");
+    const expectedHash = typeof result?.sha256 === "string" && result.sha256 ? result.sha256 : sha256Hex(String(args?.text ?? ""));
+    // Evidence is counts + hash only: clipboard content never enters the trace.
+    return bytes === expectedBytes && hash === expectedHash
+      ? ok(`clipboard read-back matches (${bytes} bytes, sha256 ${hash.slice(0, 12)}…)`, { bytes, sha256: hash })
+      : bad(`clipboard read-back differs (${bytes} bytes, sha256 ${hash.slice(0, 12)}…; expected ${expectedBytes} bytes)`, { bytes, sha256: hash, expectedBytes });
+  },
+
+  async type_text(_args, _ctx, result) {
+    // Delivery is confirmed by the native host, but the receiving app's text
+    // cannot be read back generically — so this stays honestly unverified,
+    // with the delivery counts as evidence rather than as proof.
+    return unknown("typed input was delivered by the native host, but the receiving app's text cannot be read back generically", {
+      sent: Number.isFinite(result?.sent) ? result.sent : null,
+      keystrokes: Number.isFinite(result?.keystrokes) ? result.keystrokes : null,
+    });
   },
 };
 

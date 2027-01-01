@@ -34,6 +34,7 @@ import { addSchedule, listSchedules, deleteSchedule } from "./schedules.js";
 import { FRESH_APPROVAL_TOOLS, SESSION_GRANTABLE_SYSTEM_CONTROL } from "./risk.js";
 import { isWithin, isProtectedPath, looksAbsolute } from "./path-containment.js";
 import { guardClipboardMemory } from "./guard.js";
+import { looksLikeSecret, sha256Hex } from "./os-vocabulary.js";
 import { TrackerError, TRACKER_CODES, assertWriteApproval } from "./tracker/adapter.js";
 import { executeMacro, getMacro } from "./macros.js";
 
@@ -1436,7 +1437,7 @@ function runClipboardWriteProcess(file, args, inputText, { timeoutMs = 8_000, en
   });
 }
 
-async function readSystemClipboard() {
+export async function readSystemClipboard() {
   if (clipboardAdapter?.read) {
     const out = await clipboardAdapter.read();
     if (typeof out === "string") {
@@ -1507,14 +1508,16 @@ async function writeSystemClipboard(text) {
     if (out && typeof out === "object" && out.ok === false) {
       return { ok: false, error: String(out.error || "Clipboard write failed.") };
     }
-    return { ok: true };
+    // Companion-style adapters return read-back evidence (#209): bytes,
+    // sha256 of what landed, and the previous content for undo.
+    return { ok: true, data: out && typeof out === "object" ? out : null };
   }
 
   try {
     const { desktop } = await import("./desktop.js");
     if (typeof desktop.bridge?.os === "function") {
-      await desktop.writeClipboard(text);
-      return { ok: true };
+      const data = await desktop.writeClipboard(text);
+      return { ok: true, data: data ?? null };
     }
   } catch (err) {
     if (err?.code && err.code !== "UNREACHABLE") {
@@ -3552,6 +3555,9 @@ export const TOOLS = [
       required: ["action"],
     },
     async run({ action, level }) {
+      if (/^(shutdown|restart|reboot|poweroff|power_off|shut_down)$/i.test(String(action ?? ""))) {
+        return { ok: false, output: `Refused: ${action} is deliberately out of scope for Quasnooze — shutdown and restart are never performed. Nothing was changed.` };
+      }
       if (action === "lock" || action === "sleep") {
         if (level !== undefined) {
           return { ok: false, output: `level is only accepted with set_volume, not ${action}. Nothing was changed.` };
@@ -3789,6 +3795,7 @@ export const TOOLS = [
       const resolved = await resolveUniqueWindow(desktop, name, "Focusing a window");
       if (resolved.error) return resolved.error;
       const { target } = resolved;
+      const previousFocused = (resolved.windows || []).find((w) => w.focused === true && w.handle !== target.handle) || null;
       let focused;
       try {
         focused = await desktop.focusWindow(target.handle);
@@ -3808,6 +3815,8 @@ export const TOOLS = [
         output:
           `Focused window "${String(focused?.title ?? target.title).slice(0, 200)}" ` +
           `(${String(focused?.process ?? target.process).slice(0, 120)}). That is the window now in front.`,
+        targetHandle: String(focused?.handle ?? target.handle),
+        undo: previousFocused ? { tool: "focus_window", args: { name: previousFocused.title } } : null,
       };
     },
   },
@@ -3838,6 +3847,40 @@ export const TOOLS = [
       return {
         ok: true,
         output: `Minimised window "${String(result?.title ?? target.title).slice(0, 200)}" (${String(result?.process ?? target.process).slice(0, 120)}).`,
+        targetHandle: String(result?.handle ?? target.handle),
+        undo: { tool: "restore_window", args: { name: String(name ?? "") } },
+      };
+    },
+  },
+  {
+    name: "restore_window",
+    description:
+      "Restore (un-minimise) an open window by its title or application name. The inverse of " +
+      "minimise_window, and the undo for a minimised window. Same matching rules: ambiguous names " +
+      "return the candidates and nothing is changed.",
+    parameters: {
+      type: "object",
+      properties: { name: stringProp("Window title or application name to restore") },
+      required: ["name"],
+    },
+    async run({ name }) {
+      const { desktop } = await import("./desktop.js");
+      const resolved = await resolveUniqueWindow(desktop, name, "Restoring a window");
+      if (resolved.error) return resolved.error;
+      const { target } = resolved;
+      let result;
+      try {
+        result = await desktop.restoreWindow(target.handle);
+      } catch (err) {
+        if (err?.code === "CLOSED") {
+          return { ok: false, output: `The window "${target.title}" (${target.process}) closed before it could be restored. Nothing was changed.` };
+        }
+        return { ok: false, output: companionFailure(err, "Restoring the window") };
+      }
+      return {
+        ok: true,
+        output: `Restored window "${String(result?.title ?? target.title).slice(0, 200)}" (${String(result?.process ?? target.process).slice(0, 120)}).`,
+        targetHandle: String(result?.handle ?? target.handle),
       };
     },
   },
@@ -3868,10 +3911,11 @@ export const TOOLS = [
       }
       const title = String(result?.title ?? target.title).slice(0, 200);
       const processName = String(result?.process ?? target.process).slice(0, 120);
+      const handle = String(result?.handle ?? target.handle);
       if (result?.closed === false) {
-        return { ok: true, output: `Asked to close "${title}" (${processName}), but the window is still open — the application may have refused or is asking to save first.` };
+        return { ok: true, targetHandle: handle, closed: false, undo: null, output: `Asked to close "${title}" (${processName}), but the window is still open — the application may have refused or is asking to save first.` };
       }
-      return { ok: true, output: `Closed window "${title}" (${processName}).` };
+      return { ok: true, targetHandle: handle, closed: true, undo: null, output: `Closed window "${title}" (${processName}). Closed windows cannot be undone by Quasnooze.` };
     },
   },
   {
@@ -3895,6 +3939,12 @@ export const TOOLS = [
       }
       if (typeof expected_window_title !== "string" || expected_window_title.length > 200 || /[\x00-\x1f\x7f]/.test(expected_window_title)) {
         throw Object.assign(new Error("Expected window title must be at most 200 characters without control characters. Nothing was typed."), { code: "BAD_TITLE" });
+      }
+      if (looksLikeSecret(text)) {
+        // Same discipline as clipboard reads (#209): credential-shaped text
+        // is never typed into another app, where it would land in history,
+        // logs and transcripts.
+        throw Object.assign(new Error("Refusing to type secret-shaped text: credential-like content is never sent to another app. Nothing was typed."), { code: "SECRET_SHAPE" });
       }
       const { desktop } = await import("./desktop.js");
       try {
@@ -3923,7 +3973,13 @@ export const TOOLS = [
       const { desktop } = await import("./desktop.js");
       try {
         const result = await desktop.typeText(text, approved.target, { signal: ctx.signal });
-        return { ok: true, output: `Typed ${Number(result?.sent)} of ${approved.keystrokes} characters into "${approved.target.title}" (${approved.target.process}).` };
+        return {
+          ok: true,
+          sent: Number(result?.sent),
+          keystrokes: approved.keystrokes,
+          targetTitle: approved.target.title,
+          output: `Typed ${Number(result?.sent)} of ${approved.keystrokes} characters into "${approved.target.title}" (${approved.target.process}).`,
+        };
       } catch (err) {
         const sent = Number(err?.data?.sent);
         const progress = Number.isFinite(sent) ? ` Sent ${sent} of ${approved.keystrokes} characters; no further characters will be sent by this request.` : " Nothing may be assumed about how much was sent; inspect the target before retrying.";
@@ -3963,7 +4019,12 @@ export const TOOLS = [
         }
         return { ok: false, output: companionFailure(err, "Launching the app") };
       }
-      return { ok: true, output: `Launched ${String(launched?.name ?? clean).slice(0, 60)} (${String(launched?.path ?? "approved executable").slice(0, 240)}).` };
+      return {
+        ok: true,
+        output: `Launched ${String(launched?.name ?? clean).slice(0, 60)} (${String(launched?.path ?? "approved executable").slice(0, 240)}).`,
+        launchedName: String(launched?.name ?? clean),
+        launchedPath: String(launched?.path ?? ""),
+      };
     },
   },
   {
@@ -4089,6 +4150,13 @@ export const TOOLS = [
           traceSummary: `[clipboard write rejected: ${bytes} bytes exceeds limit]`,
         };
       }
+      if (looksLikeSecret(text)) {
+        return {
+          ok: false,
+          output: "Refused to write secret-shaped text to the clipboard: credential-like content must not be left where any app can read it. Nothing was written.",
+          traceSummary: "[clipboard write refused: secret-shaped text]",
+        };
+      }
       const writeRes = await writeSystemClipboard(text);
       if (!writeRes.ok) {
         return {
@@ -4103,8 +4171,17 @@ export const TOOLS = [
         ctx.clipboardReads.push(text.slice(0, 500));
         recordSessionClipboardSnippet(ctx.sessionId, text);
       }
-      const summary = `Wrote ${bytes} byte${bytes === 1 ? "" : "s"} to the system clipboard.`;
-      return { ok: true, output: summary, traceSummary: summary };
+      const data = writeRes.data && typeof writeRes.data === "object" ? writeRes.data : {};
+      const sha256 = typeof data.sha256 === "string" && data.sha256 ? data.sha256 : sha256Hex(text);
+      const previousContent = typeof data.previousContent === "string" ? data.previousContent : null;
+      const retainable = previousContent !== null
+        && Buffer.byteLength(previousContent, "utf8") <= CLIPBOARD_WRITE_MAX_BYTES
+        && !inspectClipboardSecret(previousContent).secret
+        && !looksLikeSecret(previousContent);
+      const undo = retainable ? { tool: "write_clipboard", args: { text: previousContent } } : null;
+      const summary = `Wrote ${bytes} byte${bytes === 1 ? "" : "s"} to the system clipboard.`
+        + (undo ? "" : " The previous clipboard content was replaced and not retained, so this write cannot be undone.");
+      return { ok: true, output: summary, traceSummary: summary, bytes, sha256, undo };
     },
   },
 ];

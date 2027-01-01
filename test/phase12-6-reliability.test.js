@@ -421,9 +421,13 @@ test("Phase 12.6 Step 5: progressive tool routing meets 8,192-token headroom tar
   const sysTok = approxTokens(buildSystemPrompt());
   const allNames = [...TOOL_MAP.keys(), "mcp__custom__ping"];
 
+  // #209 (restore_window joins the ordinary tool set): measured 892 tokens
+  // for these ordinary turns (767 before the new tool). The 800 cap rises to
+  // 950 with that measurement recorded; the ≥2500-token headroom assert below
+  // remains the real guard.
   const checks = [
-    { q: "Tell me what you can help with today", refs: null, maxToolTok: 800, mustHave: ["add_task", "remind", "mcp__custom__ping"] },
-    { q: "What tasks do I have open?", refs: null, maxToolTok: 800, mustHave: ["list_tasks", "mcp__custom__ping"] },
+    { q: "Tell me what you can help with today", refs: null, maxToolTok: 950, mustHave: ["add_task", "remind", "mcp__custom__ping"] },
+    { q: "What tasks do I have open?", refs: null, maxToolTok: 950, mustHave: ["list_tasks", "mcp__custom__ping"] },
     { q: "Compare them.", refs: { targets: { document: { value: "/a.md" } } }, maxToolTok: 1500, mustHave: ["docs_compare"] },
     { q: "Save it.", refs: { targets: { workflow: { value: "wf-1" } } }, maxToolTok: 1500, mustHave: ["workflow_create"] },
     { q: "Undo that.", refs: { targets: { organize: { value: "batch-1" } } }, maxToolTok: 1500, mustHave: ["organize_undo"] },

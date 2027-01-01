@@ -17,6 +17,7 @@ using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Windows.Automation;
 
 public sealed class QuasnoozeWindow : Form {
@@ -679,6 +680,11 @@ public static class QuasnoozeWindows {
         info["title"] = title;
         info["process"] = ProcessNameOf(pid);
         info["pid"] = (double)pid;
+        // Read-back state for verified window ops (#209): JS verifiers check
+        // focus/minimize claims against these fields instead of trusting the
+        // action's own report.
+        info["focused"] = h == CurrentForeground();
+        info["minimized"] = Iconic(h);
         return info;
     }
     public static Dictionary<string, object> Info(IntPtr h) {
@@ -2144,6 +2150,15 @@ public static class QuasnoozeCompanion {
     // Typed OS requests from the Node side: {op:"os", id, kind, ..., deadline}.
     // Every reply carries {ok, text, code, data}; a host that cannot answer is
     // surfaced by the Node side as UNREACHABLE, never as a silent success.
+    static string HashHex(string text) {
+        using (var sha = SHA256.Create()) {
+            var bytes = sha.ComputeHash(Encoding.UTF8.GetBytes(text ?? ""));
+            var sb = new StringBuilder(bytes.Length * 2);
+            foreach (byte b in bytes) sb.Append(b.ToString("x2", System.Globalization.CultureInfo.InvariantCulture));
+            return sb.ToString();
+        }
+    }
+
     static void OsRequest(Dictionary<string, object> m) {
         string id = Value(m, "id"), kind = Value(m, "kind"), result = "", code = "";
         object data = null;
@@ -2250,8 +2265,25 @@ public static class QuasnoozeCompanion {
                     if (next.Length == 0) throw new QuasnoozeWindows.OsFailure("BAD_REQUEST", "Clipboard text cannot be empty.");
                     int bytes = Encoding.UTF8.GetByteCount(next);
                     if (bytes > 16384) throw new QuasnoozeWindows.OsFailure("BAD_REQUEST", "Clipboard write exceeds 16384 bytes.");
+                    // Capture the previous text for undo (#209) in the same
+                    // approved op, then read back what actually landed so the
+                    // JS verifier compares against the clipboard, not a claim.
+                    string previous = Clipboard.ContainsText() ? Clipboard.GetText() : null;
                     Clipboard.SetText(next);
-                    data = new Dictionary<string, object> { { "bytes", (double)bytes } };
+                    string after = Clipboard.ContainsText() ? Clipboard.GetText() : "";
+                    var clipData = new Dictionary<string, object> {
+                        { "bytes", (double)bytes },
+                        { "sha256", HashHex(after) },
+                        { "readBackBytes", (double)Encoding.UTF8.GetByteCount(after) },
+                        { "hashMatches", after == next }
+                    };
+                    if (previous != null) {
+                        int prevBytes = Encoding.UTF8.GetByteCount(previous);
+                        clipData["previousBytes"] = (double)prevBytes;
+                        clipData["previousSha256"] = HashHex(previous);
+                        if (prevBytes <= 16384) clipData["previousContent"] = previous;
+                    }
+                    data = clipData;
                     result = "Wrote " + bytes + " bytes to the clipboard.";
                     ok = true;
                     break;
