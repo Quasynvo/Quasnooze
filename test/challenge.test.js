@@ -179,6 +179,8 @@ test("challenge: page wiring matches the controller contract and the privacy cla
   // Verdicts come from the engine path, never from stored answers.
   assert.match(controller, /runChallengeCase\(/);
   assert.match(controller, /buildDeck\(/);
+  // Same-document hash edits (#case=…) reboot into the linked scenario.
+  assert.match(controller, /addEventListener\("hashchange", bootFromUrl\)/);
   assert.doesNotMatch(controller, /expectedVerdict/);
 
   // Privacy claims are structural: no storage, no network anywhere in the

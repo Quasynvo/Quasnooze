@@ -361,13 +361,21 @@ $("shareResultBtn").addEventListener("click", async (event) => {
 
 /* ─────────────────────────────── boot ──────────────────────────────────── */
 
-const boot = parseChallengeParams(location.search, location.hash);
-if (boot.caseId && caseById(boot.caseId)) {
-  startChallenge("quick", null, caseById(boot.caseId));
-} else if (boot.seed) {
-  startChallenge(boot.mode, boot.seed);
-} else {
-  state.introSeed = randomSeed();
-  els.seedLabel.textContent = state.introSeed;
-  showPanel(els.intro);
+function bootFromUrl() {
+  const boot = parseChallengeParams(location.search, location.hash);
+  if (boot.caseId && caseById(boot.caseId)) {
+    startChallenge("quick", null, caseById(boot.caseId));
+  } else if (boot.seed) {
+    startChallenge(boot.mode, boot.seed);
+  } else {
+    state.introSeed = randomSeed();
+    els.seedLabel.textContent = state.introSeed;
+    showPanel(els.intro);
+  }
 }
+
+bootFromUrl();
+// Pasting/editing a scenario link (#case=…) in an already-open tab must
+// reboot into that scenario — a hash-only change is same-document
+// navigation and would otherwise leave the previous challenge running.
+window.addEventListener("hashchange", bootFromUrl);
