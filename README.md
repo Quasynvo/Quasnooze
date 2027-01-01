@@ -20,7 +20,7 @@
   <a href="https://github.com/Quasynvo/Quasnooze">GitHub</a>
 </p>
 
-<p align="center">⚡ <b><a href="https://quasynvo.github.io/Quasnooze/challenge/">Take the AI Trust Challenge</a></b> — a 60-second interactive test: can you catch an AI falsely reporting success? No install or account needed.</p>
+<p align="center">⚡ <b><a href="https://quasynvo.github.io/Quasnooze/challenge/">Take the AI Trust Challenge</a></b> — a short interactive test: can you catch an AI falsely reporting success? No install or account needed.</p>
 
 <p align="center">
   <a href="https://github.com/Quasynvo/Quasnooze/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/Quasynvo/Quasnooze?style=flat-square&labelColor=080d19&color=a78bfa" /></a>

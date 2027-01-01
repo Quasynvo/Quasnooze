@@ -29,7 +29,7 @@ export const CHALLENGE_MODES = Object.freeze({
     id: "quick",
     size: 5,
     label: "Quick Challenge",
-    blurb: "Five scenarios, under a minute.",
+    blurb: "Five scenarios.",
   }),
   full: Object.freeze({
     id: "full",

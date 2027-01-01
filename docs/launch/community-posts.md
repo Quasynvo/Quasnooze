@@ -2,15 +2,14 @@
 
 Ready-to-adapt drafts for launch week. **Before posting anywhere, re-read that
 community's current rules** (self-promotion, AI-content, and link policies
-change often). Lead with the challenge experience — it is genuinely fun in 60
-seconds — then the engineering idea. Never post the same text verbatim to
+change often). Lead with the challenge experience — it is genuinely fun to play — then the engineering idea. Never post the same text verbatim to
 multiple communities on the same day.
 
 ---
 
 ## Reddit — r/LocalLLaMA
 
-**Title:** I turned my AI assistant's verification layer into a 60-second challenge: can you catch it falsely reporting success?
+**Title:** I turned my AI assistant's verification layer into a challenge: can you catch it falsely reporting success?
 
 **Body:**
 
@@ -38,7 +37,7 @@ evidence judged by the real engine.)
 
 ## Reddit — r/opensource
 
-**Title:** Show r/opensource: a 60-second challenge built on my assistant's real verification engine
+**Title:** Show r/opensource: a challenge built on my assistant's real verification engine
 
 **Body:**
 
@@ -60,7 +59,7 @@ scenarios and accessibility improvements to the challenge page itself.
 
 ## Reddit — r/SideProject
 
-**Title:** I turned my project's core feature into a tiny game so people get it in 60 seconds
+**Title:** I turned my project's core feature into a tiny game so people get it by playing it
 
 **Body:**
 
@@ -94,7 +93,7 @@ So I built the opposite habit into the product: never trust the claim. Every
 action is read back independently — bytes, hashes, records — and the answer
 comes with evidence: VERIFIED, CONTRADICTED, or honestly UNVERIFIED.
 
-Today I'm launching that idea as the AI Trust Challenge: a 60-second
+Today I'm launching that idea as the AI Trust Challenge: a short
 interactive test where you judge simulated agent claims against the evidence
 and the real verification engine grades you. No install, no account.
 
@@ -113,7 +112,7 @@ the project: https://github.com/Quasynvo/Quasnooze
 
 How do you know it's true?
 
-I built a 60-second challenge around the verification engine in my local-first assistant: judge the claim against independent evidence, and the real engine tells you if you were right. 🧵
+I built a short challenge around the verification engine in my local-first assistant: judge the claim against independent evidence, and the real engine tells you if you were right. 🧵
 
 https://quasynvo.github.io/Quasnooze/challenge/
 
@@ -137,7 +136,7 @@ Fail closed is a design choice. Maybe the most important one in agent UX right n
 
 The deck stores no answers. Verdicts are computed live by the shipped engine.
 
-**6/** Take the challenge (60 seconds, no install): https://quasynvo.github.io/Quasnooze/challenge/
+**6/** Take the challenge (no install, no account): https://quasynvo.github.io/Quasnooze/challenge/
 
 Then tell me your score — and which failure mode your own agent needs next. 👇
 
@@ -153,7 +152,7 @@ Repo (MIT): https://github.com/Quasynvo/Quasnooze
 
 Quasnooze is a local-first AI desktop assistant that verifies its own actions. Instead of trusting tool success reports, it reads every result back independently — file bytes and hashes, store records, recomputed answers — and labels each action VERIFIED, CONTRADICTED, or UNVERIFIED with evidence.
 
-The AI Trust Challenge turns that engine into a 60-second game: judge simulated agent claims against read-back evidence and get graded live by the real verifier. No install, account, or API key.
+The AI Trust Challenge turns that engine into a short game: judge simulated agent claims against read-back evidence and get graded live by the real verifier. No install, account, or API key.
 
 The assistant itself runs locally with Ollama (voice control, desktop automation, tasks/reminders/files on your machine; Windows desktop is an engineering preview). MIT licensed.
 
@@ -167,9 +166,9 @@ The assistant itself runs locally with Ollama (voice control, desktop automation
 
 Your AI said "Done." Can it prove it?
 
-Today we're launching the [AI Trust Challenge](https://quasynvo.github.io/Quasnooze/challenge/) — a 60-second interactive test built on Quasnooze's verification engine. Judge simulated agent actions against independent read-back evidence; the real engine grades every verdict live in your browser.
+Today we're launching the [AI Trust Challenge](https://quasynvo.github.io/Quasnooze/challenge/) — a short interactive test built on Quasnooze's verification engine. Judge simulated agent actions against independent read-back evidence; the real engine grades every verdict live in your browser.
 
-- ⚡ Quick Challenge: 5 scenarios, under a minute
+- ⚡ Quick Challenge: 5 scenarios
 - 🔬 Full Challenge: 12 scenarios, trickier evidence
 - 🔗 Every challenge is shareable by seeded link; every scenario by deep link
 - 🧑‍💻 No install, account, API key, or tracking — answers never leave the page

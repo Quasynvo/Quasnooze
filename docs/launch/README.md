@@ -17,7 +17,7 @@ channel's current rules, and publishes.
 > Your AI said "Done." Can it prove it?
 
 The challenge turns Quasnooze's existing read-back verification playground into a
-60-second game: judge simulated agent actions against independent evidence, get
+short game: judge simulated agent actions against independent evidence, get
 graded instantly by the real engine, share your score. No install, account, or
 API key — and no stored answers: every verdict is computed live by
 `verifyWithAdapter` from `src/verify-core.js`.
@@ -122,6 +122,6 @@ fallback. The existing 1200×630 `site/og-image.png` remains the social preview
 - Newsletters/communities: local-LLM and open-source model roundups that accept
   project submissions; daily.dev squad submission once the article is live.
 
-Each submission should lead with the challenge link (try in 60 seconds) and one
+Each submission should lead with the challenge link (no install, no account) and one
 honest limitation (Windows desktop is engineering preview; the web challenge is
 simulated evidence judged by the real engine).
