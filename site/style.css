@@ -2537,3 +2537,228 @@ body.reduce-motion *::after {
   animation-duration: 0.01ms !important;
   transition-duration: 0.01ms !important;
 }
+
+/* ── AI Trust Challenge (site/challenge/) ──────────────────────────────── */
+.challenge-panel {
+  margin-top: 20px;
+}
+.challenge-mode-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 16px;
+  margin: 18px 0;
+}
+.challenge-mode-card h3 {
+  margin: 0 0 8px;
+}
+.challenge-seed-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.challenge-progress-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.challenge-progress {
+  width: 100%;
+  height: 8px;
+  margin: 4px 0 18px;
+  appearance: none;
+}
+.challenge-progress::-webkit-progress-bar {
+  background: var(--well);
+  border-radius: 999px;
+}
+.challenge-progress::-webkit-progress-value {
+  background: var(--emerald);
+  border-radius: 999px;
+}
+.challenge-progress::-moz-progress-bar {
+  background: var(--emerald);
+  border-radius: 999px;
+}
+.challenge-instruction {
+  font-size: 1.05rem;
+  margin: 0 0 14px;
+}
+.challenge-claim,
+.challenge-evidence {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px 16px;
+  margin: 0 0 12px;
+  background: var(--well);
+}
+.challenge-evidence {
+  border-color: var(--line-strong);
+  background: var(--surface-elev);
+}
+.challenge-claim p,
+.challenge-evidence p {
+  margin: 6px 0 0;
+  font-size: 1.02rem;
+}
+.challenge-block-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.challenge-question {
+  font-weight: 700;
+  margin: 20px 0 10px;
+}
+.challenge-answers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+}
+.challenge-answer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 14px 16px;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--text);
+  background: var(--surface-solid);
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  cursor: pointer;
+}
+.challenge-answer:hover:not(:disabled),
+.challenge-answer:focus-visible {
+  border-color: var(--emerald-line, var(--emerald));
+  outline: 2px solid transparent;
+}
+.challenge-answer:disabled {
+  cursor: default;
+  opacity: 0.75;
+}
+.challenge-answer.is-correct {
+  border-color: var(--emerald);
+  background: var(--emerald-soft);
+  opacity: 1;
+}
+.challenge-answer.is-wrong {
+  border-color: var(--coral, #ff6b81);
+  background: rgba(255, 107, 129, 0.1);
+  opacity: 1;
+}
+.challenge-kbd {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--muted);
+  border: 1px solid var(--line-strong);
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  padding: 1px 6px;
+}
+.challenge-feedback {
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.challenge-feedback-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 8px;
+}
+.verdict-badge {
+  font-size: 0.8rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  color: var(--text);
+}
+.verdict-badge.is-verified {
+  color: var(--emerald);
+  border-color: var(--emerald-line, var(--emerald));
+  background: var(--emerald-soft);
+}
+.verdict-badge.is-contradicted {
+  color: var(--coral, #ff6b81);
+  border-color: var(--coral, #ff6b81);
+}
+.verdict-badge.is-unverified {
+  color: var(--amber);
+  border-color: var(--amber);
+}
+.challenge-tech {
+  margin: 14px 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.challenge-tech pre {
+  margin: 10px 0 0;
+  padding: 12px 14px;
+  background: var(--well);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow-x: auto;
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+.challenge-feedback-actions,
+.challenge-result-actions {
+  margin-top: 16px;
+}
+.challenge-breakdown {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.challenge-result-canvas {
+  width: 100%;
+  height: auto;
+  margin-top: 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: #08090b;
+}
+.challenge-star-cta {
+  margin-top: 20px;
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .challenge-answer {
+    transition: border-color 0.15s ease, background-color 0.15s ease, transform 0.15s ease;
+  }
+  .challenge-answer:hover:not(:disabled) {
+    transform: translateY(-1px);
+  }
+  .challenge-panel {
+    animation: challenge-in 0.25s ease-out;
+  }
+  @keyframes challenge-in {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+}
