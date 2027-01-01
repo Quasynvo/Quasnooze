@@ -47,8 +47,12 @@ test("documents: excludes hidden files, binary data, symlinks and build trees", 
   await writeFile(join(root, "binary.txt"), "needle\0binary");
   await mkdir(join(root, "node_modules"));
   await writeFile(join(root, "node_modules", "x.md"), "needle");
-  await symlink("/etc", join(root, "external"));
-  await symlink("/etc/passwd", join(root, "link.txt"));
+  // Outside targets must exist: "/etc" resolves drive-relative on Windows and
+  // a dangling symlink target is refused with a different error there.
+  const outsideDir = process.platform === "win32" ? process.env.SystemRoot : "/etc";
+  const outsideFile = process.platform === "win32" ? join(process.env.SystemRoot, "win.ini") : "/etc/passwd";
+  await symlink(outsideDir, join(root, "external"));
+  await symlink(outsideFile, join(root, "link.txt"));
   const result = await search("needle");
   assert.equal(result.hits.length, 0);
   assert.equal(result.files, 0);
@@ -149,7 +153,7 @@ test("documents: cached files still pass policy and cannot be replaced with exte
   const denied = await search("secretneedle", { resolvePath: (p) => { if (p === file) throw new Error("denied"); return p; } });
   assert.equal(denied.hits.length, 0);
   await rm(file);
-  await symlink("/etc/passwd", file);
+  await symlink(process.platform === "win32" ? join(process.env.SystemRoot, "win.ini") : "/etc/passwd", file);
   const result = await search("root");
   assert.equal(result.hits.length, 0); assert.ok(result.skipped);
 }));

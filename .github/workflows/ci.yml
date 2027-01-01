@@ -202,7 +202,16 @@ jobs:
         with:
           node-version: "22"
       - name: Unit and agent tests
-        run: npm test
+        shell: pwsh
+        run: |
+          npm test 2>&1 | Tee-Object -FilePath test-output.log
+          $code = $LASTEXITCODE
+          # Surface each failing test by name as a workflow annotation so it is
+          # visible on the PR without digging through the raw job log.
+          Select-String -Path test-output.log -Pattern "^not ok" | ForEach-Object {
+            Write-Output "::error::Windows suite failure: $($_.Line)"
+          }
+          exit $code
         env:
           # The runner's demo Postgres password is "root", which the redaction
           # would then strip out of ordinary sentences.

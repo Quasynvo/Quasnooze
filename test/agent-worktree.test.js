@@ -104,6 +104,8 @@ test('configuration, hooks and submodules are refused without executing reposito
   rmSync(alternates);
   const index = join(path, '.git', 'index');
   renameSync(index, `${index}.saved`);
+  // Create the target first: Windows refuses file symlinks to a missing target.
+  writeFileSync(join(sandbox, 'outside-index'), 'outside index\n');
   symlinkSync(join(sandbox, 'outside-index'), index);
   try { await assert.rejects(inspectCodingRepo(path, { enabled: true }), /metadata/i); }
   finally { rmSync(index); renameSync(`${index}.saved`, index); }
