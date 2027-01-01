@@ -32,7 +32,7 @@ test("a cloud preset activates its row and names the off-switch", () => {
   const rows = egressInventory({ llm: { provider: "openai", openaiBaseUrl: "https://api.groq.com/openai/v1", preset: "groq", presetLabel: "Groq" } }, {});
   const brain = rows.find((r) => r.id === "brain.cloud");
   assert.equal(brain.active, true);
-  assert.match(brain.destination, /api\.groq\.com/);
+  assert.match(brain.destination, /^https?:\/\/api\.groq\.com(?:\/|$)/);
   assert.match(brain.offSwitch, /LLM_PROVIDER=ollama/);
 });
 
