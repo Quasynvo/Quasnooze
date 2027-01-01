@@ -153,3 +153,33 @@ test("the documented export and cost commands run", () => {
   const cost = execFileSync(process.execPath, [resolve(root, "bin/quasnooze.js"), "cost", "7"], { env }).toString();
   assert.match(cost, /No turns recorded/, "cost on an empty store should say so, not invent numbers");
 });
+
+
+test("teaching-mode documentation matches the recording engine and page", () => {
+  const teachingDoc = readFileSync(resolve(root, "docs/WORKFLOW-STUDIO.md"), "utf8");
+  const workflowEngine = readFileSync(resolve(root, "src/workflows.js"), "utf8");
+  const workflowPage = readFileSync(resolve(root, "public/workflows.html"), "utf8");
+
+  assert.match(teachingDoc, /Only actions in the Workflow Studio action catalog can be recorded/);
+  assert.match(teachingDoc, /does not capture:[\s\S]*Keystrokes[\s\S]*Screen contents[\s\S]*Credentials[\s\S]*Background activity/);
+  assert.match(teachingDoc, /No active teaching session\. Click Start Teaching first\./);
+  assert.match(teachingDoc, /Blocked: secret-like argument cannot be recorded in a taught workflow\./);
+  assert.match(teachingDoc, /Action "<action>" cannot be recorded into a taught workflow\./);
+  assert.match(teachingDoc, /enabled: false/);
+  assert.match(teachingDoc, /WORKFLOW\.md/);
+
+  for (const message of [
+    "No active teaching session. Click Start Teaching first.",
+    'Action "${action}" cannot be recorded into a taught workflow.',
+    "Blocked: secret-like argument cannot be recorded in a taught workflow.",
+  ]) {
+    assert.ok(workflowEngine.includes(message), `documented refusal is not in src/workflows.js: ${message}`);
+  }
+
+  assert.match(workflowPage, /docs\/WORKFLOW-STUDIO\.md/);
+});
+
+test("README links to teaching-mode documentation and keeps the /plan guide separate", () => {
+  assert.match(readme, /\[Workflow Studio teaching mode\]\(docs\/WORKFLOW-STUDIO\.md\)/);
+  assert.match(readme, /\[Plan workflow\]\(docs\/WORKFLOW\.md\)/);
+});
