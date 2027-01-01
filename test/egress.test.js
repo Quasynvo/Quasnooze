@@ -58,5 +58,5 @@ test("the inventory covers the hosts the sources dial", () => {
     assert.ok(report.includes(host), `inventory mentions ${host}`);
   }
   const telegramSrc = readFileSync(new URL("../src/channels/telegram.js", import.meta.url), "utf8");
-  assert.match(telegramSrc, /api\.telegram\.org/);
+  assert.match(telegramSrc, /(^|[^A-Za-z0-9.-])api\.telegram\.org($|[^A-Za-z0-9.-])/);
 });
