@@ -74,9 +74,9 @@ offline from the extracted tree.
 
 ## Windows release assets
 
-Starting after the next `v*` tag, `.github/workflows/release.yml` runs a
-least-privilege `windows-assets` job (`permissions: contents: read`) after
-`verify` passes. It builds and checksum-verifies:
+`.github/workflows/release.yml` runs a least-privilege `windows-assets` job
+(`permissions: contents: read`) after `verify` passes. It builds and
+checksum-verifies:
 
 - `Quasnooze-Setup-<version>-win-x64.exe` — unsigned Alpha installer (SmartScreen may warn)
 - `Quasnooze-Portable-<version>-win-x64.zip` — portable Windows x64 archive
@@ -86,6 +86,26 @@ least-privilege `windows-assets` job (`permissions: contents: read`) after
 The `release` job downloads those artifacts from the same workflow run,
 runs `sha256sum -c SHA256SUMS.txt` before uploading, and attaches them to
 the GitHub Release (using `--clobber` if the release already exists).
+
+### Backfilling assets on an existing release
+
+`v1.0.0` was published before the asset jobs existed, so its release page
+has no installer. Run the workflow manually with that tag:
+
+```bash
+gh workflow run release.yml -f tag=v1.0.0
+```
+
+Or use **Actions → release → Run workflow** and enter the tag. A manual run:
+
+- checks out the requested tag and re-runs the full release gate against it;
+- builds the installer, portable ZIP, checksums and manifest;
+- uploads them to the **existing** release with `--clobber`;
+- never creates a release and never publishes to npm when the tag already
+  exists.
+
+For a new release, push a `v*` tag as usual; that path creates the release
+and may publish npm when `NPM_PUBLISH=on`.
 
 Verify a downloaded Windows release locally:
 
