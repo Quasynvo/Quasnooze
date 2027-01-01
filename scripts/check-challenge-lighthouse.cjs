@@ -101,6 +101,7 @@ function stopProcess(child) {
 }
 
 (async () => {
+  if (!SHOT_DIR) SHOT_DIR = await fs.mkdtemp(path.join(os.tmpdir(), 'quasnooze-challenge-screenshots-'));
   await fs.mkdir(SHOT_DIR, { recursive: true });
   const server = await startSiteServer(SITE_ROOT);
   const origin = `http://127.0.0.1:${server.address().port}`;
@@ -122,8 +123,6 @@ function stopProcess(child) {
     let chromeLog = '';
     chrome.stderr.on('data', (chunk) => { chromeLog = (chromeLog + chunk).slice(-2000); });
     await waitForDevTools(debugPort);
-
-    if (!SHOT_DIR) SHOT_DIR = await fs.mkdtemp(path.join(os.tmpdir(), 'quasnooze-challenge-screenshots-'));
 
     // ESM import by file URL: resolves the pinned ci-tools copy regardless of
     // NODE_PATH (ESM ignores NODE_PATH) or a stray local node_modules.
