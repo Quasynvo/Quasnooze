@@ -75,6 +75,19 @@ test("challenge: full deck is 12 cards and a different seed reshuffles", () => {
   assert.notDeepEqual(other, full.map((c) => c.caseId));
 });
 
+test("challenge: pool is frozen by case ID; decks ignore input order", () => {
+  // Shared seed links must reproduce the same deck even if the engine's
+  // case list is ever reordered — identity is the ID, never the position.
+  const ids = CHALLENGE_POOL.map((c) => c.id);
+  assert.deepEqual(ids, [...ids].sort((a, b) => a.localeCompare(b)), "pool sorted by case ID");
+  const reversed = [...CHALLENGE_POOL].reverse();
+  assert.deepEqual(
+    buildDeck({ seed: "alpha", mode: "full", cases: reversed }),
+    buildDeck({ seed: "alpha", mode: "full" }),
+    "deck identical regardless of pool input order",
+  );
+});
+
 test("challenge: tiny pools still yield sane decks", () => {
   const tiny = [
     { id: "X1", action: "write_file", claim: "saved", readBack: "ok", expectedVerdict: VERIFIED, run: () => ({}) },

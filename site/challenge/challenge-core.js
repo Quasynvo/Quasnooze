@@ -22,7 +22,12 @@ import {
   verifyWithAdapter,
 } from "../demo/verify-core.js";
 
-export const CHALLENGE_POOL = VERIFICATION_CASES;
+// Frozen by case ID: shared seed/scenario links must reproduce the same
+// deck even if VERIFICATION_CASES is ever reordered in verify-core.js.
+// IDs are the stable identity; pool order is not.
+export const CHALLENGE_POOL = Object.freeze(
+  [...VERIFICATION_CASES].sort((a, b) => a.id.localeCompare(b.id)),
+);
 
 export const CHALLENGE_MODES = Object.freeze({
   quick: Object.freeze({
@@ -111,12 +116,15 @@ function toDescriptor(entry) {
  * answer. Descriptors deliberately exclude the expected verdict and the
  * case title (both can give the game away).
  */
-export function buildDeck({ seed = "quasnooze", mode = "quick", cases = VERIFICATION_CASES } = {}) {
+export function buildDeck({ seed = "quasnooze", mode = "quick", cases = CHALLENGE_POOL } = {}) {
   const spec = CHALLENGE_MODES[mode] || CHALLENGE_MODES.quick;
   const rand = mulberry32(hashSeedString(`${spec.id}:${seed}`));
+  // Sort defensively by ID so decks depend on case identity + seed only,
+  // never on the order a caller happens to pass the pool in.
+  const pool = [...cases].sort((a, b) => a.id.localeCompare(b.id));
 
   const groups = new Map(ALL_VERDICTS.map((verdict) => [verdict, []]));
-  for (const entry of cases) {
+  for (const entry of pool) {
     if (groups.has(entry.expectedVerdict)) groups.get(entry.expectedVerdict).push(entry);
   }
   const shuffled = new Map(
