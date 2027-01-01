@@ -68,13 +68,14 @@ def fetch_avatar(url: str) -> bytes:
     The URL is allowlist-validated before the request (https + GitHub hosts
     only) and the final URL is re-validated after redirects; the body is
     streamed with a hard size cap and no credentials are ever attached.
+    The https-only allowlist makes urllib's file:// schemes unreachable.
     """
     checked_avatar_url(url)
     request = urllib.request.Request(
         url,
         headers={"User-Agent": "quasnooze-contributors-renderer", "Accept": "image/*"},
     )
-    with urllib.request.urlopen(request, timeout=25) as response:
+    with urllib.request.urlopen(request, timeout=25) as response:  # nosemgrep: dynamic-urllib-use-detected
         checked_avatar_url(response.geturl())
         chunks: list[bytes] = []
         total = 0
