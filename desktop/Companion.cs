@@ -480,8 +480,7 @@ public static class QuasnoozeWindows {
             map["explorer"] = Subpath(windows, "explorer.exe");
             map["file explorer"] = Subpath(windows, "explorer.exe");
         }
-        foreach (string pfRoot in new[] { Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86) }) {
-            if (String.IsNullOrEmpty(pfRoot)) continue;
+        foreach (string pfRoot in new[] { Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86) }.Where(p => !String.IsNullOrEmpty(p))) {
             string chrome = Subpath(Subpath(Subpath(pfRoot, "Google"), "Chrome"), "Application\\chrome.exe");
             if (!File.Exists(chrome)) continue;
             map["chrome"] = chrome;
