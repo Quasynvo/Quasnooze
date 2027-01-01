@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 // Before anything imports config: the agent-loop tests below need a brain that
 // answers instantly. Without this the first import picks the Ollama default and
@@ -21,7 +21,8 @@ import { classifyCommand, detectCommitProposal, READ, ACT, BLOCKED } from "../sr
  * one unnecessary prompt.
  */
 
-const WS = "/home/user/workspace";
+// Resolved so the same fixture is absolute on Windows too (drive letter included).
+const WS = resolve("/home/user/workspace").replaceAll("\\", "/");
 const opts = { workspaceRoots: [WS] };
 
 const tier = (cmd, extra = {}) => classifyCommand(cmd, { ...opts, ...extra }).tier;

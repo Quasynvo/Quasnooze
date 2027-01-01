@@ -184,7 +184,8 @@ test("store.js encrypts all personal stores on disk and fails closed on tamper/s
     assert.ok(JSON.stringify(out.sess).includes("secret-session-needle-995"));
 
     // 3. Export returns explicit readable plaintext and never leaks the key.
-    const keyB64 = readFileSync(join(dir, KEY_FILE_NAME), "utf8").trim();
+    // Windows may keep the key in DPAPI rather than a key file, so ask the store for it.
+    const keyB64 = resolveStateKey({ dataDir: dir, create: false }).key.toString("base64");
     const exportRes = runWithData(
       `import { buildExport } from "./src/export.js"; console.log(JSON.stringify(buildExport()));`,
       env,

@@ -474,7 +474,7 @@ test("an unreachable model cannot leave a false claim standing: the flag and the
   // The user-facing half does not depend on the model agreeing.
   assert.match(result.text, /Receipts:/);
   assert.match(result.text, /2 of 3 operations completed/);
-  assert.match(result.text, /failed: inbox\/three\.txt/);
+  assert.match(result.text, /failed: inbox[\\/]three\.txt/);
   assert.match(result.text, /did not line up/, "the existing honesty note still renders");
 });
 
@@ -501,7 +501,7 @@ test("the batch tools report per-operation receipts, so 'N of M' is never parsed
   assert.equal(moved.receipt.failed, 1);
   assert.equal(moved.receipt.undoable, true);
   assert.equal(moved.receipt.failedItems.length, 1);
-  assert.match(moved.receipt.failedItems[0].from, /inbox\/three\.txt/);
+  assert.match(moved.receipt.failedItems[0].from, /inbox[\\/]three\.txt/);
   assert.ok(moved.receipt.failedItems[0].reason.length > 0);
   assert.equal(existsSync(join(sandbox, "archive", "one.txt")), true);
   assert.equal(existsSync(join(sandbox, "inbox", "three.txt")), true, "the failed move left its source alone");

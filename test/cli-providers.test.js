@@ -10,6 +10,10 @@ import {
 } from "../src/cli-provider.js";
 import { resolveProvider, providerCatalogue, providerPreset } from "../src/providers.js";
 
+// The fake CLIs below are /bin/sh wrappers; Windows cannot spawn an
+// extensionless shell script without a shell, so these run POSIX-only.
+const POSIX_SHIM_CLI = { skip: process.platform === "win32" && "fake CLI is a /bin/sh wrapper" };
+
 /** Fake CLI: echoes its stdin back with a marker; `--version` prints a version. */
 function fakeCliScript() {
   return `#!/usr/bin/env node
@@ -69,7 +73,7 @@ test("resolveProvider: claude-code is transport cli, no key, no endpoint", () =>
   assert.equal(providerPreset("codex").transport, "cli");
 });
 
-test("a fake CLI answers a turn over stdin; the prompt never touches argv", async (t) => {
+test("a fake CLI answers a turn over stdin; the prompt never touches argv", POSIX_SHIM_CLI, async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "qn-cli-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const bin = makeFakeCli(dir);
@@ -84,7 +88,7 @@ test("a fake CLI answers a turn over stdin; the prompt never touches argv", asyn
   assert.equal(out.provider, "cli");
 });
 
-test("detectCli finds the fake binary and reports its version", async (t) => {
+test("detectCli finds the fake binary and reports its version", POSIX_SHIM_CLI, async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "qn-cli-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const bin = makeFakeCli(dir);
@@ -102,7 +106,7 @@ test("a missing binary fails with the install hint, not a stack trace", async ()
   assert.equal(missing.found, false);
 });
 
-test("a CLI that exits non-zero surfaces its stderr tail", async (t) => {
+test("a CLI that exits non-zero surfaces its stderr tail", POSIX_SHIM_CLI, async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "qn-cli-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const bin = join(dir, "crash-cli");
@@ -114,7 +118,7 @@ test("a CLI that exits non-zero surfaces its stderr tail", async (t) => {
   );
 });
 
-test("a hanging CLI hits the timeout instead of hanging the turn", async (t) => {
+test("a hanging CLI hits the timeout instead of hanging the turn", POSIX_SHIM_CLI, async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "qn-cli-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const bin = join(dir, "hang-cli");
@@ -130,7 +134,7 @@ test("a hanging CLI hits the timeout instead of hanging the turn", async (t) => 
 
 // The spawn goes through node:child_process with shell:false; pin that the
 // prompt is delivered on stdin by checking a real child saw it there.
-test("the prompt travels on stdin, never argv", async (t) => {
+test("the prompt travels on stdin, never argv", POSIX_SHIM_CLI, async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "qn-cli-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const script = join(dir, "argv-check.js");

@@ -328,7 +328,7 @@ test("writeBackup puts a readable, owner-only file at the asked path", () => {
   assert.equal(written.path, out);
   const doc = JSON.parse(readFileSync(out, "utf8"));
   assert.equal(doc.$schema, "quasnooze-backup/2");
-  assert.equal((statSync(out).mode & 0o777), 0o600, "owner-only");
+  if (process.platform !== "win32") assert.equal((statSync(out).mode & 0o777), 0o600, "owner-only");
 });
 
 test("writeBackup refuses symbolic link destination and leaves no tmp files", async () => {

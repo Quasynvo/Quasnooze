@@ -1,11 +1,12 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync, chmodSync, accessSync, constants } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync, chmodSync, accessSync, constants, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 
-const root = mkdtempSync(join(tmpdir(), "config-scan-"));
+// Windows may hand out a short 8.3 temp path; use the long one the code resolves to.
+const root = realpathSync.native(mkdtempSync(join(tmpdir(), "config-scan-")));
 const workspace = join(root, "workspace");
 mkdirSync(workspace);
 process.env.QUASNOOZE_WORKSPACE = workspace;

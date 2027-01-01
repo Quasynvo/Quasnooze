@@ -289,7 +289,8 @@ test("mcp: a third-party tool is offered to the model over HTTP", async () => {
       LLM_PROVIDER: "ollama",
       OLLAMA_URL: `http://127.0.0.1:${modelPort}`,
       OLLAMA_MODEL: "fake",
-      PINCH_MCP: `fake=${process.execPath} ${FIXTURE}`,
+      // MCP specs split on spaces, and Node's default Windows folder has one.
+      PINCH_MCP: `fake=${process.execPath.includes(" ") ? "node" : process.execPath} ${FIXTURE}`,
     },
     stdio: "ignore",
   });

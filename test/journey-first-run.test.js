@@ -179,9 +179,11 @@ test("migrate-state explains the refusal instead of dead-ending", async () => {
   const home = mkdtempSync(join(tmpdir(), "quasnooze-journey-migrate-"));
   try {
     const pkg = copyPackageTree(home, ["migrate-state.js"]);
-    // Destination (the package state home under this HOME) already exists.
-    mkdirSync(join(home, ".local", "state", "quasnooze"), { recursive: true });
-    const { code, out } = await runNode(["scripts/migrate-state.js"], { cwd: pkg, env: { HOME: home } });
+    // Destination (the package state home) already exists. Pin it explicitly:
+    // on Windows the resolver ignores HOME and uses LOCALAPPDATA instead.
+    const stateHome = join(home, ".local", "state", "quasnooze");
+    mkdirSync(stateHome, { recursive: true });
+    const { code, out } = await runNode(["scripts/migrate-state.js"], { cwd: pkg, env: { HOME: home, QUASNOOZE_STATE_HOME: stateHome } });
     assert.equal(code, 1);
     assert.match(out, /Migration destination already exists; refusing to merge/);
     assert.match(out, /nothing to migrate/);

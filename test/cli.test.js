@@ -120,7 +120,8 @@ test('seeded package excludes nested secrets/state and extracted CLI works offli
     checkPackage(packed);
     const extracted = join(fixture, 'extracted');
     mkdirSync(extracted);
-    await execute('tar', ['-xzf', join(fixture, packed.filename), '-C', extracted], { timeout: 10_000 });
+    // Relative paths: GNU tar reads the C: in a Windows path as a remote host.
+    await execute('tar', ['-xzf', packed.filename, '-C', 'extracted'], { cwd: fixture, timeout: 10_000 });
     const packedBin = join(extracted, 'package', 'bin', 'quasnooze.js');
     const versionResult = await execute(process.execPath, [packedBin, '--version'], { timeout: 10_000 });
     assert.equal(versionResult.stdout.trim(), version);
