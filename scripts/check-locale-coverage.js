@@ -40,8 +40,9 @@ export const ALLOWLIST = Object.freeze({
     "the microphone stopped": "Internal state string passed to mic.fail() in audio-input state machine; user-facing toast is localized.",
     "Reply continues on screen.": "Inside standalone // speech-out:start..end block executed in isolation by test/voice-reply.test.js.",
   }),
-  // Non-prose UI symbols/icons that never need translation.
-  symbolOnlyRe: /^[\p{P}\p{S}\p{Z}\p{Emoji_Presentation}\d\u200d\ufe0f·•–—…+×✕✓↺○⏹■➤✎↻⚠🛡️🧾◇⚑⚡🔍🎤🎙️🔈🔊👂🧠📎●⚪🟢]+$/u,
+  // Non-prose UI symbols/icons that never need translation. Keep variation
+  // selector \ufe0f listed once (not duplicated inside emoji literals).
+  symbolOnlyRe: /^[\p{P}\p{S}\p{Z}\p{Emoji_Presentation}\d\u200d\ufe0f·•–—…+×✕✓↺○⏹■➤✎↻⚠🛡🧾◇⚑⚡🔍🎤🎙🔈🔊👂🧠📎●⚪🟢]+$/u,
 });
 
 function loadI18nModule(rootDir) {
@@ -190,14 +191,25 @@ function parseDataI18nAttr(spec) {
   return map;
 }
 
+const HTML_ENTITIES = Object.freeze({
+  "&amp;": "&",
+  "&lt;": "<",
+  "&gt;": ">",
+  "&quot;": '"',
+  "&#39;": "'",
+  "&nbsp;": " ",
+});
+
 function decodeBasicEntities(str) {
-  return String(str)
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&nbsp;/g, " ");
+  return String(str).replace(/&(?:amp|lt|gt|quot|nbsp|#39|#x[0-9a-fA-F]+|#[0-9]+);/g, (entity) => {
+    if (Object.hasOwn(HTML_ENTITIES, entity)) return HTML_ENTITIES[entity];
+    const codePoint = entity.startsWith("&#x")
+      ? parseInt(entity.slice(3, -1), 16)
+      : parseInt(entity.slice(2, -1), 10);
+    return Number.isInteger(codePoint) && codePoint >= 0 && codePoint <= 0x10ffff
+      ? String.fromCodePoint(codePoint)
+      : entity;
+  });
 }
 
 function lineAt(source, index) {
