@@ -298,6 +298,84 @@ test("Phase 5C: all 5 templates, NL parsing, secret rejection, import guard, ver
   });
 });
 
+test("teaching mode refuses recordTaughtAction without an active session", async () => {
+  await withTemp(async () => {
+    const engine = createWorkflowEngine({
+      loadState: () => null,
+      saveState: () => {},
+      services: {},
+    });
+    assert.throws(
+      () => engine.recordTaughtAction({ action: "tasks.list" }),
+      /No active teaching session/,
+    );
+  });
+});
+
+test("teaching mode refuses an unknown action and leaves the session empty", async () => {
+  await withTemp(async () => {
+    const engine = createWorkflowEngine({
+      loadState: () => null,
+      saveState: () => {},
+      services: {},
+    });
+    engine.startTeaching("Unknown Action Test");
+    assert.throws(
+      () => engine.recordTaughtAction({ action: "not.a.real.action" }),
+      /cannot be recorded/,
+    );
+    const stopped = engine.stopTeaching({ save: false });
+    assert.equal(stopped.draft.actions.length, 0);
+  });
+});
+
+test("teaching mode refuses secret-like arguments and leaves the session empty", async () => {
+  await withTemp(async () => {
+    const engine = createWorkflowEngine({
+      loadState: () => null,
+      saveState: () => {},
+      services: {},
+    });
+    engine.startTeaching("Secret Argument Test");
+    assert.throws(
+      () => engine.recordTaughtAction({ action: "tasks.list", args: { apiKey: "sk-1234567890abcdef" } }),
+      /secret-like argument/,
+    );
+    const stopped = engine.stopTeaching({ save: false });
+    assert.equal(stopped.draft.actions.length, 0);
+  });
+});
+
+test("teaching mode stopTeaching({ save: false }) discards the draft without persisting", async () => {
+  await withTemp(async () => {
+    const engine = createWorkflowEngine({
+      loadState: () => null,
+      saveState: () => {},
+      services: {},
+    });
+    const beforeCount = engine.getOverview().workflows.length;
+    engine.startTeaching("Discard Draft Test");
+    engine.recordTaughtAction({ action: "tasks.list" });
+    const result = engine.stopTeaching({ save: false });
+    assert.equal(result.stopped, true);
+    assert.equal(result.saved, false);
+    assert.equal(result.draft.actions.length, 1);
+    assert.equal(engine.getOverview().workflows.length, beforeCount);
+  });
+});
+
+test("teaching mode stopTeaching() with no active session returns stopped: false", async () => {
+  await withTemp(async () => {
+    const engine = createWorkflowEngine({
+      loadState: () => null,
+      saveState: () => {},
+      services: {},
+    });
+    const result = engine.stopTeaching();
+    assert.deepEqual(result, { stopped: false });
+  });
+});
+
 test("Phase 5C UI XSS hygiene: public/workflows.js uses zero innerHTML", () => {
   const src = readFileSync("public/workflows.js", "utf8");
   assert.equal(/\.innerHTML\s*=/.test(src), false, "workflows.js must not assign innerHTML");
