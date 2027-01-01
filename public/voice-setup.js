@@ -92,7 +92,7 @@ function updateRecognitionPrivacyUi() {
 }
 
 function apiHeaders(json = false) {
-  const key = new URLSearchParams(location.search).get("key") || localStorage.getItem("pinch.key") || "";
+  const key = new URLSearchParams(location.search).get("key") || sessionStorage.getItem("pinch.key") || localStorage.getItem("pinch.key") || "";
   return { ...(json ? { "content-type": "application/json" } : {}), ...(key ? { "x-quasnooze-key": key } : {}) };
 }
 

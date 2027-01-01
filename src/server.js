@@ -55,7 +55,7 @@ import { runAgent, answerApproval, pendingApprovals, pendingApprovalsFor, answer
 import { SpeculativePreviewCache } from "./speculative-cache.js";
 import {
   ensureData, loadMemory, saveMemory, remember, forget, correctMemory,
-  listSessions, loadSession, deleteSession, loadTasks, saveTask, updateTask, deleteTask,
+  listSessions, loadSession, deleteSession, searchSessions, loadTasks, saveTask, updateTask, deleteTask,
   loadReminders, pendingReminders, addReminder, updateReminder, removeReminder,
   loadVoiceCalibration, saveVoiceCalibration,
   loadOnboardingState, saveOnboardingState,
@@ -65,6 +65,7 @@ import {
   loadFileJournal,
   getStoreDiagnostics,
 } from "./store.js";
+import { previewSecrets, redactPreviewText } from "./action-preview.js";
 
 const docLibrary = createDocumentLibrary({
   loadState: loadDocumentLibrary,
@@ -150,7 +151,7 @@ import { registerSender } from "./outbound.js";
 import { normalizeStages, stats as turnStats, record } from "./telemetry.js";
 import { capabilitySummary, listCapabilities } from "./capabilities.js";
 import { TELEMETRY_SCHEMA, previewTelemetryPayload } from "./telemetry-preview.js";
-import { costSummary, costLedger, spendState } from "./cost.js";
+import { costSummary, costLedger, spendState, planUsage } from "./cost.js";
 import { ctx as ctxWindow } from "./budget.js";
 import { createTurnStreamStore, normalizeIdempotencyKey, parseEventId } from "./event-stream.js";
 
@@ -552,6 +553,7 @@ async function handleApi(req, res, url) {
       ledger: costLedger({ limit: 50 }),
       summary: costSummary({ days: 30 }),
       spend: spendState({ limitUsd: config.spendCapUsd }),
+      planUsage: planUsage(),
     });
   }
 
@@ -588,11 +590,33 @@ async function handleApi(req, res, url) {
   }
 
   if (path === "/api/sessions" && req.method === "GET") {
-    return json(res, 200, listSessions());
+    const secrets = previewSecrets();
+    if (url.searchParams.has("q")) {
+      const q = url.searchParams.get("q") || "";
+      const limit = Number(url.searchParams.get("limit") || 10);
+      const hits = searchSessions(q, { limit }).map((hit) => ({
+        sessionId: hit.sessionId,
+        role: hit.role,
+        snippet: redactPreviewText(hit.snippet, secrets),
+        ts: hit.ts,
+      }));
+      return json(res, 200, hits);
+    }
+    const sessions = listSessions().map((s) => ({
+      ...s,
+      preview: redactPreviewText(s.preview, secrets),
+    }));
+    return json(res, 200, sessions);
   }
 
   if (path.startsWith("/api/session/")) {
-    const id = decodeURIComponent(path.slice("/api/session/".length));
+    let id;
+    try {
+      id = decodeURIComponent(path.slice("/api/session/".length));
+    } catch {
+      return json(res, 400, { error: "Invalid session id." });
+    }
+    if (!id) return json(res, 400, { error: "Missing session id." });
     if (req.method === "GET") return json(res, 200, loadSession(id));
     if (req.method === "DELETE") {
       deleteSession(id);

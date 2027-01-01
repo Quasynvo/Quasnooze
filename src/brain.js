@@ -13,12 +13,14 @@
  *             `npm run demo` on a machine with no model installed
  */
 import { AssistantTextStream, assistantText } from "./assistant-text.js";
+import { createCliProvider } from "./cli-provider.js";
 import { config } from "./config.js";
 import { fit, ctx, resolveTurnBudget, truncateKeepingEnds } from "./budget.js";
 import { CODES, QuasError, classify, fromStatus, planFor } from "./failure.js";
 import { spendState } from "./cost.js";
 import { ResilientRouter } from "./router.js";
 import { sortToolsForStablePrefix } from "./prompt-cache.js";
+import { openRouterAttributionHeaders } from "./providers.js";
 
 
 /* ── Adaptive concurrency gate (#365) ────────────────────────────────────── */
@@ -433,7 +435,12 @@ const openai = {
       body.tool_choice = "auto";
     }
     const url = `${config.llm.openaiBaseUrl}/chat/completions`;
-    const headers = { authorization: `Bearer ${config.llm.openaiKey}` };
+    const headers = {
+      authorization: `Bearer ${config.llm.openaiKey}`,
+      // Empty unless the endpoint is OpenRouter, where attribution is
+      // what makes usage count as Quasnooze in OpenRouter's rankings.
+      ...openRouterAttributionHeaders(config.llm.openaiBaseUrl),
+    };
 
     if (!onDelta) {
       const out = await postJson(url, body, headers, undefined, signal);
@@ -740,7 +747,8 @@ function toCall(id, name, rawArgs) {
     ...(typeof rawArgs === "string" ? { rawArguments: rawArgs.slice(0, 8000) } : {}) } : { id, name, arguments: value };
 }
 
-const PROVIDERS = { ollama, openai, mock };
+const cliProvider = createCliProvider({ preset: config.llm.cliPreset });
+const PROVIDERS = { ollama, openai, mock, cli: cliProvider };
 
 let probeCache = null;
 let runtimeModel = null;
@@ -749,7 +757,7 @@ let lastRoute = null;
 
 function configuredModel() {
   const provider = Object.hasOwn(PROVIDERS, config.llm.provider) ? config.llm.provider : "ollama";
-  return { provider, model: provider === "ollama" ? config.llm.ollamaModel : provider === "openai" ? config.llm.openaiModel : "mock" };
+  return { provider, model: provider === "ollama" ? config.llm.ollamaModel : provider === "openai" ? config.llm.openaiModel : provider === "cli" ? config.llm.cliPreset?.id || "cli" : "mock" };
 }
 
 function modelError(message, status = 400) {
@@ -870,11 +878,12 @@ export const brain = {
     if (!selection || typeof selection !== "object" || Array.isArray(selection)) throw modelError("Expected { provider, model }.");
     if (Object.keys(selection).some((key) => !["provider", "model"].includes(key))) throw modelError("Only provider and model can be changed at runtime.");
     const { provider, model } = selection;
-    if (typeof provider !== "string" || !Object.hasOwn(PROVIDERS, provider)) throw modelError("Provider must be ollama, openai or mock.");
+    if (typeof provider !== "string" || !Object.hasOwn(PROVIDERS, provider)) throw modelError("Provider must be ollama, openai, cli or mock.");
     if (typeof model !== "string" || model.length > 200 || !MODEL_NAME.test(model)) throw modelError("Model must use letters, digits, dots, underscores, colons, slashes, @, + or - (max 200 characters).");
     const selected = provider === "ollama" ? await installedOllamaModel(model) : model;
     if (provider === "openai" && !config.llm.openaiKey) throw modelError("OPENAI_API_KEY is not configured; configure the endpoint and key before selecting openai.");
     if (provider === "mock" && model !== "mock") throw modelError("The mock provider only supports model 'mock'.");
+    if (provider === "cli" && !(config.llm.cliPreset && model === config.llm.cliPreset.id)) throw modelError("The cli provider only supports the configured subscription-CLI preset (LLM_PROVIDER).");
     // No URL, credential or .env mutation is accepted through this interface.
     runtimeModel = Object.freeze({ provider, model: selected });
     probeCache = null;

@@ -15,6 +15,7 @@
     "dev": "node --watch src/index.js",
     "setup": "node scripts/setup.js",
     "doctor": "node scripts/setup.js --check",
+    "update": "node scripts/update-check.js",
     "health": "node scripts/doctor.js",
     "test": "node --test",
     "demo": "node scripts/demo.js",
@@ -45,11 +46,14 @@
     "indic:corpus": "node scripts/indic-corpus.js",
     "evaluate:acceptance": "node scripts/evaluate-acceptance.js",
     "speculative:eval": "node scripts/evaluate-speculative.js",
+    "evaluate:voice": "node scripts/evaluate-voice-scenarios.js",
+    "evaluate:all": "node scripts/evaluate-all.js",
     "validate:product": "node scripts/validate-product.js",
     "validate:windows": "node scripts/validate-windows.js",
     "soak": "node scripts/soak-beta.js",
     "endurance": "node scripts/endurance-app.js",
     "desktop": "node scripts/desktop.js",
+    "desktop:install": "node scripts/install-desktop.js",
     "desktop:doctor": "node scripts/desktop-doctor.js",
     "desktop:voice-hardware": "node scripts/voice-hardware-capture.js",
     "demo:site": "node scripts/build-demo-site.js",
@@ -57,6 +61,7 @@
     "site:data": "node scripts/build-site-data.js",
     "site:data:check": "node scripts/build-site-data.js --check",
     "contributors": "node scripts/contributors.js",
+    "contributors:assets": "python3 scripts/render_contributors.py --manifest site/data/contributors.json --output-dir assets",
     "contributors:check": "node scripts/contributors.js --check"
   },
   "optionalDependencies": {
@@ -64,16 +69,29 @@
     "qrcode-terminal": "^0.12.0"
   },
   "keywords": [
+    "ai",
     "ai-assistant",
+    "artificial-intelligence",
+    "voice-assistant",
     "local-first",
+    "llm",
     "ollama",
+    "speech",
+    "speech-recognition",
+    "automation",
+    "self-hosted",
+    "privacy",
     "telegram",
     "discord",
     "slack",
     "matrix",
     "whatsapp",
-    "mcp"
+    "mcp",
+    "nodejs"
   ],
+  "author": {
+    "name": "Quasynvo"
+  },
   "license": "MIT",
   "files": [
     "bin/",
@@ -86,6 +104,7 @@
     "scripts/support-bundle.js",
     "scripts/braincheck.js",
     "scripts/pair.js",
+    "scripts/update-check.js",
     "scripts/service.js",
     "scripts/supervise.js",
     "scripts/audit.js",
@@ -99,6 +118,7 @@
     "scripts/verify-packaging.js",
     "packaging/",
     "scripts/desktop.js",
+    "scripts/install-desktop.js",
     "scripts/desktop-doctor.js",
     "scripts/voice-hardware-capture.js",
     "scripts/doctor.js",

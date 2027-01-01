@@ -46,18 +46,44 @@ function stripTrailingSentencePunct(str) {
   return end === str.length ? str : str.slice(0, end);
 }
 
-const normalize = (text) =>
-  stripTrailingSentencePunct(
+/**
+ * Spoken edge fillers recognised before matching: "um, what time is it
+ * please". Only a closed set, only at the edges of the utterance — a filler
+ * in the middle is part of what the user said and stays. Stripping these can
+ * only turn a safe fall-through into the match the user plainly asked for;
+ * it can never widen a refusal, because every shape below still has to match
+ * the cleaned text in full.
+ */
+const LEADING_FILLERS = /^(?:um|uh|erm|like|please|okay|ok|so|well)[,\s]+/i;
+const TRAILING_FILLERS = /[,\s]+(?:please|thanks|thank you)$/i;
+
+const stripEdgeFillers = (text) => {
+  let cleaned = text;
+  let previous;
+  do {
+    previous = cleaned;
+    cleaned = cleaned.replace(LEADING_FILLERS, "").replace(TRAILING_FILLERS, "");
+  } while (cleaned !== previous);
+  return cleaned;
+};
+
+const normalize = (text) => {
+  // Speech recognisers routinely split digit groups ("88 42" for the PIN
+  // 8842, "four four one seven" handled downstream as words). Join adjacent
+  // digit groups so the remembered fact is the number the user said, not the
+  // spacing the recogniser chose. Only digit-digit boundaries are joined;
+  // "in 20 minutes" is untouched.
+  const joined = stripTrailingSentencePunct(
     String(text ?? "")
-      // Speech recognisers routinely split digit groups ("88 42" for the
-      // PIN 8842, "four four one seven" handled downstream as words). Join
-      // adjacent digit groups so the remembered fact is the number the
-      // user said, not the spacing the recogniser chose. Only digit-digit
-      // boundaries are joined; "in 20 minutes" is untouched.
       .replace(/\b(\d+(?:\s\d+)+)\b/g, (group) => group.replace(/\s/g, ""))
       .replace(/\s+/g, " ")
       .trim(),
   ).trim();
+  // Fillers then punctuation again: "um, what time is it please?" only
+  // becomes matchable once both the trailing "?" and the trailing filler
+  // are gone, in that order.
+  return stripTrailingSentencePunct(stripEdgeFillers(joined)).trim();
+};
 
 /**
  * Why a candidate was rejected. Kept for telemetry and for the evaluation

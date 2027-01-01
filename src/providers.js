@@ -23,6 +23,7 @@
  */
 
 import { DEFAULT_OLLAMA_MODEL } from "./model-choice.js";
+import { resolveCliPreset } from "./cli-provider.js";
 
 export const PROVIDER_PRESETS = Object.freeze({
   // ── local first: no key, no account, nothing leaves the machine ──────
@@ -92,12 +93,59 @@ export const PROVIDER_PRESETS = Object.freeze({
     baseUrl: "https://api.x.ai/v1", keyEnv: "XAI_API_KEY", defaultModel: "grok-4-fast",
     note: "",
   }),
+  // Subscription agent CLIs (#533): transport "cli" — the user's own
+  // installed `claude` / `codex` / `gemini` … answers via stdin. The
+  // machine is the vendor's, the maths is not: keys never leave their vault.
+  "claude-code": Object.freeze({ label: "Claude Code (subscription CLI)", transport: "cli", cliPreset: "claude-code", local: false }),
+  "codex": Object.freeze({ label: "Codex (subscription CLI)", transport: "cli", cliPreset: "codex", local: false }),
+  "gemini-cli": Object.freeze({ label: "Gemini CLI (subscription CLI)", transport: "cli", cliPreset: "gemini-cli", local: false }),
+  "cursor-cli": Object.freeze({ label: "Cursor Agent CLI (subscription)", transport: "cli", cliPreset: "cursor-cli", local: false }),
+  "copilot-cli": Object.freeze({ label: "GitHub Copilot CLI (subscription)", transport: "cli", cliPreset: "copilot-cli", local: false }),
   mock: Object.freeze({
     label: "Mock (offline demo/tests)", transport: "mock", local: true,
     baseUrl: "", keyEnv: null, defaultModel: "mock",
     note: "Canned brain. No model, no network — for demos and tests.",
   }),
 });
+
+/**
+ * OpenRouter app attribution (https://openrouter.ai/docs/app-attribution).
+ *
+ * OpenRouter ranks apps by token usage, but only usage whose requests
+ * carry an `HTTP-Referer` is attributed to an app — without it, a user's
+ * usage shows as "Unknown" and Quasnooze can never appear in the
+ * rankings. The referer URL is the app's identity, so it is the project
+ * site (whose OpenGraph metadata describes Quasnooze), and the first
+ * attributed request creates Quasnooze's public app page. Categories are
+ * the two per-request slots OpenRouter allows: this is a personal agent
+ * with a terminal client. Headers are sent only when the endpoint host
+ * actually is OpenRouter — never to any other provider.
+ */
+export const OPENROUTER_APP_URL = "https://quasynvo.github.io/Quasnooze/";
+export const OPENROUTER_APP_TITLE = "Quasnooze";
+export const OPENROUTER_APP_CATEGORIES = "personal-agent,cli-agent";
+
+/** True only for a real OpenRouter host (subdomains included, look-alikes excluded). */
+export function isOpenRouterBaseUrl(baseUrl) {
+  try {
+    const host = new URL(baseUrl).hostname.toLowerCase();
+    return host === "openrouter.ai" || host.endsWith(".openrouter.ai");
+  } catch {
+    return false;
+  }
+}
+
+/** Attribution headers for OpenRouter endpoints; `{}` everywhere else. */
+export function openRouterAttributionHeaders(baseUrl) {
+  if (!isOpenRouterBaseUrl(baseUrl)) return {};
+  return Object.freeze({
+    "HTTP-Referer": OPENROUTER_APP_URL,
+    "X-OpenRouter-Title": OPENROUTER_APP_TITLE,
+    // Legacy alias, still accepted by OpenRouter for older clients.
+    "X-Title": OPENROUTER_APP_TITLE,
+    "X-OpenRouter-Categories": OPENROUTER_APP_CATEGORIES,
+  });
+}
 
 /** The preset id for a requested name, or null when the name is unknown. */
 export function providerPreset(name) {
@@ -125,6 +173,13 @@ export function resolveProvider(requested, env = {}) {
       baseUrl: (env.OLLAMA_URL || preset.baseUrl).replace(/\/$/, ""),
       key: "", keyEnv: null,
       model: env.OLLAMA_MODEL || preset.defaultModel,
+    });
+  }
+  if (preset.transport === "cli") {
+    return Object.freeze({
+      preset: preset.id, label: preset.label, transport: "cli", local: false,
+      baseUrl: "", key: "", keyEnv: null, model: preset.cliPreset,
+      cliPreset: resolveCliPreset(preset.cliPreset, env),
     });
   }
   if (preset.transport === "mock") {
@@ -157,7 +212,7 @@ export function providerCatalogue(env = {}, activePreset = "") {
       id,
       label: preset.label,
       transport: preset.transport,
-      kind: id === "mock" ? "demo" : preset.local ? "local" : "cloud",
+      kind: id === "mock" ? "demo" : preset.transport === "cli" ? "subscription CLI" : preset.local ? "local" : "cloud",
       baseUrl: resolved.baseUrl,
       keyEnv: preset.keyEnv || null,
       configured: preset.transport === "mock" ? true : preset.transport === "ollama" ? true : Boolean(resolved.key),
@@ -172,7 +227,7 @@ export function renderProviderCatalogue(rows) {
   const lines = ["Brain providers — select with LLM_PROVIDER=<id>. Cloud presets send history to that provider; local ones do not.", ""];
   for (const row of rows) {
     const mark = row.active ? "●" : "○";
-    const key = row.kind === "cloud" ? (row.configured ? `${row.keyEnv} set` : `${row.keyEnv} missing`) : row.kind === "local" ? "no key needed" : "canned";
+    const key = row.kind === "cloud" ? (row.configured ? `${row.keyEnv} set` : `${row.keyEnv} missing`) : row.kind === "local" ? "no key needed" : row.kind === "subscription CLI" ? "uses your signed-in CLI; no API key" : "canned";
     lines.push(`${mark} ${row.id.padEnd(11)} ${row.label} — ${row.kind} · ${key} · default ${row.defaultModel}`);
   }
   return lines.join("\n");

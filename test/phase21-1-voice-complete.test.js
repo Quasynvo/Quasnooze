@@ -162,7 +162,11 @@ test("Phase 21.1 Step 1 (CONTROLLED_PROVIDER_INTEGRATION): full Conversations Aâ
       // Conv A: create -> reschedule 6:30 -> move Friday -> status -> cancel
       if (/remind me to call ranjith/i.test(text)) tc = { name: "remind", arguments: { text: "Call Ranjith", when: "tomorrow at 5 PM" } };
       else if (/make it six thirty/i.test(text)) tc = { name: "reschedule_reminder", arguments: { id: reminderId || undefined, query: "Call Ranjith", when: "tomorrow at 6:30 PM" } };
-      else if (/move it to friday/i.test(text)) tc = { name: "reschedule_reminder", arguments: { id: reminderId || undefined, query: "Call Ranjith", when: "Friday at 6:30 PM" } };
+      // "next Friday", not "Friday": on a Thursday, plain Friday IS tomorrow â€”
+      // the same instant the previous step set â€” so the changed-timestamp
+      // assertion below would fail every Thursday. The parser pushes
+      // "next Friday" a week out whenever it is within two days.
+      else if (/move it to next friday/i.test(text)) tc = { name: "reschedule_reminder", arguments: { id: reminderId || undefined, query: "Call Ranjith", when: "next Friday at 6:30 PM" } };
       else if (/what time did you set/i.test(text)) tc = { name: "list_reminders", arguments: {} };
       else if (/cancel it/i.test(text)) tc = { name: "cancel_reminder", arguments: { id: reminderId || undefined, query: "Call Ranjith" } };
       // Conv B: add -> due tomorrow 4 PM -> complete -> reopen -> list
@@ -226,7 +230,7 @@ test("Phase 21.1 Step 1 (CONTROLLED_PROVIDER_INTEGRATION): full Conversations Aâ
     assert.notEqual(rem.pending[0].at, initialAt);
     const rescheduledAt = rem.pending[0].at;
 
-    await chat("p211-a", "Move it to Friday.");
+    await chat("p211-a", "Move it to next Friday.");
     rem = await (await fetch(`${base}/api/reminders`)).json();
     assert.equal(rem.pending.length, 1);
     assert.equal(rem.pending[0].id, reminderId);

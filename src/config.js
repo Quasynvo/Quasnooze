@@ -6,6 +6,7 @@
  */
 import { resolveStatePaths, assertNoLegacyState } from "./state-paths.js";
 import { resolveProvider } from "./providers.js";
+import { resolveSecret, SECRET_NAMES, secretStoreEnabled } from "./secret-store.js";
 import { normalizeBrandEnv } from "./brand-config.js";
 import { readFileSync, existsSync } from "node:fs";
 import { DEFAULT_OLLAMA_MODEL } from "./model-choice.js";
@@ -45,7 +46,47 @@ export function loadEnv(root = ROOT) {
   return { ...normalizeBrandEnv(fromFile), ...normalizeBrandEnv(process.env), __loadedFromFile: fromFile };
 }
 
+export function parseSummonKey(raw) {
+  const fallback = { modifiers: 0x0003, key: "P", label: "Ctrl+Alt+P" }; // MOD_CONTROL|MOD_ALT
+  if (!raw || typeof raw !== "string") return fallback;
+  const parts = raw.split("+").map((s) => s.trim()).filter(Boolean);
+  if (!parts.length || parts.length > 4) return fallback;
+  let modifiers = 0;
+  let key = null;
+  const labels = [];
+  for (const part of parts) {
+    const p = part.toLowerCase();
+    if (p === "ctrl" || p === "control") { modifiers |= 0x0002; labels.push("Ctrl"); }
+    else if (p === "alt") { modifiers |= 0x0001; labels.push("Alt"); }
+    else if (p === "shift") { modifiers |= 0x0004; labels.push("Shift"); }
+    else if (p === "win" || p === "meta" || p === "super") { modifiers |= 0x0008; labels.push("Win"); }
+    else if (/^[a-z0-9]$/i.test(part) || /^f([1-9]|1[0-2])$/i.test(part)) {
+      if (key) return fallback;
+      key = part.toUpperCase();
+      labels.push(key);
+    } else return fallback;
+  }
+  if (!key) return fallback;
+  return { modifiers, key, label: labels.join("+") };
+}
+
 const env = loadEnv();
+
+// #535: owner secrets may live in the OS credential store. Resolution is
+// env -> OS keystore -> .env, and only when QUASNOOZE_SECRET_STORE=on.
+// loadEnv already merged .env under process env, so env[name] is set when
+// either source has it; the keystore fills only the gaps, and an explicit
+// process-env value always wins (CI, tests, one-off overrides).
+if (secretStoreEnabled(env)) {
+  try {
+    const { dataDir: secretDataDir } = resolveStatePaths({ root: ROOT });
+    for (const name of SECRET_NAMES) {
+      if (env[name]) continue;
+      const r = resolveSecret(name, { env, dataDir: secretDataDir, fileValue: "" });
+      if (r.source === "keystore") env[name] = r.value;
+    }
+  } catch { /* store unavailable: .env posture stands, never a crash */ }
+}
 const statePaths = resolveStatePaths({ root: ROOT });
 const dataDir = env.PINCH_DATA || statePaths.dataDir;
 // Only the explicit Windows launcher enables the resident companion.
@@ -94,6 +135,7 @@ export const config = Object.freeze({
     const resolved = resolveProvider((env.LLM_PROVIDER || "ollama").toLowerCase(), env);
     return {
     provider: resolved.transport,
+    cliPreset: resolved.transport === "cli" ? resolved.cliPreset : null,
     preset: resolved.preset,
     presetLabel: resolved.label,
     presetLocal: resolved.local,
@@ -130,6 +172,7 @@ export const config = Object.freeze({
   workflow: bool(env.PINCH_WORKFLOW, false),
   // Worktree coding mode is an explicit owner opt-in, separate from workflow designs.
   codingMode: bool(env.QUASNOOZE_CODING_MODE, false),
+  summonKey: parseSummonKey(env.QUASNOOZE_SUMMON_KEY),
   autoApprove: desktopRequested ? false : bool(env.PINCH_AUTO_APPROVE, false),
   // Read-only shell commands run without a prompt; everything else still asks.
   // Off restores "ask for every shell command", which is the old behaviour.

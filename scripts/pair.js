@@ -9,11 +9,15 @@
  */
 import { networkInterfaces } from "node:os";
 import { loadEnv } from "../src/config.js";
+import { resolveStatePaths, setupCommandHint, startCommandHint } from "../src/state-paths.js";
 import { existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const statePaths = resolveStatePaths({ root: ROOT });
+const SETUP_HINT = setupCommandHint(statePaths, ROOT);
+const START_HINT = startCommandHint(statePaths, ROOT);
 const env = loadEnv(ROOT);
 // A port is a number, so make it one. Whatever .env said, what reaches a
 // log line below is the result of arithmetic on digits and a range check —
@@ -86,9 +90,9 @@ for (const addr of lan.slice(1)) {
 
 if (!key) {
   console.log(`\n   ${C.gold("▲")} No QUASNOOZE_KEY set — anyone on this network can use Quasnooze.`);
-  console.log(C.dim("     Run `npm run setup` (or set QUASNOOZE_KEY in .env) before opening it on a shared network.\n"));
+  console.log(C.dim(`     Run \`${SETUP_HINT}\` (or set QUASNOOZE_KEY in .env) before opening it on a shared network.\n`));
 }
 if (!existsSync(join(ROOT, ".env"))) {
-  console.log(`   ${C.gold("▲")} No .env yet — run \`npm run setup\` first.\n`);
+  console.log(`   ${C.gold("▲")} No .env yet — run \`${SETUP_HINT}\` first.\n`);
 }
-console.log(C.dim("   Start Quasnooze with `npm start`, then open the URL on your phone.\n"));
+console.log(C.dim(`   Start Quasnooze with \`${START_HINT}\`, then open the URL on your phone.\n`));

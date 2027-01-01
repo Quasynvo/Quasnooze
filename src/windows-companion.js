@@ -1,3 +1,5 @@
+import { installed, answer } from "./local-answers.js";
+import { handleComputerCommand } from "./hands-free.js";
 import { StringDecoder } from "node:string_decoder";
 import { spawn } from "node:child_process";
 import { join } from "node:path";
@@ -41,7 +43,7 @@ export function startWindowsCompanion({ onQuit = () => process.emit("SIGINT"), l
     const live = () => !stopped && current === context && !context.dead;
     function fail() {
       if (!live()) return;
-      context.dead = true; clear(context.timer);
+      context.localJob?.abort(); context.dead = true; clear(context.timer);
       for (const item of context.pending.values()) {
         clear(item.timer); item.cleanup?.();
         const err = new Error("Companion disconnected; side-effect outcome unknown. Inspect before requesting again.");
@@ -169,7 +171,7 @@ export function startWindowsCompanion({ onQuit = () => process.emit("SIGINT"), l
       } };
     try {
       const systemRoot = process.env.SystemRoot || "C:\\Windows";
-      context.child = spawnChild(join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), ["-NoProfile", "-NonInteractive", "-STA", "-ExecutionPolicy", "Bypass", "-File", join(ROOT, "desktop", "windows.ps1")], {
+      context.child = spawnChild(join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), ["-NoProfile", "-NonInteractive", "-STA", "-ExecutionPolicy", "Bypass", "-File", join(ROOT, "desktop", "windows.ps1"), "-Stable"], {
         shell: false, windowsHide: true, stdio: ["pipe", "pipe", "pipe"], env: companionEnv(),
       });
     } catch { fail(); return; }
@@ -187,6 +189,7 @@ export function startWindowsCompanion({ onQuit = () => process.emit("SIGINT"), l
     child.stdout.on("end", fail);
     child.stderr.on("error", fail);
     child.stderr.on("data", () => { if (live()) log.warn?.("Windows companion diagnostic; see docs/DESKTOP.md. No transcript or credentials logged."); });
+    let handlingComputerCommand = null;
     child.stdout.on("data", chunk => {
       if (!live()) return;
       buffer += decoder.write(chunk);
@@ -205,9 +208,36 @@ export function startWindowsCompanion({ onQuit = () => process.emit("SIGINT"), l
         if (event.type === "ready") {
           if (context.ready) continue;
           context.ready = true; clear(context.timer);
-          if (!send({ op: "init", owner: config.ownerName, panel: `http://127.0.0.1:${config.port}/desktop.html?key=${encodeURIComponent(config.authKey)}`, node: process.execPath, launcher: join(ROOT, "scripts", "desktop.js"), root: ROOT })) return;
+          if (!send({ op: "init", owner: config.ownerName, panel: `http://127.0.0.1:${config.port}/desktop.html?key=${encodeURIComponent(config.authKey)}`, node: process.execPath, launcher: join(ROOT, "scripts", "desktop.js"), root: ROOT, summonModifiers: config.summonKey.modifiers, summonKey: config.summonKey.key, summonLabel: config.summonKey.label, brainProvider: config.llm.presetLabel || config.llm.provider, brainModel: config.llm.provider === "ollama" ? config.llm.ollamaModel : config.llm.openaiModel, brainLocal: config.llm.presetLocal ? "local" : "configured provider" })) return;
           runtime.attach(bridge); runtime.update({ retryAvailable: false, recoveryAttempts: attempts });
         } else if (!context.ready) continue;
+        else if (event.type === "models_local") {
+          installed().then(names => names.join("\n"), () => "").then(names => {
+            if (live()) send({op:"models_local",names});
+          });
+        } else if (event.type === "cancel_local") {
+          context.localJob?.abort();
+        } else if (event.type === "ask_local" && /^[a-f0-9]{32}$/.test(event.nonce)) {
+          context.localJob?.abort();
+          const job = context.localJob = new AbortController();
+          const signal = AbortSignal.any([job.signal, AbortSignal.timeout(240000)]);
+          answer(event.text,event.model,signal).catch(() => "Local AI unavailable or timed out. Check Ollama and refresh.").then(text=>{
+            if (live() && !job.signal.aborted) send({op:"answer_local",nonce:event.nonce,text});
+          });
+        } else if (event.type === "computer") {
+          if (typeof event.nonce !== "string" || !/^[a-f0-9]{32}$/.test(event.nonce)) continue;
+          if (handlingComputerCommand) {
+            if (handlingComputerCommand !== event.nonce) send({ op: "computer_reply", nonce: event.nonce, text: "Finish the current command first." });
+            continue;
+          }
+          handlingComputerCommand = event.nonce;
+          const finish = text => {
+            handlingComputerCommand = null;
+            if (live()) send({ op: "computer_reply", nonce: event.nonce, text });
+          };
+          if (runtime.busy || runtime.approval) finish("Finish the current request first.");
+          else handleComputerCommand(event, bridge).then(finish, () => finish("Check the app before retrying."));
+        }
         else if (event.type === "command" && typeof event.text === "string" && event.text.length <= 2000) {
           runtime.request(event.text).catch(() => { if (live()) send({ op: "reply", text: "Request failed; inspect the command deck. Nothing was replayed.", speak: false }); });
         } else if (event.type === "approval") runtime.approve(event.id, event.allowed);
@@ -240,7 +270,7 @@ export function startWindowsCompanion({ onQuit = () => process.emit("SIGINT"), l
     if (stopped) return;
     stopped = true; clear(retryTimer); retryTimer = null;
     if (current) {
-      clear(current.timer); clear(current.killTimer); current.dead = true;
+      clear(current.timer); clear(current.killTimer); current.localJob?.abort(); current.dead = true;
       for (const item of current.pending.values()) {
         clear(item.timer); item.cleanup?.();
         const err = new Error("Companion stopped; side-effect outcome unknown.");

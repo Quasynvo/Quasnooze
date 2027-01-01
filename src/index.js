@@ -15,9 +15,19 @@ import { startChannels } from "./channels/index.js";
 import { brain } from "./brain.js";
 import { ensureData, pendingReminders } from "./store.js";
 import { writeFileSync, mkdirSync } from "node:fs";
-import { join } from "node:path";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 import { startScheduler, registerWorkflowRunner } from "./scheduler.js";
-import { nodeSupport } from "./runtime.js";
+import { nodeSupport, friendlyStartupError, NODE_MIN } from "./runtime.js";
+import { checkForUpdate } from "./update-check.js";
+import { maybeUpdateNotice } from "./update-notice.js";
+import { resolveStatePaths, setupCommandHint } from "./state-paths.js";
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+// Resolved once here so every hint names the command valid for THIS install
+// shape (`npm run setup` in a source checkout, `quasnooze setup` when the
+// package was installed globally) instead of assuming a clone.
+const SETUP_HINT = setupCommandHint(resolveStatePaths({ root: ROOT }), ROOT);
 import { startMcpTools } from "./mcp.js";
 import { startWindowsCompanion } from "./windows-companion.js";
 import { registerTool, loadLocalTools, macroTool, TOOL_MAP } from "./tools.js";
@@ -47,7 +57,23 @@ function banner() {
 }
 
 async function main() {
+  // Below the supported minimum the honest move is to stop with the reason,
+  // not boot anyway and fail obscurely later on an API that is not there.
+  // Keyed on the major itself, not the tier label: Node 20 today is labelled
+  // "unsupported" (past end-of-life) rather than "below-minimum", and both
+  // must refuse. Newer-than-table majors still boot.
+  const bootSupport = nodeSupport();
+  if (bootSupport.major < NODE_MIN) {
+    console.error(`\x1b[31mQuasnooze cannot start on this Node:\x1b[0m ${bootSupport.message}`);
+    process.exit(1);
+  }
   banner();
+  // Opt-in update notice (#541): default-off, consent-gated, at most weekly,
+  // and fire-and-forget — boot never waits on the registry, and a dead
+  // registry records the attempt so the next boot doesn't pay again.
+  void maybeUpdateNotice({ dataDir: config.dataDir, checkForUpdate: () => checkForUpdate() })
+    .then((hit) => { if (hit) log.warn(hit.line); })
+    .catch(() => {});
   ensureData();
 
   // ── brain ──────────────────────────────────────────────────────────────
@@ -147,7 +173,7 @@ async function main() {
       bindHost = "127.0.0.1";
       console.log("");
       log.warn("No QUASNOOZE_KEY set, so Quasnooze is listening on localhost only.");
-      log.warn(c.dim("   To reach it from your phone: npm run setup   (it generates a key)"));
+      log.warn(c.dim(`   To reach it from your phone: ${SETUP_HINT}   (it generates a key)`));
       console.log("");
     }
   }
@@ -191,7 +217,7 @@ async function main() {
     console.log(`  ${c.dim("phone/Mac/PC on same Wi-Fi:")} ${c.bold(`http://${addr.address}:${config.port}`)}${suffix}`);
   }
   if (!config.authKey && !isLoopback(bindHost)) {
-    log.warn("QUASNOOZE_KEY is empty — anyone on your network can use Quasnooze. Run `npm run setup` to set one.");
+    log.warn(`QUASNOOZE_KEY is empty — anyone on your network can use Quasnooze. Run \`${SETUP_HINT}\` to set one.`);
   }
   console.log("");
 
@@ -229,6 +255,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error(`\x1b[31mQuasnooze failed to start:\x1b[0m ${err.message}`);
+  console.error(`\x1b[31mQuasnooze failed to start:\x1b[0m ${friendlyStartupError(err, { port: config.port, host: config.host })}`);
   process.exit(1);
 });

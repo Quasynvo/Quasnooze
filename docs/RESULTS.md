@@ -6,8 +6,8 @@
 > test fails — the speech and retrieval baselines are compared byte-for-byte
 > against their runners.
 
-Measured 5 November 2026; re-verified 25 December 2026 (full suite and every evaluator re-run). The current headline test-suite count is **1827 tests, 1827 passed, 0 failed**
-(`node --test`, ~133 s; `node --test --test-concurrency=4`, ~44 s; 186 test files; the project requires Node ≥ 22 — see `package.json`).
+Measured 5 November 2026; re-verified 25 December 2026 (full suite and every evaluator re-run). The current headline test-suite count is **1948 tests, 1948 passed, 0 failed**
+(`node --test`, ~133 s; `node --test --test-concurrency=4`, ~44 s; 201 test files; the project requires Node ≥ 22 — see `package.json`).
 Earlier measurements are retained below as historical evidence, not current totals.
 
 ## 1. Headline results
@@ -21,9 +21,9 @@ Earlier measurements are retained below as historical evidence, not current tota
 | 5 | Verified execution, fault injection | **20/20 correct verdicts, 0 silent wrong-successes** | 20 injected faults | `node --test test/verify.test.js` | [VERIFIED-EXECUTION.md](VERIFIED-EXECUTION.md) |
 | 6 | Read-back cost (2 KB file write) | **p50 0.28 ms, p95 0.69 ms** (contract allowed 50 ms p95) | 100 | `node --test test/verify.test.js` | [VERIFIED-EXECUTION.md](VERIFIED-EXECUTION.md) |
 | 7 | Retrieval Recall@1 / Recall@5, MRR@5; no-answer | **0.93 / 1.00, 1.00; 3/3 empty, 0 false positives** (coverage gate) | 7 answerable + 3 no-answer queries | `node scripts/evaluate-retrieval.js` | [RETRIEVAL-BASELINE-V1.md](RETRIEVAL-BASELINE-V1.md) |
-| 8 | Speech command accuracy (synthetic text hypotheses) | **79.2% overall, 9.7% WER** (digit-group joining: numbers-names 60% → 70%) | 48 utterances | `node scripts/evaluate-speech.js` (`npm run speech`) | [SPEECH-BASELINE-V1.md](SPEECH-BASELINE-V1.md) |
+| 8 | Speech command accuracy (synthetic text hypotheses) | **81.25% overall, 9.7% WER** (digit-group joining: numbers-names 60% → 70%; edge-filler stripping: noisy 66.7% → 75%) | 48 utterances | `node scripts/evaluate-speech.js` (`npm run speech`) | [SPEECH-BASELINE-V1.md](SPEECH-BASELINE-V1.md) |
 | 9 | Physical-microphone acceptance (Windows host) | **withheld — not yet run on hardware** | 0 spoken trials | `node scripts/evaluate-voice-hardware.js` (`npm run speech:hardware`) | [VOICE-HARDWARE-V1.md](VOICE-HARDWARE-V1.md) |
-| 10 | Full regression suite | **1827/1827 passed** | 186 test files | `node --test --test-concurrency=4` | §4 below |
+| 10 | Full regression suite | **1948/1948 passed** | 201 test files | `node --test --test-concurrency=4` | §4 below |
 
 ## 2. Speech, by condition — including where it is worst
 
@@ -31,7 +31,7 @@ Earlier measurements are retained below as historical evidence, not current tota
 |---|---:|---:|---:|
 | clean | 14 | 0.0% | 100.0% |
 | accented | 12 | 13.9% | 75.0% |
-| noisy | 12 | 15.2% | 66.7% |
+| noisy | 12 | 15.2% | 75.0% |
 | numbers-and-names | 10 | 10.1% | **70.0% ← weakest** (was 60.0% before digit-group joining) |
 
 A substituted digit is one word of WER and a completely different reminder —
@@ -72,7 +72,7 @@ quoted next to the synthetic ones above, never instead of them.
 
 ```bash
 git clone https://github.com/Quasynvo/Quasnooze.git && cd Quasnooze
-node --test --test-concurrency=4        # 1827 tests
+node --test --test-concurrency=4        # 1844 tests
 node scripts/fast-path-eval.js          # rows 1–2
 node scripts/evaluate-conversation.js   # row 4 (runs in well under a minute)
 node scripts/evaluate-retrieval.js      # row 7

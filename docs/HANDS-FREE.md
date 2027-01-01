@@ -1,0 +1,48 @@
+# Native computer commands for Windows — experimental
+
+Use the Windows resident companion. Enable **Computer only** in the native window for this session before speaking. It starts unchecked each launch. This routes normal native chat and voice input into a limited local command set. Other interfaces, the separate dictation shortcut and existing integrations keep their own policies. Leave cloud integrations disabled for private work.
+
+Enable local wake if desired. Say the configured wake phrase and wait for listening before speaking a command. Without the checkbox, the prefix “Computer” selects this route for recognized commands, with the existing “computer status” shortcut preserved. A misheard prefix may reach normal chat, so use the checkbox. Opening, switching and help also work from the native command input.
+
+| Example | What to expect |
+| --- | --- |
+
+| Computer help | Local usage hint |
+
+| Computer open Paint | Request launch by approved app name only |
+
+| Computer switch to Notepad | Require one matching process or exact window title |
+
+| Computer scroll down | Scroll the focused control or a supported parent |
+
+| Computer type Project meeting tomorrow | Preview a draft in a supported empty field. No Enter key |
+
+| Computer search the web for Mysuru weather | Preview a Google search in the default browser |
+
+Use voice while the intended external control has focus for scrolling and drafting. The assistant cannot pick arbitrary controls. Some modern apps and browser controls use separate processes or lack Windows UI Automation support. These can be refused. Repeated window matches require a more specific match. Apps beyond the built-in list require existing owner configuration in %APPDATA%\Quasnooze\apps.json. No executable paths or arguments are accepted by these commands.
+
+## Privacy and approval
+
+No new model, cloud speech service, clipboard reader, screenshot capture or HTTP endpoint. The local recognizer sends commands over the resident child pipe. The parser emits only a single bounded operation. The companion checks a one-use request identifier and expiry. It checks the focused field again after confirmation. Approval is a native Yes/No prompt with No selected by default. Answer manually within 45 seconds. Voice alone cannot approve. If a result is uncertain, inspect the destination before repeating.
+
+Do not dictate secrets. Pattern filters cannot identify all personal information. Apps supply their own accessibility metadata and may sync or transmit inserted text immediately. Google and the browser receive approved searches. Launching an app may activate its own network behavior. Use disposable data during testing.
+
+## Windows acceptance checks still required
+
+1. Build and run the repository's Windows companion compile and contract tests, then launch the patched checkout with npm run desktop. Confirm the checkbox fits at 100% and 150% scale.
+2. Select Computer only. With no AI provider running, wake the assistant and open Paint, switch windows, and try an unsupported request. Verify no normal chat turn is recorded. Repeat with the microphone disconnected using typed commands.
+3. In a disposable native app, focus an empty accessible single-line field. Decline a draft, then approve a new one. Verify exact content, no submission, and unchanged clipboard. Repeat with a populated field and a password field using harmless sample words. Both must remain unchanged.
+4. Change focus, close the target, or wait past 45 seconds during approval. Confirm no insertion on expired or changed targets. Verify scrolling in a supported pane. Check duplicate window matches fail closed.
+5. Decline a harmless search and verify no browser launch. Approve a new search and verify only the displayed query. Check stop, wake recovery, and whether the popup remains visible over other windows.
+6. Disable Computer only. Verify normal assistant chat and existing explicit dictation still work. Keep this preview out of releases until native checks pass.
+
+## Optional local AI answers
+
+Open **AI settings** in native chat or use the bottom row of the resident window. Choose **Use local AI**. The dropdown defaults to Auto. Refresh queries Ollama at 127.0.0.1:11434. No installation, download or provider switch is attempted. Only Ollama models are supported. The picker lists candidate models. Compatibility is checked on use. A missing selection never silently switches to a different model.
+
+- Select one installed model for faster Q&A. Ask by typing or speaking. Double-click a history row for the full reply. Use Stop to cancel.
+- Auto tries four sequential drafts with different instructions, cycling through up to four eligible models in name order. It asks the last successful model to combine the replies. Up to five generations can take longer than a direct answer. The overall timeout is four minutes. If synthesis fails, the first completed draft is explicitly labeled. This is not a measured quality ranking or independent fact-check.
+- Each question stands alone. Only the current question and drafts go to the local service. A trusted local Ollama installation is required. Avoid secrets. Replies can be spoken and shown in history. No tools are granted to the answering models.
+- Use the Computer prefix to control apps while AI is on. Turning local AI off selects Computer only. Unchecking Computer only restores the existing configured assistant, which may use other providers. Settings are session-only. Other Quasnooze interfaces are unaffected.
+
+Before shipping, run the Windows tests above plus a real Ollama test with one and multiple installed models. Verify refresh, missing models, Stop, spoken and typed answers, complete reply view, no model-driven actions, and disabling AI.

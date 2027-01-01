@@ -1,7 +1,7 @@
 # Speech accuracy evaluation — corpus v1
 
 **Corpus:** `speech-command-accuracy` v1, 48 utterances, licence CC0-1.0. **Hypotheses from:** `hand-authored-synthetic`.
-**Headline:** word error rate 9.7% and command accuracy 79.2% over 48 utterances.
+**Headline:** word error rate 9.7% and command accuracy 81.3% over 48 utterances.
 
 - Word error rate = (substitutions + deletions + insertions) / reference words, corpus-level per condition after lowercasing and stripping punctuation.
 - Command accuracy = the heard transcript routes to the expected tool with the expected arguments, compared after normalising number words and plurals, so a cosmetic word error is not scored as a broken command. `intent: null` means no tool was correct. Measured on the hypotheses.
@@ -13,7 +13,7 @@
 |---|---:|---:|---:|---:|
 | clean | 14 | 0.0% | 100.0% | 100.0% |
 | accented | 12 | 13.9% | 75.0% | 100.0% |
-| noisy | 12 | 15.2% | 66.7% | 100.0% |
+| noisy | 12 | 15.2% | 75.0% | 100.0% |
 | numbers-names | 10 | 10.1% | 70.0% | 100.0% |
 
 ## Numeric interpretation read-back
@@ -32,7 +32,6 @@
 | accented-remind-01 | accented | remind text="call mum" when="in 20 minutes" | remind text="call mom" when="in 20 minutes" | remind me to call mom in 20 minutes |
 | accented-task-01 | accented | add_task title="buy milk" | add_task title="buy mink" | add a task to buy mink |
 | accented-remember-02 | accented | remember fact="the parking bay is 12" | remember fact="the parking base is 12" | remember that the parking base is 12 |
-| noisy-clock-01 | noisy | time_now | (no tool) | uh what time is it |
 | noisy-calc-01 | noisy | calculator expression="18/100*250" | (no tool) | what is 18 of 250 |
 | noisy-calc-02 | noisy | calculator expression="20/100*150" | (no tool) | what is 20 of 150 |
 | noisy-remind-01 | noisy | remind text="call mum" when="in 20 minutes" | remind text="call" when="in 20 minutes" | remind me to call in 20 minutes |

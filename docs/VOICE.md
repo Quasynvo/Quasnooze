@@ -409,6 +409,58 @@ opt-in prompt says so), while the Windows voice host recognises on-device with
 goes — those are separate questions and conflating them is how a privacy label
 becomes a lie.
 
+### While an approval is pending, the gate hears nothing
+
+The panel hard-blocks the gate while any approval card is unanswered
+(`createWakeGate({ blocked })` in `public/audio-input.js`; the panel passes
+`pendingApprovals > 0`). While blocked, the phrase is not matched at all — a
+stray "hey quasnooze" from the room, a recording, or the reply itself cannot
+open a new command turn on top of a decision the user has not made yet, and a
+blocked attempt does not consume the phrase cooldown, so the phrase works the
+moment the card is answered. Explicitly pressing the microphone or typing is
+unchanged: those are deliberate acts in the page, not a trigger the room can
+fire. (Pattern adapted from coucou's wake filtering, where a pending approval
+always blocks wake; the mechanism here is the gate's own `blocked` predicate.)
+
+Transcripts are also annotation-cleaned before matching
+(`cleanHeardTranscript`, mirrored server-side by `stripNoiseAnnotations` in
+`src/voice/stream.js` for the local-STT path): known non-speech tags a
+recogniser splices in — `[inaudible]`, `(music playing)`, a bare
+`BLANK_AUDIO` — are removed only when bracketed and only on a closed word
+list, so an annotations-only result is silence rather than a command, and
+genuine bracketed dictation survives untouched. A filler-only tail after the
+phrase ("hey quasnooze thanks") counts as a bare phrase and opens capture
+instead of sending the filler as a message (`isBareWakeCommand`).
+
+### Simulated voice users, before a change ships
+
+`npm run evaluate:voice` (`scripts/evaluate-voice-scenarios.js`) runs
+persona-shaped variants of fixed scenarios — terse, filler-heavy,
+annotation-noisy, punctuation-mangled — through the production cleaning,
+wake gate, fast-path matcher and spoken-reply preparation, several trials
+per scenario. A scenario with mixed outcomes is reported as flaky, not
+averaged away; the contract is overall ≥ 95% and every scenario ≥ 75%, and
+`--self-check` proves the checker fails on a corrupted expectation. No
+model, microphone, network or TTS is involved and tool outputs are
+fixtures — this measures the policy code, the same honesty rule as the
+sibling evaluators. The harness has already earned its keep once: it caught
+"hey quasnooze thanks" sending the filler as a chat message, and fast-path
+edge-filler tolerance ("um, what time is it please?" now matches, while
+"um, delete all my files please" still refuses) came from a persona trial
+that used to fall through. (Adapted from future-agi's Simulate→Evaluate
+loop; Quasnooze keeps its own offline evaluators instead of adopting their
+infrastructure.)
+
+On the comparison that produced this section: the three reference projects
+were read for transferable principles, not stacks — coucou is a native
+macOS dictation/companion app, nus-desktop an Electron organiser with a
+bundled whisper.cpp, future-agi hosted agent infrastructure. Quasnooze's
+browser panel + local server + Windows companion shape stays; what moved
+is wake-blocking during approvals, transcript annotation cleaning, and
+persona/scenario simulation. Barge-in during playback, speculative
+prefill, local on-device STT engines and audio conditioning already
+existed here and were not re-added.
+
 ## Streaming partials, and why a partial is never a message
 
 With a Whisper-compatible endpoint, waiting for a whole clip is the slow part: a

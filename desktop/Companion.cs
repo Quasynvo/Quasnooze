@@ -850,6 +850,22 @@ public static class QuasnoozeCompanion {
     static QuasnoozeWindow Window;
     static Label State, Detail, Brand;
     static TextBox Input;
+    static bool VoiceDown;
+    static ListBox History;
+    static Form ChatWindow;
+    static ListBox ChatHistory;
+    static TextBox ChatInput;
+    static readonly List<string> HistoryLines = new List<string>();
+    static Label ShortcutHint;
+    static Label ChatDraft;
+    static Form SettingsWindow;
+    static Label SettingsVoiceLabel, SettingsWakeLabel, SettingsModelLabel;
+    static string BrainProvider = "—", BrainModel = "—", BrainLocal = "";
+    static string VoiceMode = "push-to-talk";
+    static int SummonModifiers = 0x0003;
+    static string SummonKeyName = "P";
+    static string SummonLabel = "Ctrl+Alt+P";
+    static bool SummonRegistered;
     static Button Wake, Allow, Deny;
     static NotifyIcon Tray;
     static Quasnooze.QuasnoozePulseBar PulseRibbon;
@@ -902,6 +918,8 @@ public static class QuasnoozeCompanion {
     static void Post(Action action) { if (Window != null && !Window.IsDisposed && Window.IsHandleCreated) Window.BeginInvoke(action); }
     static string Value(Dictionary<string, object> m, string key) { object v; return m.TryGetValue(key, out v) && v != null ? Convert.ToString(v) : ""; }
     static void Phase(string phase, string detail) {
+        SyncAi();
+        VoiceDown = phase != null && phase.IndexOf("voice unavailable", StringComparison.OrdinalIgnoreCase) >= 0;
         State.Text = phase.ToUpperInvariant(); Detail.Text = detail;
         if (Tray != null) Tray.Text = ("Quasnooze - " + phase).Substring(0, Math.Min(63, ("Quasnooze - " + phase).Length));
         if (PulseRibbon != null && !PulseRibbon.IsDisposed) PulseRibbon.SetState(phase, detail, FollowUps, Allow != null && Allow.Visible);
@@ -937,7 +955,26 @@ public static class QuasnoozeCompanion {
     static void StopSpeech() {
         CurrentPrompt = null;
         var res = Resources;
-        if (res != null && res.Speaker != null) res.Speaker.SpeakAsyncCancelAll();
+        if (res != null && res.Speaker != null) {
+            try { res.Speaker.SpeakAsyncCancelAll(); } catch (Exception) { /* speaker already gone; UI settle happens in StopSpeaking */ }
+        }
+    }
+    static void StopSpeaking() {
+        CancelLocal();
+        if (ComputerNonce.Length > 0) {
+            EndComputer();
+            if (Approval.Length == 0) Working = false;
+        }
+        // Manual stop (ribbon Stop chip, widget Stop voice, chat Stop, backend
+        // stop-voice): cancel audio AND settle UI state immediately. The
+        // completion handler keys on CurrentPrompt, which StopSpeech clears
+        // first, so it cannot resurrect SPEAKING or restart follow-up capture
+        // after a manual stop (previously the ribbon stayed stuck SPEAKING).
+        StopSpeech();
+        if (!Working && Approval.Length == 0) {
+            Phase(WantWake ? "armed" : "ready", WantWake ? "Wake listening resumed." : "Speech stopped. Microphone is off.");
+            if (WantWake) StartRecognition(false);
+        }
     }
     static bool Consent() {
         if (!Connected) return false;
@@ -951,6 +988,8 @@ public static class QuasnoozeCompanion {
     }
     // Shared quick commands across capture mode and single-utterance wake mode.
     public static readonly string[] QuickCommandPhrases = new[] {
+        "computer open calculator", "computer open notepad", "computer open file explorer",
+        "computer help", "computer scroll down", "computer scroll up", "computer switch to notepad", "computer open paint",
         "what time is it", "what is the time", "time", "system status", "computer status",
         "open calculator", "open notepad", "open file explorer", "open github", "open youtube", "open google",
         "read my clipboard", "read clipboard", "mute microphone", "stop listening",
@@ -1089,7 +1128,7 @@ public static class QuasnoozeCompanion {
                     if (e.Result.Confidence < 0.45) {
                         reported = true;
                         DirectDictation = false;
-                        SpeechStatus("rejected", "Low-confidence speech was not executed. Try Talk again and speak clearly into the Windows default microphone.", e.Result.Text, e.Result.Confidence);
+                        SpeechStatus("rejected", "Low-confidence speech was not executed. Try Talk again and speak clearly into the Windows default microphone.");
                         return;
                     }
                     string text = e.Result.Text;
@@ -1114,8 +1153,9 @@ public static class QuasnoozeCompanion {
                         }
                         return;
                     }
+                    if (BeginComputer(text, true, e.Result.Confidence)) { reported = true; return; }
                     reported = true; SpeechStatus("heard", "Recognized locally; sending this instruction to Quasnooze.", text, e.Result.Confidence);
-                    StopRecognition(); Working = true; Phase("working", text); Emit(new { type = "command", text = text });
+                    AddHistory("You (voice): " + text); StopRecognition(); Working = true; Phase("working", text); Emit(new { type = "command", text = text });
                 } else {
                     string oneShot = ParseWakeUtterance(e.Result.Text);
                     if (oneShot == null) return;
@@ -1141,8 +1181,9 @@ public static class QuasnoozeCompanion {
                         SpeechStatus("one-shot", "Stopped speech output by voice command.", oneShot, e.Result.Confidence);
                         return;
                     }
+                    if (BeginComputer(oneShot, true, e.Result.Confidence)) return;
                     SpeechStatus("one-shot", "Single-utterance wake recognized locally; sending instruction to Quasnooze.", oneShot, e.Result.Confidence);
-                    StopRecognition(); Working = true; Phase("working", oneShot);
+                    AddHistory("You (voice): " + oneShot); StopRecognition(); Working = true; Phase("working", oneShot);
                     Emit(new { type = "command", text = oneShot, wakeMode = "one-shot" });
                 }
             });
@@ -1194,6 +1235,45 @@ public static class QuasnoozeCompanion {
     static void ToggleWake() {
         if (WantWake) { WantWake = false; DirectDictation = false; StopRecognition(); Wake.Text = "Enable local wake"; Phase(SpeechGate.Active ? "muting" : "muted", SpeechGate.Active ? "Microphone stop requested; waiting for Windows to release it." : "Microphone released. Type a command or enable local wake."); Emit(new { type = "state", phase = SpeechGate.Active ? "muting" : "muted" }); }
         else if (Consent()) { WantWake = true; Wake.Text = "Mute microphone"; StartRecognition(false); }
+    }
+    static string VoiceModePath() { return JoinPath(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Quasnooze", "voice-mode.txt"); }
+    static void LoadVoiceMode() {
+        try {
+            string p = VoiceModePath();
+            if (File.Exists(p)) {
+                string v = File.ReadAllText(p).Trim().ToLowerInvariant();
+                if (v == "text-only" || v == "push-to-talk" || v == "hands-free") VoiceMode = v;
+            }
+        } catch (Exception) { }
+    }
+    static void SaveVoiceMode() {
+        try {
+            string p = VoiceModePath();
+            Directory.CreateDirectory(Path.GetDirectoryName(p));
+            File.WriteAllText(p, VoiceMode);
+        } catch (Exception) { }
+    }
+    static void SetVoiceMode(string mode) {
+        VoiceMode = mode;
+        SaveVoiceMode();
+        if (mode == "hands-free") {
+            if (!WantWake) {
+                if (Consent()) { WantWake = true; Wake.Text = "Mute microphone"; StartRecognition(false); }
+                else { VoiceMode = "push-to-talk"; SaveVoiceMode(); }
+            }
+        } else if (WantWake) {
+            ToggleWake();
+        }
+        RefreshSettingsLabels();
+    }
+    static void ApplyPersistedVoiceMode() {
+        if (VoiceMode == "hands-free" && Connected && !WantWake) {
+            // Persisted explicit opt-in from Settings: resume wake listening
+            // without re-prompting. Mute stays one click away (widget/tray).
+            WantWake = true;
+            Wake.Text = "Mute microphone";
+            StartRecognition(false);
+        }
     }
     static void ListenOnce() {
         if (Working) { Phase("working", "The current request is still running. The microphone is paused."); return; }
@@ -1287,6 +1367,8 @@ public static class QuasnoozeCompanion {
     }
     static void Reply(string text, bool speak) {
         Working = false; Approval = ""; Allow.Visible = Deny.Visible = false;
+        AddHistory("Quasnooze: " + text);
+        SetChatDraft("");
         StopSpeech(); StopRecognition(); Phase("ready", text);
         if (speak) {
             try {
@@ -1359,6 +1441,174 @@ public static class QuasnoozeCompanion {
         catch (ThreadStateException e) { result = e.Message; }
         Emit(new { type = "result", id = id, ok = ok, text = result });
     }
+    // "Computer ..." is a private pipe protocol. Never forward its text to
+    // chat history, recognition telemetry, the clipboard or a model.
+    static readonly int OwnPid = GetOwnPid();
+    static int GetOwnPid() { using (var p = Process.GetCurrentProcess()) return p.Id; }
+    static Button AiToggle, AiRefresh, ChatAi;
+    static ComboBox AiModels;
+    static string AiNonce = "";
+    static bool AiEnabled, AiVoice;
+    static void SyncAi() {
+        if (AiToggle == null || AiRefresh == null || AiModels == null || ComputerOnly == null) return;
+        bool free = !Working && Approval.Length == 0;
+        AiToggle.Enabled = free;
+        AiToggle.Text = AiEnabled ? "AI on" : ComputerOnly.Checked ? "AI off" : "Use local AI";
+        AiRefresh.Enabled = free;
+        AiModels.Enabled = free;
+        ComputerOnly.Enabled = free && !AiEnabled;
+        if (ChatAi != null && !ChatAi.IsDisposed)
+            ChatAi.Text = AiEnabled ? "Local AI settings" : "AI settings";
+    }
+    static void CancelLocal() {
+        if (AiNonce.Length == 0) return;
+        AiNonce = ""; Working = false;
+        Emit(new { type = "cancel_local" });
+        SyncAi();
+    }
+    static bool BeginAnswer(string input, bool voice, float confidence) {
+        if (!AiEnabled) return false;
+        if (Working || !Connected || Approval.Length != 0) return true;
+        StopRecognition(); StopSpeech();
+        if (voice && confidence < 0.75f) { Reply("Please repeat your question.", true); return true; }
+        AiNonce = Guid.NewGuid().ToString("N"); AiVoice = voice; Working = true;
+        string selected = Convert.ToString(AiModels.SelectedItem);
+        Phase("working", selected == "Auto" ? "Local AI comparing four drafts. Stop to cancel." : "Asking " + selected + " locally. Stop to cancel.");
+        Emit(new { type = "ask_local", nonce = AiNonce, text = input, model = selected });
+        return true;
+    }
+    static void ReadAnswer(ListBox list) {
+        if (list.SelectedItem == null) return;
+        var form = new Form { Text = "Quasnooze • Full reply", Width = 550, Height = 420, TopMost = true, StartPosition = FormStartPosition.CenterScreen };
+        form.Controls.Add(new TextBox { Multiline = true, ReadOnly = true, Dock = DockStyle.Fill, ScrollBars = ScrollBars.Vertical, Font = Window.Font, Text = Convert.ToString(list.SelectedItem) });
+        form.FormClosed += (s, e) => form.Dispose();
+        form.Show();
+    }
+    static CheckBox ComputerOnly;
+    static string ComputerNonce = "";
+    static bool ComputerUsed, ComputerSpoken;
+    static IntPtr ComputerTarget;
+    static AutomationElement ComputerField;
+    static bool BeginComputer(string input, bool spoken, float confidence) {
+        Match prefix = Regex.Match(input.Trim(), @"^computer\b[\s,:-]*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        if (AiEnabled && !prefix.Success) return BeginAnswer(input, spoken, confidence);
+        if (!AiEnabled && (ComputerOnly == null || !ComputerOnly.Checked) &&
+            (!prefix.Success || String.Equals(input.Trim(), "computer status", StringComparison.OrdinalIgnoreCase))) return false;
+        if (Working || Approval.Length != 0 || !Connected) return true;
+        Working = true;
+        StopRecognition(); StopSpeech();
+        if (spoken && confidence < 0.75f) {
+            Reply("Please repeat the computer command more clearly.", true);
+            return true;
+        }
+        ComputerNonce = Guid.NewGuid().ToString("N");
+        ComputerUsed = false;
+        ComputerSpoken = spoken;
+        ComputerTarget = QuasnoozeWindows.User32.GetForegroundWindow();
+        ComputerField = null;
+        string command = input.Trim().Substring(prefix.Length);
+        if (Regex.IsMatch(command, @"^(?:please\s+)?(?:type|dictate|scroll)\b", RegexOptions.IgnoreCase)) {
+            try { ComputerField = AutomationElement.FocusedElement; }
+            catch (ElementNotAvailableException) { }
+            catch (InvalidOperationException) { }
+            catch (COMException ex) { Debug.WriteLine("Unable to read focused automation element: " + ex.Message); }
+        }
+        Phase("working", "Local computer command");
+        Emit(new { type = "computer", nonce = ComputerNonce, text = command });
+        return true;
+    }
+    static void EndComputer() {
+        ComputerNonce = "";
+        ComputerField = null;
+        ComputerTarget = IntPtr.Zero;
+    }
+    static bool SameField(AutomationElement field, IntPtr window) {
+        if (field == null || window == IntPtr.Zero || window != QuasnoozeWindows.User32.GetForegroundWindow()) return false;
+        var focused = AutomationElement.FocusedElement;
+        if (focused == null || !Automation.Compare(field, focused) || !field.Current.HasKeyboardFocus) return false;
+        var info = QuasnoozeWindows.Info(window);
+        return field.Current.ProcessId == Convert.ToInt32(info["pid"]) &&
+               field.Current.ProcessId != OwnPid;
+    }
+    static string LocalCommand(Dictionary<string, object> m, Func<bool> expired) {
+        string nonce = Value(m, "nonce"), action = Value(m, "action"), value = Value(m, "value");
+        Func<bool> current = () => nonce.Length == 32 && nonce == ComputerNonce && !Quitting &&
+            Working && Connected && Approval.Length == 0 && !expired();
+        if (!current() || ComputerUsed || value.Length == 0 || value.Length > 320 || value.Any(Char.IsControl))
+            throw new QuasnoozeWindows.OsFailure("CHANGED", "Command unavailable.");
+        ComputerUsed = true;
+        if (action == "launch") {
+            if (!QuasnoozeWindows.ValidAppKey(value)) throw new QuasnoozeWindows.OsFailure("UNKNOWN_APP", "Use an approved app.");
+            QuasnoozeWindows.LaunchApp(value);
+            return "Requested app launch.";
+        }
+        if (action == "focus") {
+            string app = value.ToLowerInvariant();
+            if (app == "file explorer") app = "explorer";
+            if (app == "edge" || app == "microsoft edge") app = "msedge";
+            if (app == "google chrome") app = "chrome";
+            if (app == "paint") app = "mspaint";
+            var matches = QuasnoozeWindows.List().Where(w =>
+                String.Equals(Convert.ToString(w["process"]), app, StringComparison.OrdinalIgnoreCase) ||
+                String.Equals(Convert.ToString(w["title"]), value, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (matches.Count != 1) throw new QuasnoozeWindows.OsFailure(matches.Count > 1 ? "AMBIGUOUS" : "NO_TARGET", "Select one window.");
+            if (!current()) throw new QuasnoozeWindows.OsFailure("CHANGED", "Command expired.");
+            var info = QuasnoozeWindows.Focus(Convert.ToString(matches[0]["handle"]));
+            return Convert.ToBoolean(info["focused"]) && Equals(info["pid"], matches[0]["pid"])
+                ? "Switched windows." : "Windows did not confirm focus.";
+        }
+        if (action == "search") {
+            if (value.Length > 160 || !Confirm("Send this exact search to Google in your default browser?\nYour browser may be signed in. Deny if it contains private information.\n\n" + value))
+                throw new QuasnoozeWindows.OsFailure("DENIED", "Search declined.");
+            if (!current()) throw new QuasnoozeWindows.OsFailure("CHANGED", "Search expired.");
+            Process.Start(new ProcessStartInfo("https://www.google.com/search?q=" + Uri.EscapeDataString(value)) { UseShellExecute = true });
+            return "Sent the approved search to your browser.";
+        }
+        var field = ComputerField;
+        IntPtr target = ComputerTarget;
+        if (!SameField(field, target)) throw new QuasnoozeWindows.OsFailure("NO_TARGET", "Focus a supported field.");
+        object raw;
+        if (action == "scroll" && (value == "up" || value == "down")) {
+            var node = field;
+            for (int depth = 0; depth < 16 && node != null && node.Current.ProcessId == field.Current.ProcessId; depth++) {
+                if (node.TryGetCurrentPattern(ScrollPattern.Pattern, out raw)) {
+                    var scroll = (ScrollPattern)raw;
+                    if (scroll.Current.VerticallyScrollable) {
+                        double before = scroll.Current.VerticalScrollPercent;
+                        if (!current() || !SameField(field, target)) break;
+                        scroll.Scroll(ScrollAmount.NoAmount, value == "down" ? ScrollAmount.LargeIncrement : ScrollAmount.LargeDecrement);
+                        double after = scroll.Current.VerticalScrollPercent;
+                        const double SCROLL_EPSILON = 0.0001;
+                        return Math.Abs(after - before) > SCROLL_EPSILON ? "Scrolled." : "Scroll movement was not confirmed.";
+                    }
+                }
+                node = TreeWalker.ControlViewWalker.GetParent(node);
+            }
+            throw new QuasnoozeWindows.OsFailure("NO_TARGET", "No supported scroll area.");
+        }
+        if (action != "draft" || field.Current.ControlType != ControlType.Edit ||
+            !field.TryGetCurrentPattern(ValuePattern.Pattern, out raw))
+            throw new QuasnoozeWindows.OsFailure("FIELD", "Unsupported text field.");
+        var edit = (ValuePattern)raw;
+        Func<bool> writable = () => field.Current.IsEnabled && !edit.Current.IsReadOnly &&
+            Object.Equals(field.GetCurrentPropertyValue(AutomationElement.IsPasswordProperty, true), false) &&
+            !Regex.IsMatch(field.Current.Name ?? "", @"password|passcode|pin\b|secret|token|verification|login|payment|credit card|otp", RegexOptions.IgnoreCase) &&
+            edit.Current.Value == "";
+        if (!writable()) throw new QuasnoozeWindows.OsFailure("FIELD", "Use an empty editable field.");
+        string process = Convert.ToString(QuasnoozeWindows.Info(target)["process"]);
+        if (!Confirm("Insert into the empty field in " + process + "?\nThe app or site may receive text immediately. No Enter key will be sent.\n\n" + value))
+            throw new QuasnoozeWindows.OsFailure("DENIED", "Draft declined.");
+        // A modal owned by the assistant can leave the assistant in front.
+        // Only return focus from our own window to the original control.
+        if (current() && QuasnoozeWindows.User32.GetForegroundWindow() == OwnWindowHandle() &&
+            QuasnoozeWindows.User32.IsWindow(target) &&
+            Convert.ToInt32(QuasnoozeWindows.Info(target)["pid"]) == field.Current.ProcessId)
+            QuasnoozeWindows.User32.SetForegroundWindow(target);
+        if (!current() || !SameField(field, target) || !writable())
+            throw new QuasnoozeWindows.OsFailure("CHANGED", "Field changed.");
+        edit.SetValue(value);
+        return edit.Current.Value == value ? "Text inserted. No Enter key sent." : "Check the field. Insertion was not verified.";
+    }
     // Typed OS requests from the Node side: {op:"os", id, kind, ..., deadline}.
     // Every reply carries {ok, text, code, data}; a host that cannot answer is
     // surfaced by the Node side as UNREACHABLE, never as a silent success.
@@ -1372,6 +1622,12 @@ public static class QuasnoozeCompanion {
             Func<bool> expired = () => (DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalMilliseconds > deadline;
             if (expired()) throw new QuasnoozeWindows.OsFailure("EXPIRED", "Request expired; ask again.");
             switch (kind) {
+                case "local_command": {
+                    try { result = LocalCommand(m, expired); ok = true; }
+                    catch (ElementNotAvailableException) { code = "CHANGED"; result = "Target unavailable."; }
+                    catch (ArgumentException) { code = "FIELD"; result = "Unsupported field."; }
+                    break;
+                }
                 case "list_windows": {
                     var windows = QuasnoozeWindows.List();
                     data = new Dictionary<string, object> { { "windows", windows }, { "count", (double)windows.Count } };
@@ -1511,6 +1767,99 @@ public static class QuasnoozeCompanion {
         }
         Emit(new { type = "result", id = id, ok = ok, text = result, code = code, data = data });
     }
+    static void Summon() {
+        // "On call it comes": bring the native widget forward with the
+        // typed-command box focused, so a command can be typed even when
+        // the microphone or speech pack is unavailable. No browser opens.
+        Window.Show();
+        Window.Activate();
+        if (Input != null && !Input.IsDisposed) Input.Focus();
+    }
+    static void ShowSettings() {
+        // Native settings surface (ordinary configuration never needs a
+        // browser): voice mode, wake phrase, brain/model status, startup.
+        Post(() => {
+            if (SettingsWindow == null || SettingsWindow.IsDisposed) {
+                SettingsWindow = new Form { Text = "Quasnooze settings", Width = 460, Height = 520, FormBorderStyle = FormBorderStyle.FixedToolWindow, TopMost = true, BackColor = Color.FromArgb(9, 13, 27), ForeColor = Color.White, Font = new Font("Segoe UI", 10), StartPosition = FormStartPosition.Manual };
+                var settingsArea = Screen.PrimaryScreen.WorkingArea;
+                SettingsWindow.Location = new Point(settingsArea.Right - SettingsWindow.Width - 20, Math.Max(settingsArea.Top, settingsArea.Bottom - SettingsWindow.Height - 20));
+                var title = new Label { Text = "QUASNOOZE  /  SETTINGS", Left = 16, Top = 12, ForeColor = Color.FromArgb(103, 232, 249), Font = new Font("Segoe UI", 11, FontStyle.Bold) };
+                var voiceHead = new Label { Text = "Voice mode", Left = 16, Top = 48, ForeColor = Color.FromArgb(220, 231, 247), Font = new Font("Segoe UI", 10, FontStyle.Bold) };
+                SettingsVoiceLabel = new Label { Left = 16, Top = 72, Width = 420, ForeColor = Color.FromArgb(151, 173, 197) };
+                var btnSilent = new Button { Text = "Text only", Left = 16, Top = 98, Width = 130, Height = 28, FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(18, 28, 46), ForeColor = Color.White };
+                btnSilent.Click += (s, e) => SetVoiceMode("text-only");
+                var btnPtt = new Button { Text = "Push-to-talk", Left = 156, Top = 98, Width = 130, Height = 28, FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(18, 28, 46), ForeColor = Color.White };
+                btnPtt.Click += (s, e) => SetVoiceMode("push-to-talk");
+                var btnHands = new Button { Text = "Hands-free wake", Left = 296, Top = 98, Width = 140, Height = 28, FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(18, 28, 46), ForeColor = Color.White };
+                btnHands.Click += (s, e) => SetVoiceMode("hands-free");
+                var wakeHead = new Label { Text = "Wake phrase", Left = 16, Top = 142, ForeColor = Color.FromArgb(220, 231, 247), Font = new Font("Segoe UI", 10, FontStyle.Bold) };
+                SettingsWakeLabel = new Label { Left = 16, Top = 166, Width = 280, ForeColor = Color.FromArgb(151, 173, 197) };
+                var btnWake = new Button { Text = "Set wake phrase…", Left = 296, Top = 162, Width = 140, Height = 28, FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(18, 28, 46), ForeColor = Color.White };
+                btnWake.Click += (s, e) => { PromptWakePhrase(); RefreshSettingsLabels(); };
+                var modelHead = new Label { Text = "Brain", Left = 16, Top = 206, ForeColor = Color.FromArgb(220, 231, 247), Font = new Font("Segoe UI", 10, FontStyle.Bold) };
+                SettingsModelLabel = new Label { Left = 16, Top = 230, Width = 420, ForeColor = Color.FromArgb(151, 173, 197) };
+                var btnStartup = new Button { Text = "Start with Windows…", Left = 16, Top = 266, Width = 180, Height = 28, FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(18, 28, 46), ForeColor = Color.White };
+                btnStartup.Click += (s, e) => Startup();
+                var btnChat = new Button { Text = "Open chat", Left = 206, Top = 266, Width = 110, Height = 28, FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(18, 28, 46), ForeColor = Color.White };
+                btnChat.Click += (s, e) => ShowChat();
+                var btnBrowser = new Button { Text = "Full dashboard (browser)", Left = 16, Top = 304, Width = 200, Height = 28, FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(18, 28, 46), ForeColor = Color.White };
+                btnBrowser.Click += (s, e) => ShowDeck();
+                var btnQuit = new Button { Text = "Quit Quasnooze", Left = 226, Top = 304, Width = 140, Height = 28, FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(20, 33, 54), ForeColor = Color.White };
+                btnQuit.Click += (s, e) => { Emit(new { type = "quit" }); Quitting = true; Window.Close(); };
+                var hint = new Label { Text = "Microphone starts muted unless you choose Hands-free. Model and voice changes apply without a browser; full setup remains in the dashboard.", Left = 16, Top = 348, Width = 420, Height = 60, ForeColor = Color.FromArgb(151, 173, 197), Font = new Font("Segoe UI", 8.5f) };
+                SettingsWindow.Controls.AddRange(new Control[] { title, voiceHead, SettingsVoiceLabel, btnSilent, btnPtt, btnHands, wakeHead, SettingsWakeLabel, btnWake, modelHead, SettingsModelLabel, btnStartup, btnChat, btnBrowser, btnQuit, hint });
+                SettingsWindow.FormClosing += (s, e) => { e.Cancel = true; SettingsWindow.Hide(); };
+            }
+            RefreshSettingsLabels();
+            SettingsWindow.Show();
+            SettingsWindow.Activate();
+        });
+    }
+    static void RefreshSettingsLabels() {
+        if (SettingsWindow == null || SettingsWindow.IsDisposed) return;
+        if (SettingsVoiceLabel != null) SettingsVoiceLabel.Text = "Mode: " + VoiceMode + " · Microphone: " + (WantWake ? "ON — wake listening" : "off");
+        if (SettingsWakeLabel != null) SettingsWakeLabel.Text = "Say: \"" + WakePhrase + "\"";
+        if (SettingsModelLabel != null) SettingsModelLabel.Text = BrainProvider + (BrainLocal.Length > 0 ? " (" + BrainLocal + ")" : "") + " · " + BrainModel;
+    }
+    static void ShowChat() {
+        // Compact native chat (same theme as the widget): shared history,
+        // multiline input, Enter to send / Shift+Enter newline / Esc dismiss.
+        // The browser dashboard stays available from the tray when wanted.
+        Post(() => {
+            if (ChatWindow == null || ChatWindow.IsDisposed) {
+                ChatWindow = new Form { Text = "Quasnooze chat", Width = 440, Height = 560, FormBorderStyle = FormBorderStyle.SizableToolWindow, MinimumSize = new Size(360, 420), TopMost = true, BackColor = Color.FromArgb(9, 13, 27), ForeColor = Color.White, Font = new Font("Segoe UI", 10), StartPosition = FormStartPosition.Manual };
+                var chatArea = Screen.PrimaryScreen.WorkingArea;
+                ChatWindow.Location = new Point(chatArea.Right - ChatWindow.Width - 20, Math.Max(chatArea.Top, chatArea.Bottom - ChatWindow.Height - 20));
+                var title = new Label { Text = "QUASNOOZE  /  CHAT", Left = 16, Top = 12, ForeColor = Color.FromArgb(103, 232, 249), Font = new Font("Segoe UI", 11, FontStyle.Bold) };
+                ChatHistory = new ListBox { Left = 16, Top = 44, Width = 408, Height = 392, BackColor = Color.FromArgb(18, 28, 46), ForeColor = Color.FromArgb(220, 231, 247), BorderStyle = BorderStyle.FixedSingle };
+                ChatDraft = new Label { Left = 16, Top = 440, Width = 408, Height = 20, ForeColor = Color.FromArgb(151, 173, 197), Font = new Font("Segoe UI", 8.5f) };
+                ChatInput = new TextBox { Left = 16, Top = 474, Width = 308, Height = 56, Multiline = true, AcceptsReturn = true, MaxLength = 2000, BackColor = Color.FromArgb(18, 28, 46), ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
+                ChatInput.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter && !e.Shift) { e.SuppressKeyPress = true; if (SendCommand(ChatInput.Text)) ChatInput.Clear(); } else if (e.KeyCode == Keys.Escape) { ChatWindow.Hide(); } };
+                var send = new Button { Text = "Send", Left = 332, Top = 474, Width = 92, Height = 28, FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(18, 28, 46), ForeColor = Color.White };
+                send.Click += (s, e) => { if (SendCommand(ChatInput.Text)) ChatInput.Clear(); };
+                var stop = new Button { Text = "Stop", Left = 332, Top = 508, Width = 92, Height = 22, FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(18, 28, 46), ForeColor = Color.White };
+                stop.Click += (s, e) => StopSpeaking();
+                ChatAi = new Button { Text = "AI settings", Left = 170, Top = 8, Width = 148, Height = 28, FlatStyle = FlatStyle.Flat };
+                ChatAi.Click += (s,e) => { ChatWindow.Hide(); Window.Show(); Window.Activate(); AiToggle.Focus(); };
+                ChatHistory.DoubleClick += (s,e) => ReadAnswer(ChatHistory);
+                ChatWindow.Controls.Add(ChatAi);
+                var attach = new Button { Text = "Attach…", Left = 324, Top = 10, Width = 100, Height = 24, FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(18, 28, 46), ForeColor = Color.White };
+                attach.Click += (s, e) => AttachFileToChat();
+                var fresh = new Button { Text = "New", Left = 324, Top = 38, Width = 100, Height = 24, FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(18, 28, 46), ForeColor = Color.White };
+                fresh.Click += (s, e) => ClearHistory();
+                var chatMenu = new ContextMenuStrip();
+                chatMenu.Items.Add("Copy line", null, (s, e) => CopySelectedHistory(ChatHistory));
+                ChatHistory.ContextMenuStrip = chatMenu;
+                ChatWindow.Controls.AddRange(new Control[] { title, ChatHistory, ChatDraft, ChatInput, send, stop, attach, fresh });
+                ChatWindow.FormClosing += (s, e) => { e.Cancel = true; ChatWindow.Hide(); };
+                foreach (string line in HistoryLines) ChatHistory.Items.Add(line);
+                if (ChatHistory.Items.Count > 0) ChatHistory.TopIndex = ChatHistory.Items.Count - 1;
+            }
+            ChatWindow.Show();
+            ChatWindow.Activate();
+            ChatInput.Focus();
+        });
+    }
     static void ShowDeck() {
         // This URL is supplied only over the parent-owned pipe, never by a webpage.
         if (Panel.Length > 0) Process.Start(new ProcessStartInfo(Panel) { UseShellExecute = true });
@@ -1548,6 +1897,20 @@ public static class QuasnoozeCompanion {
                     Wake.Text = "Enable local wake"; Connected = true;
                     Phase("muted", "Reconnected. Microphone off; enable it explicitly. Interrupted actions are not replayed.");
                     Panel = Value(m, "panel"); Root = Value(m, "root"); Node = Value(m, "node"); Launcher = Value(m, "launcher"); Brand.Text = "QUASNOOZE  /  " + Value(m, "owner");
+                    if (Value(m, "brainProvider").Length > 0) BrainProvider = Value(m, "brainProvider");
+                    if (Value(m, "brainModel").Length > 0) BrainModel = Value(m, "brainModel");
+                    if (Value(m, "brainLocal").Length > 0) BrainLocal = Value(m, "brainLocal");
+                    ApplyPersistedVoiceMode();
+                    RefreshSettingsLabels();
+                    int summonMods;
+                    if (int.TryParse(Value(m, "summonModifiers"), out summonMods)) SummonModifiers = summonMods;
+                    if (Value(m, "summonKey").Length > 0) SummonKeyName = Value(m, "summonKey");
+                    if (Value(m, "summonLabel").Length > 0) SummonLabel = Value(m, "summonLabel");
+                    UnregisterHotKey(Window.Handle, 708);
+                    SummonRegistered = RegisterHotKey(Window.Handle, 708, (uint)SummonModifiers | 0x4000, (uint)SummonVk());
+                    if (ShortcutHint != null && !ShortcutHint.IsDisposed) {
+                        ShortcutHint.Text = SummonLabel + (SummonRegistered ? " chat · Ctrl+Alt+D dictate · type or talk · local only" : " unavailable - use Talk or the tray menu.");
+                    }
                     try {
                         using (var art = Image.FromFile(JoinPath(Root, "public", "brand", "voice-engine-native.png"))) {
                             var previousArt = CompanionArt.Image;
@@ -1581,18 +1944,44 @@ public static class QuasnoozeCompanion {
                     catch (InvalidOperationException) { /* keep the generic OS icon if an asset is unavailable */ }
                     catch (OutOfMemoryException) { /* keep the generic OS icon if an asset is unavailable */ }
                     break;
-                case "working": Working = true; StopRecognition(); StopSpeech(); Phase("working", "Local request in progress. Microphone paused."); break;
-                case "state": if (Value(m, "text").Length > 0) Detail.Text = Value(m, "text"); break;
-                case "approval": Approval = Value(m, "id"); ApprovalText = Value(m, "text"); Allow.Visible = ApprovalText.Length <= 1000; Deny.Visible = true; Phase("permission required", ApprovalText); if (ApprovalText.Length > 1000) Detail.Text = "Long action: review the full description and approve in the command deck. " + ApprovalText; Window.Show(); break;
-                case "reply": Reply(Value(m, "text"), Value(m, "speak").ToLowerInvariant() == "true"); break;
+                case "models_local": {
+                    if (Working || Approval.Length > 0) break;
+                    string previous = Convert.ToString(AiModels.SelectedItem);
+                    AiModels.Items.Clear(); AiModels.Items.Add("Auto");
+                    foreach (string name in Value(m, "names").Split('\n').Where(name => name.Length > 0 && name != "Auto")) AiModels.Items.Add(name);
+                    if (!AiModels.Items.Contains(previous)) AiModels.Items.Add(previous);
+                    AiModels.SelectedItem = previous;
+                    Detail.Text = Value(m, "names").Length == 0 ? "No local models found. Start Ollama and refresh." : "Choose a model or Auto for four drafts. Double-click a reply to read it.";
+                    break;
+                }
+                case "answer_local":
+                    if (AiNonce.Length > 0 && AiNonce == Value(m, "nonce")) {
+                        AiNonce = "";
+                        if (Approval.Length == 0) Reply(Value(m, "text"), AiVoice);
+                    }
+                    break;
+                case "computer_reply":
+                    if (ComputerNonce.Length > 0 && ComputerNonce == Value(m, "nonce")) {
+                        EndComputer();
+                        if (Approval.Length == 0) Reply(Value(m, "text"), ComputerSpoken);
+                    }
+                    break;
+                case "working": CancelLocal(); EndComputer(); Working = true; StopRecognition(); StopSpeech(); Phase("working", "Local request in progress. Microphone paused."); break;
+                case "state": if (Value(m, "text").Length > 0) Detail.Text = Value(m, "text"); if (Value(m, "draft").Length > 0) SetChatDraft(Value(m, "draft")); break;
+                case "approval": CancelLocal(); EndComputer(); Approval = Value(m, "id"); ApprovalText = Value(m, "text"); Allow.Visible = ApprovalText.Length <= 1000; Deny.Visible = true; Phase("permission required", ApprovalText); if (ApprovalText.Length > 1000) Detail.Text = "Long action: review the full description and approve in the command deck. " + ApprovalText; Window.Show(); break;
+                case "reply": CancelLocal(); EndComputer(); Reply(Value(m, "text"), Value(m, "speak").ToLowerInvariant() == "true"); break;
                 case "action": NativeAction(m); break;
                 case "os": OsRequest(m); break;
                 case "mute": if (WantWake) ToggleWake(); break;
                 case "listen": ListenOnce(); break;
+                case "summon": Summon(); break;
+                case "chat": ShowChat(); break;
+                case "settings": ShowSettings(); break;
+                case "new-chat": ClearHistory(); ShowChat(); break;
                 case "dictate": StartDirectDictation(); break;
                 case "set-wake": SetWakePhrase(Value(m, "phrase")); break;
                 case "timers": ApplyTimers(m); break;
-                case "stop-voice": StopSpeech(); if (WantWake && !Working) StartRecognition(false); break;
+                case "stop-voice": StopSpeaking(); break;
                 case "voice-selection": VoiceSelection(m); break;
                 case "show": Window.Show(); break;
                 case "quit": Quitting = true; Window.Close(); break;
@@ -1611,9 +2000,83 @@ public static class QuasnoozeCompanion {
         var b = new Button { Text = text, Left = x, Top = y, Width = width, Height = 30, FlatStyle = FlatStyle.Flat, ForeColor = Color.White, BackColor = Color.FromArgb(20, 33, 54) };
         b.FlatAppearance.BorderColor = Color.FromArgb(50, 78, 99); b.Click += (s, e) => click(); Window.Controls.Add(b); return b;
     }
+    static string HistoryPath() { return JoinPath(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Quasnooze", "chat-history.log"); }
+    static void AppendHistoryFile(string line) {
+        try {
+            string p = HistoryPath();
+            Directory.CreateDirectory(Path.GetDirectoryName(p));
+            File.AppendAllText(p, line + "\r\n");
+        } catch (Exception) { }
+    }
+    static void LoadHistoryFile() {
+        try {
+            string p = HistoryPath();
+            if (!File.Exists(p)) return;
+            foreach (string raw in File.ReadAllLines(p)) {
+                string saved = raw.Trim();
+                if (saved.Length > 0) HistoryLines.Add(saved);
+            }
+            while (HistoryLines.Count > 200) HistoryLines.RemoveAt(0);
+        } catch (Exception) { }
+    }
+    static void AddHistory(string line) {
+        if (History != null && !History.IsDisposed && History.InvokeRequired) { Post(() => AddHistory(line)); return; }
+        HistoryLines.Add(line);
+        while (HistoryLines.Count > 200) HistoryLines.RemoveAt(0);
+        AppendHistoryFile(line);
+        AppendHistoryLine(History, line);
+        AppendHistoryLine(ChatHistory, line);
+    }
+    static void AppendHistoryLine(ListBox box, string line) {
+        if (box == null || box.IsDisposed) return;
+        box.Items.Add(line);
+        while (box.Items.Count > 200) box.Items.RemoveAt(0);
+        box.TopIndex = box.Items.Count - 1;
+    }
+    static void ClearHistory() {
+        HistoryLines.Clear();
+        if (History != null && !History.IsDisposed) History.Items.Clear();
+        if (ChatHistory != null && !ChatHistory.IsDisposed) ChatHistory.Items.Clear();
+        try {
+            string p = HistoryPath();
+            Directory.CreateDirectory(Path.GetDirectoryName(p));
+            File.WriteAllText(p, "");
+        } catch (Exception) { }
+        AddHistory("Conversation cleared. Ask me anything.");
+    }
+    static void CopySelectedHistory(ListBox box) {
+        if (box == null || box.SelectedItem == null) return;
+        try { Clipboard.SetText(Convert.ToString(box.SelectedItem)); } catch (Exception) { }
+    }
+    static void AttachFileToChat() {
+        using (var dlg = new OpenFileDialog { Title = "Attach a file reference", Filter = "All files (*.*)|*.*" }) {
+            if (dlg.ShowDialog(ChatWindow) == DialogResult.OK && ChatInput != null && !ChatInput.IsDisposed) {
+                ChatInput.Text = (ChatInput.Text + " " + dlg.FileName).Trim();
+                ChatInput.Focus();
+            }
+        }
+    }
+    static void SetChatDraft(string text) {
+        if (ChatDraft == null || ChatDraft.IsDisposed) return;
+        if (ChatDraft.InvokeRequired) { Post(() => SetChatDraft(text)); return; }
+        ChatDraft.Text = text ?? "";
+    }
+    static Keys SummonVk() {
+        string k = (SummonKeyName ?? "P").Trim().ToUpperInvariant();
+        if (k.Length == 1 && k[0] >= 'A' && k[0] <= 'Z') return (Keys)Enum.Parse(typeof(Keys), k);
+        if (k.Length == 1 && k[0] >= '0' && k[0] <= '9') return (Keys)Enum.Parse(typeof(Keys), "D" + k);
+        int n;
+        if (k.Length >= 2 && k[0] == 'F' && int.TryParse(k.Substring(1), out n) && n >= 1 && n <= 12) return (Keys)Enum.Parse(typeof(Keys), k);
+        return Keys.P;
+    }
+    static bool SendCommand(string raw) {
+        string text = (raw ?? "").Trim(); if (!Connected || Working || text.Length == 0 || text.Length > 2000) return false;
+        if (BeginComputer(text, false, 1f)) return true;
+        string flat = text.Replace("\r\n", " ").Replace("\n", " ").Replace("\r", " ");
+        AddHistory("You: " + flat); Working = true; StopRecognition(); StopSpeech(); Phase("working", text); Emit(new { type = "command", text = text }); return true;
+    }
     static void Submit() {
-        string text = Input.Text.Trim(); if (!Connected || Working || text.Length == 0 || text.Length > 2000) return;
-        Input.Clear(); Working = true; StopRecognition(); StopSpeech(); Phase("working", text); Emit(new { type = "command", text = text });
+        if (SendCommand(Input.Text)) Input.Clear();
     }
     public static string SelfTest() {
         SpeechSessionGate.SelfTest();
@@ -1628,17 +2091,32 @@ public static class QuasnoozeCompanion {
     public static void Run() {
         Console.OutputEncoding = new UTF8Encoding(false); Console.InputEncoding = new UTF8Encoding(false);
         Application.EnableVisualStyles();
-        Window = new QuasnoozeWindow { Text = "Quasnooze - resident assistant", Width = 470, Height = 345, FormBorderStyle = FormBorderStyle.FixedToolWindow, TopMost = true, BackColor = Color.FromArgb(9, 13, 27), ForeColor = Color.White, StartPosition = FormStartPosition.Manual, Font = new Font("Segoe UI", 10), ShowInTaskbar = false };
+        LoadVoiceMode();
+        Window = new QuasnoozeWindow { Text = "Quasnooze - resident assistant", Width = 470, Height = 478, FormBorderStyle = FormBorderStyle.FixedToolWindow, TopMost = true, BackColor = Color.FromArgb(9, 13, 27), ForeColor = Color.White, StartPosition = FormStartPosition.Manual, Font = new Font("Segoe UI", 10), ShowInTaskbar = false };
         var area = Screen.PrimaryScreen.WorkingArea; Window.Location = new Point(area.Right - Window.Width - 20, area.Bottom - Window.Height - 20);
-        Brand = new Label { Text = "QUASNOOZE  /  VOICE ENGINE", Left = 20, Top = 16, Width = 420, ForeColor = Cyan, Font = new Font("Segoe UI", 11, FontStyle.Bold) };
+        Brand = new Label { Text = "QUASNOOZE  /  VOICE ENGINE", Left = 20, Top = 16, Width = 264, ForeColor = Cyan, Font = new Font("Segoe UI", 11, FontStyle.Bold) };
         State = new Label { Text = "MUTED", Left = 20, Top = 49, Width = 330, ForeColor = Color.FromArgb(220, 231, 247) };
-        Detail = new Label { Text = "Always here while running. Enable local wake when you're ready; the microphone starts off.", Left = 20, Top = 78, Width = 330, Height = 83, AutoEllipsis = true };
-        Input = new TextBox { Left = 20, Top = 171, Width = 330, MaxLength = 2000, BackColor = Color.FromArgb(18, 28, 46), ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
+        Detail = new Label { Text = "Always here while running. Type a command below anytime — no microphone needed — or enable local wake to talk.", Left = 20, Top = 78, Width = 330, Height = 58, AutoEllipsis = true };
+        Input = new TextBox { Left = 20, Top = 262, Width = 330, MaxLength = 2000, BackColor = Color.FromArgb(18, 28, 46), ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
         Input.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; Submit(); } };
+        History = new ListBox { Left = 20, Top = 144, Width = 415, Height = 110, BackColor = Color.FromArgb(18, 28, 46), ForeColor = Color.FromArgb(220, 231, 247), BorderStyle = BorderStyle.FixedSingle };
+        LoadHistoryFile(); foreach (string savedLine in HistoryLines) History.Items.Add(savedLine); if (History.Items.Count > 0) History.TopIndex = History.Items.Count - 1;
         CompanionArt = new PictureBox { Left = 367, Top = 53, Width = 68, Height = 68, SizeMode = PictureBoxSizeMode.Zoom, BackColor = Window.BackColor, AccessibleName = "Quasnooze Fluid Motion voice mark", TabStop = false };
-        Window.Controls.AddRange(new Control[] { Brand, State, Detail, Input, CompanionArt });
-        ButtonAt("Run", 360, 169, 75, Submit);
-        Action stopVoice = () => { StopSpeech(); if (WantWake && !Working) StartRecognition(false); };
+        ComputerOnly = new CheckBox { Text = "Computer only", AccessibleName = "Computer commands only, no AI chat", Left = 287, Top = 11, Width = 153, Height = 31, ForeColor = Cyan, BackColor = Window.BackColor };
+        ComputerOnly.CheckedChanged += (s, e) => {
+            if (Working || Approval.Length != 0) return;
+            StopRecognition(); StopSpeech();
+            Phase(WantWake ? "armed" : "ready", ComputerOnly.Checked ? "Local commands only. Say help for examples. Web searches require permission." : "Assistant chat enabled. Say Computer help for local commands.");
+            if (WantWake) StartRecognition(false);
+        };
+        Window.Controls.Add(ComputerOnly);
+        ComputerOnly.BringToFront();
+        Window.Controls.AddRange(new Control[] { Brand, State, Detail, History, Input, CompanionArt });
+        var historyMenu = new ContextMenuStrip();
+        historyMenu.Items.Add("Copy line", null, (s, e) => CopySelectedHistory(History));
+        History.ContextMenuStrip = historyMenu;
+        ButtonAt("Run", 360, 260, 75, Submit);
+        Action stopVoice = () => StopSpeaking();
         Action approvePending = () => {
             if (Approval.Length > 0 && Confirm("Allow this exact action once?\n\n" + ApprovalText)) {
                 Emit(new { type = "approval", id = Approval, allowed = true });
@@ -1655,16 +2133,29 @@ public static class QuasnoozeCompanion {
             Allow.Visible = Deny.Visible = false;
             if (PulseRibbon != null && !PulseRibbon.IsDisposed) PulseRibbon.SetState(WantWake ? "armed" : "muted", "Action denied.", FollowUps, false);
         };
-        Wake = ButtonAt("Enable local wake", 20, 210, 160, ToggleWake);
-        ButtonAt("Talk", 188, 210, 65, ListenOnce);
-        ButtonAt("Stop voice", 260, 210, 100, stopVoice);
-        ButtonAt("Deck", 367, 210, 68, ShowDeck);
-        Allow = ButtonAt("Allow once", 20, 253, 125, approvePending);
-        Deny = ButtonAt("Deny", 155, 253, 95, denyPending);
+        Wake = ButtonAt("Enable local wake", 20, 296, 160, ToggleWake);
+        ButtonAt("Talk", 188, 296, 65, ListenOnce);
+        ButtonAt("Stop voice", 260, 296, 100, stopVoice);
+        ButtonAt("Deck", 367, 296, 68, ShowChat);
+        Allow = ButtonAt("Allow once", 20, 339, 125, approvePending);
+        Deny = ButtonAt("Deny", 155, 339, 95, denyPending);
         Allow.Visible = Deny.Visible = false;
-        var shortcutHint = new Label { Text = "Ctrl+Alt+P talk · Ctrl+Alt+D dictate · local speech · no recording", Left = 20, Top = 291, Width = 425, ForeColor = Color.FromArgb(151, 173, 197), Font = new Font("Segoe UI", 8) }; Window.Controls.Add(shortcutHint);
+        ShortcutHint = new Label { Text = SummonLabel + " chat · Ctrl+Alt+D dictate · type or talk · local only", Left = 20, Top = 379, Width = 425, AutoEllipsis = true, ForeColor = Color.FromArgb(151, 173, 197), Font = new Font("Segoe UI", 8) }; Window.Controls.Add(ShortcutHint);
+        AiModels = new ComboBox { Left = 135, Top = 407, Width = 208, DropDownWidth = 390, AccessibleName = "Local Ollama model or Auto four drafts", DropDownStyle = ComboBoxStyle.DropDownList };
+        AiModels.Items.Add("Auto"); AiModels.SelectedIndex = 0;
+        Window.Controls.Add(AiModels);
+        AiToggle = ButtonAt("Use local AI", 20, 405, 110, () => {
+            if (Working || Approval.Length != 0) return;
+            AiEnabled = !AiEnabled;
+            ComputerOnly.Checked = !AiEnabled;
+            if (AiEnabled) Emit(new { type = "models_local" });
+            Phase("ready", AiEnabled ? "Local Q&A. Auto combines four drafts. Say Computer before actions." : "AI off. Computer commands only.");
+        });
+        AiRefresh = ButtonAt("Refresh", 349, 405, 86, () => Emit(new { type = "models_local" }));
+        History.DoubleClick += (s, e) => ReadAnswer(History);
+        SyncAi();
         var menu = new ContextMenuStrip();
-        menu.Items.Add("Show Quasnooze", null, (s, e) => Window.Show());
+        menu.Items.Add("Show Quasnooze", null, (s, e) => Summon());
         menu.Items.Add("Mute / enable local wake", null, (s, e) => ToggleWake());
         menu.Items.Add("Set wake phrase...", null, (s, e) => PromptWakePhrase());
         menu.Items.Add("Direct dictation (Ctrl+Alt+D)", null, (s, e) => StartDirectDictation());
@@ -1675,28 +2166,35 @@ public static class QuasnoozeCompanion {
             if (!FollowUps && WantWake && !Working && CurrentPrompt == null) StartRecognition(false);
         };
         menu.Items.Add(conversation);
-        menu.Items.Add("Command deck", null, (s, e) => ShowDeck());
+        menu.Items.Add("Command deck", null, (s, e) => ShowChat());
+        menu.Items.Add("Settings", null, (s, e) => ShowSettings());
+        menu.Items.Add("Full dashboard (browser)", null, (s, e) => ShowDeck());
         menu.Items.Add("Toggle start with Windows", null, (s, e) => Startup());
         menu.Items.Add("Quit Quasnooze", null, (s, e) => { Emit(new { type = "quit" }); Quitting = true; Window.Close(); });
+        bool launcherOwnsTray = false;
+        try { System.Threading.Mutex existing = System.Threading.Mutex.OpenExisting("Local\\QuasnoozeDesktopAppMutex"); existing.Dispose(); launcherOwnsTray = true; } catch (WaitHandleCannotBeOpenedException) { } catch (UnauthorizedAccessException ex) { Debug.WriteLine("Unable to open launcher mutex due to access restrictions: " + ex.Message); }
         using (var resources = new CompanionResources())
         using (var pulseRibbon = new Quasnooze.QuasnoozePulseBar())
-        using (var tray = new NotifyIcon { Icon = SystemIcons.Application, Text = "Quasnooze - muted", Visible = true, ContextMenuStrip = menu }) {
+        using (var tray = new NotifyIcon { Icon = SystemIcons.Application, Text = "Quasnooze - muted", Visible = !launcherOwnsTray, ContextMenuStrip = menu }) {
             Resources = resources;
             PulseRibbon = pulseRibbon;
             pulseRibbon.ContextMenuStrip = menu;
-            pulseRibbon.OnPrimaryClick = ListenOnce;
+            pulseRibbon.OnPrimaryClick = () => ShowChat();
             pulseRibbon.OnStopClick = stopVoice;
-            pulseRibbon.OnDeckClick = () => { Window.Show(); Window.Activate(); };
+            pulseRibbon.OnDeckClick = () => ShowChat();
             pulseRibbon.OnAllowClick = approvePending;
             pulseRibbon.OnDenyClick = denyPending;
             pulseRibbon.OnTalkClick = ListenOnce;
             Tray = tray;
-            tray.DoubleClick += (s, e) => Window.Show();
-            Window.Hotkey = ListenOnce;
+            tray.DoubleClick += (s, e) => Summon();
+            Window.Hotkey = () => ShowChat();
             Window.DictationHotkey = StartDirectDictation;
             Window.FormClosing += (s, e) => { if (!Quitting) { e.Cancel = true; Window.Hide(); } };
             Window.Shown += (s, e) => {
-                if (!RegisterHotKey(Window.Handle, 708, 0x0001 | 0x0002 | 0x4000, (uint)Keys.P)) shortcutHint.Text = "Shortcut unavailable - use Talk or the tray menu.";
+                // Resting pill: show the compact muted ribbon from launch so it is discoverable.
+                PulseRibbon.SetState("muted", "", false, false);
+                SummonRegistered = RegisterHotKey(Window.Handle, 708, (uint)SummonModifiers | 0x4000, (uint)SummonVk());
+                if (!SummonRegistered) ShortcutHint.Text = SummonLabel + " unavailable - use Talk or the tray menu.";
                 RegisterHotKey(Window.Handle, 709, 0x0001 | 0x0002 | 0x4000, (uint)Keys.D);
                 Emit(new { type = "ready" });
                 Task.Run(() => {

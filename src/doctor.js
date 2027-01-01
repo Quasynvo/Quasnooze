@@ -19,6 +19,7 @@ import { join } from "node:path";
 import { classify } from "./failure.js";
 import { deriveReadiness } from "./readiness.js";
 import { localEngineDoctorLine } from "./voice/local-stt.js";
+import { openRouterAttributionHeaders } from "./providers.js";
 
 export const SCHEMA_VERSION = 1;
 
@@ -68,7 +69,10 @@ export function defaultProbes() {
     async openai(cfg) {
       if (!cfg.llm.openaiKey) return { ok: false, status: 0, configured: false };
       const result = await probe(`${cfg.llm.openaiBaseUrl}/models`, {
-        headers: { authorization: `Bearer ${cfg.llm.openaiKey}` },
+        headers: {
+          authorization: `Bearer ${cfg.llm.openaiKey}`,
+          ...openRouterAttributionHeaders(cfg.llm.openaiBaseUrl),
+        },
       });
       // An OpenAI-compatible server is not required to implement /models. A 404 there means
       // "reachable, but this endpoint does not answer that question" — not a broken endpoint.
@@ -260,7 +264,7 @@ export async function runDoctor({
 
   /* ── the brain: configured, then actually reachable ──────────────────── */
   const provider = cfg.llm.provider;
-  const model = provider === "openai" ? cfg.llm.openaiModel : provider === "mock" ? "mock" : cfg.llm.ollamaModel;
+  const model = provider === "openai" ? cfg.llm.openaiModel : provider === "cli" ? (cfg.llm.cliPreset?.id || "cli") : provider === "mock" ? "mock" : cfg.llm.ollamaModel;
   checks.push(check("brain", "Selected brain", STATUS.OK, `${provider} / ${model}`));
   // Selected model's digest/quantisation when the probe reported it, for the baseline.
   let modelInfo = null;

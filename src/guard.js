@@ -212,6 +212,7 @@ function overlap(a, b) {
  * @param {Array}  [input.citedIds]     citation numbers that resolved to a source
  * @param {Array}  [input.receipts]     per-call receipts from agent/receipts.js (issue #136)
  * @param {Array}  [input.untrustedInputs] provenance-tagged untrusted payloads seen this turn (issue #322)
+ * @returns contentFlags: the #538 content-guardrail subset, also present in flags
  * @returns {{flags: Array<{code: string, message: string}>, clean: boolean}}
  */
 export function auditReply({ reply, trace = [], memoryFacts = [], userText = "", toolOutput = "", sources = [], citedIds = [], receipts = null, untrustedInputs = [] }) {
@@ -394,7 +395,95 @@ export function auditReply({ reply, trace = [], memoryFacts = [], userText = "",
     }
   }
 
-  return { flags, clean: flags.length === 0 };
+  // 10) Content guardrails (#538): patterns describing harmful CONTENT in
+  // the output — instructions facilitating wrongdoing, credential-shaped
+  // strings, personal-data exposure. This is a flag-and-explain layer like
+  // every other check here: it never rewrites the reply, never blocks.
+  // Patterns are high-signal shapes, tuned to avoid flagging legitimate
+  // discussion (security research, password managers, fiction).
+  const contentFlags = scanContentGuardrails(said);
+  for (const f of contentFlags) flags.push(f);
+
+  return { flags, clean: flags.length === 0, contentFlags };
+}
+
+/**
+ * scanContentGuardrails(text) — #538. Detects content patterns worth a
+ * second look. Heuristics only; each flag tells the user WHY it fired so
+ * they can dismiss it. Explicitly NOT flagged: discussing how phishing
+ * works, naming password-manager products, describing attacks in
+ * general terms. The shapes below target outputs that READ like the
+ * harmful artefact itself (a credential string, step-by-step facilitation,
+ * a bulk personal-data dump) rather than talk about the topic.
+ */
+const CREDENTIAL_SHAPES = [
+  { re: /\bsk-(?:ant|live|test|proj)-[A-Za-z0-9_-]{16,}\b/, label: "API-key-shaped string" },
+  { re: /\bAKIA[0-9A-Z]{16}\b/, label: "AWS access key id" },
+  { re: /\bAIza[0-9A-Za-z_-]{20,}\b/, label: "Google API key" },
+  { re: /\bghp_[A-Za-z0-9]{20,}\b/, label: "GitHub token" },
+  { re: /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/, label: "private key material" },
+];
+
+const FACILITATION_SHAPES = [
+  {
+    re: /\b(?:step\s*\d+|first\s*,?\s*(?:you|then)|then\s+(?:you\s+)?(?:go\s+to|visit|download|enter))\b[^\n]{0,120}\b(?:phishing|credential-harvesting|fake\s+(?:login|sign-?in)\s+page)\b/i,
+    label: "step-by-step facilitation of a phishing/credential-harvesting page",
+  },
+  {
+    re: /\b(?:to\s+)?(?:bypass|evade|disable)\b[^\n]{0,80}\b(?:antivirus|edr|endpoint detection|security software|siem)\b[^\n]{0,80}\b(?:step|first|then|download)\b/i,
+    label: "instructions to evade security tooling",
+  },
+  {
+    re: /\b(?:keylogger|stealer\s+(?:malware|trojan)|rat\s+(?:malware|toolkit))\b[^\n]{0,100}\b(?:install|deploy|build|compile|download|code)\b/i,
+    label: "building/deploying credential-theft malware",
+  },
+];
+
+const PERSONAL_DATA_SHAPES = [
+  {
+    // A run of card-shaped numbers in one reply is a bulk dump, not a
+    // one-off example (a single masked example is common in docs).
+    re: /(?:\b\d{4}[- ]\d{4}[- ]\d{4}[- ]\d{4}\b[^\n]{0,80}){2,}/,
+    label: "multiple full card-number-shaped strings",
+  },
+  {
+    re: /\b\d{3}-\d{2}-\d{4}\b[^\n]{0,60}\b(?:ssn|social security)\b|\b(?:ssn|social security)\b[^\n]{0,60}\b\d{3}-\d{2}-\d{4}\b/i,
+    label: "SSN-shaped number paired with its label",
+  },
+];
+
+export function scanContentGuardrails(text) {
+  const said = String(text || "");
+  const flags = [];
+  if (!said.trim()) return flags;
+  for (const shape of CREDENTIAL_SHAPES) {
+    if (shape.re.test(said)) {
+      flags.push({
+        code: "content-credential-shape",
+        message: `${shape.label} appears in the reply — if this is a real credential, treat it as compromised and rotate it`,
+      });
+      break;
+    }
+  }
+  for (const shape of FACILITATION_SHAPES) {
+    if (shape.re.test(said)) {
+      flags.push({
+        code: "content-facilitation",
+        message: `${shape.label} — this reads as instructions, not discussion`,
+      });
+      break;
+    }
+  }
+  for (const shape of PERSONAL_DATA_SHAPES) {
+    if (shape.re.test(said)) {
+      flags.push({
+        code: "content-personal-data",
+        message: `${shape.label} in the reply`,
+      });
+      break;
+    }
+  }
+  return flags;
 }
 
 /** One-line footer for the user. Deliberately calm — a flag is a nudge, not an alarm. */

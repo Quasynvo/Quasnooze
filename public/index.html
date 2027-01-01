@@ -128,6 +128,11 @@
   .approval .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
   .allow,.deny{border-radius:9px;border:1px solid;padding:8px 14px;font-weight:700;font-size:.8rem;cursor:pointer}
   @media (max-width:640px){
+    /* The header is full at phone widths (overflow-checked at 390px in CI):
+       the panel-language select and tour button yield there. The tour still
+       auto-starts on first run, and the language choice persists from
+       anywhere it was set. */
+    #uiLang,#tourBtn{display:none}
     .approval{margin:4px 0 0 0;padding:10px 11px;gap:6px;max-width:100%}
     .approval .q{font-size:.8rem;line-height:1.35}
     .approval pre{max-height:110px;overflow:auto;font-size:.7rem;padding:6px 8px;margin:4px 0 0}
@@ -255,13 +260,13 @@
   <aside class="sidebar" id="sidebar">
     <div class="brand">
       <span class="lob"><img class="quasnooze-mark" src="/brand/voice-engine.svg" width="28" height="28" alt=""></span>
-      <span>Quasnooze<small id="ownerLine">local assistant</small></span>
+      <span>Quasnooze<small id="ownerLine" data-i18n="ownerLine">local assistant</small></span>
     </div>
-    <button class="newbtn" id="newChat">＋ New chat</button>
+    <button class="newbtn" id="newChat" data-i18n="newChat">＋ New chat</button>
     <div class="sessions" id="sessions"></div>
     <div class="sidefoot">
-      <span class="chip"><span class="dot" id="liveDot"></span><span id="liveText">connecting…</span></span>
-      <button class="chip" type="button" id="openMemory" aria-label="Open memory, tasks and status">🧠 memory</button>
+      <span class="chip"><span class="dot" id="liveDot"></span><span id="liveText" data-i18n="live.connecting">connecting…</span></span>
+      <button class="chip" type="button" id="openMemory" data-i18n-attr="aria-label:mem.aria" aria-label="Open memory, tasks and status">🧠 memory</button>
       <button class="chip" type="button" id="closeSide" aria-label="Close sidebar">✕</button>
     </div>
   </aside>
@@ -274,15 +279,21 @@
         <div class="sub" id="brainLine">local · private · yours</div>
       </div>
       <div class="spacer"></div>
+      <select class="hbtn" id="uiLang" aria-label="Panel language" title="Panel language" style="width:auto;padding:0 8px;font-size:.75rem">
+        <option value="en">EN</option>
+        <option value="hi-IN">हिन्दी</option>
+        <option value="ta-IN">தமிழ்</option>
+      </select>
       <select class="hbtn" id="micLang" aria-label="Dictation language" title="Dictation language" style="width:auto;padding:0 8px;font-size:.75rem">
         <option value="en-IN">EN·IN</option>
         <option value="en-US">EN·US</option>
         <option value="ta-IN">தமிழ்</option>
         <option value="hi-IN">हिन्दी</option>
       </select>
-      <button class="hbtn" type="button" id="wakeToggle" aria-label="Toggle Hey Quasnooze wake listening" title="Listen for &quot;Hey Quasnooze&quot; while this page is open">👂</button>
-      <button class="hbtn" type="button" id="speakToggle" aria-label="Toggle spoken replies" title="Read replies aloud with an installed local voice" aria-pressed="false">🔈</button>
-      <button class="hbtn" type="button" id="memBtn" aria-label="Memory, tasks and status" title="Memory & status">🧠</button>
+      <button class="hbtn" type="button" id="wakeToggle" data-i18n-attr="aria-label:wake.aria;title:wake.title" aria-label="Toggle Hey Quasnooze wake listening" title="Listen for &quot;Hey Quasnooze&quot; while this page is open">👂</button>
+      <button class="hbtn" type="button" id="speakToggle" data-i18n-attr="aria-label:speak.aria;title:speak.title" aria-label="Toggle spoken replies" title="Read replies aloud with an installed local voice" aria-pressed="false">🔈</button>
+      <button class="hbtn" type="button" id="memBtn" data-i18n-attr="aria-label:mem.aria;title:mem.title" aria-label="Memory, tasks and status" title="Memory & status">🧠</button>
+      <button class="hbtn" type="button" id="tourBtn" data-i18n-attr="aria-label:tour.aria;title:tour.title" aria-label="Show the panel tour" title="Panel tour — what everything here does">?</button>
     </header>
 
     <div class="log" id="log">
@@ -292,12 +303,12 @@
     <div class="composer">
       <div class="attachbar" id="attachbar" hidden></div>
       <div class="inner">
-        <button class="iconbtn" type="button" id="attach" aria-label="Attach a file, photo or PDF" title="Attach a file, photo or PDF">📎</button>
+        <button class="iconbtn" type="button" id="attach" data-i18n-attr="aria-label:attach.aria;title:attach.title" aria-label="Attach a file, photo or PDF" title="Attach a file, photo or PDF">📎</button>
         <input type="file" id="filepicker" multiple hidden
                accept=".txt,.md,.csv,.json,.log,.yaml,.yml,.js,.ts,.py,.sh,.sql,.html,.css,.xml,.pdf,.docx,image/*">
-        <button class="iconbtn" type="button" id="mic" aria-label="Talk to Quasnooze" title="Talk to Quasnooze">🎙️</button>
-        <textarea id="input" rows="1" aria-label="Message Quasnooze" placeholder="Message Quasnooze…  (or hold the mic and just talk)"></textarea>
-        <button class="iconbtn send" type="button" id="send" aria-label="Send message" title="Send">➤</button>
+        <button class="iconbtn" type="button" id="mic" data-i18n-attr="aria-label:mic.aria;title:mic.title" aria-label="Talk to Quasnooze" title="Talk to Quasnooze">🎙️</button>
+        <textarea id="input" rows="1" data-i18n-attr="aria-label:input.aria;placeholder:input.placeholder" aria-label="Message Quasnooze" placeholder="Message Quasnooze…  (or hold the mic and just talk)"></textarea>
+        <button class="iconbtn send" type="button" id="send" data-i18n-attr="aria-label:send.aria;title:send.title" aria-label="Send message" title="Send">➤</button>
       </div>
       <div class="hint">
         <span><kbd>Enter</kbd> send · <kbd>Shift</kbd>+<kbd>Enter</kbd> newline</span>
@@ -317,7 +328,7 @@
 <div class="wake-pill" id="wakePill"><i></i><span>listening for “Hey Quasnooze”…</span></div>
 <div class="toast" id="toast"></div>
 
-<div class="drawer" id="drawer" role="dialog" aria-modal="true" aria-label="Memory, tasks, reminders and status">
+<div class="drawer" id="drawer" role="dialog" aria-modal="true" data-i18n-attr="aria-label:drawer.aria" aria-label="Memory, tasks, reminders and status">
   <div class="scrim" id="scrim"></div>
   <div class="sheet">
     <h3>🧠 Memory, Tasks &amp; Status <span class="spacer"></span><button class="hbtn" type="button" id="closeDrawer" aria-label="Close memory and status">✕</button></h3>
@@ -372,18 +383,27 @@
 
 <script src="/approval-preview.js"></script>
 <script src="/speech-privacy.js"></script>
+<script src="/tour.js"></script>
+<script src="/ui-i18n.js"></script>
 <script>
 // The brand mark, inlined once so every use costs no extra request.
 const QUASNOOZE_MARK = '<img src="/brand/voice-engine.svg" width="28" height="28" alt="">';
 </script>
 <script type="module">
 const $ = (id) => document.getElementById(id);
-const store = {
-  sessionId: localStorage.getItem("pinch.session") || "web-main",
-  speak: localStorage.getItem("pinch.speak") === "1",
-  key: new URLSearchParams(location.search).get("key") || localStorage.getItem("pinch.key") || "",
+const safeSessionGet = (k) => {
+  try { return window.sessionStorage ? window.sessionStorage.getItem(k) : null; } catch { return null; }
 };
-if (store.key) localStorage.setItem("pinch.key", store.key);
+const initialSessionParam = new URLSearchParams(location.search).get("session");
+const store = {
+  sessionId: initialSessionParam || localStorage.getItem("pinch.session") || "web-main",
+  speak: localStorage.getItem("pinch.speak") === "1",
+  key: new URLSearchParams(location.search).get("key") || sessionStorage.getItem("pinch.key") || localStorage.getItem("pinch.key") || "",
+};
+/* #535: the panel key lives in sessionStorage (tab-scoped), never localStorage,
+   and any legacy persistent copy is scrubbed on load. */
+try { localStorage.removeItem("pinch.key"); } catch {}
+if (store.key) { try { sessionStorage.setItem("pinch.key", store.key); } catch {} }
 
 const headers = () => ({ "content-type": "application/json", ...(store.key ? { "x-quasnooze-key": store.key } : {}) });
 
@@ -495,7 +515,14 @@ function addSteps() {
   return el;
 }
 
+// Approvals currently on screen and unanswered. While any is pending the
+// "Hey Quasnooze" wake gate is hard-blocked (see createWakeGate's `blocked`):
+// a stray phrase — from the room, a recording, the reply itself — must never
+// open a new command turn while the user still owes a decision on this one.
+let pendingApprovals = 0;
+
 function addApproval(id, description, onAnswer, preview) {
+  pendingApprovals += 1;
   const isDestructive = preview?.action === "delete" || /permanently delete|destructive/i.test(`${description || ""} ${preview?.riskRationale || ""}`);
   const el = document.createElement("div");
   el.className = isDestructive ? "approval destructive" : "approval";
@@ -532,8 +559,16 @@ function addApproval(id, description, onAnswer, preview) {
   denyBtn.type = "button";
   denyBtn.className = "deny";
   denyBtn.textContent = "Deny";
-  const denyAction = () => { onAnswer(false); el.remove(); };
-  allowBtn.onclick = () => { onAnswer(true); el.remove(); };
+  let settled = false;
+  const settle = (allowed) => {
+    if (settled) return;
+    settled = true;
+    pendingApprovals = Math.max(0, pendingApprovals - 1);
+    onAnswer(allowed);
+    el.remove();
+  };
+  const denyAction = () => settle(false);
+  allowBtn.onclick = () => settle(true);
   denyBtn.onclick = denyAction;
   if (typeof el.addEventListener === "function") {
     el.addEventListener("keydown", (ev) => {
@@ -821,6 +856,38 @@ if (!SR) {
     if (e.error === "not-allowed") alert("Microphone permission was denied. Allow it in your browser settings.");
   };
 }
+
+/* #532 hold-to-talk: press-and-hold the mic to dictate a turn; a quick
+   tap still toggles (the click handler below). Both drive the same
+   engine, so hold users and click users get identical behaviour. */
+(async () => {
+  const micBtn = $("mic");
+  if (!micBtn || !("pointerdown" in micBtn)) return;
+  try {
+    const mod = await import("/audio-input.js");
+    if (typeof mod.bindHoldToTalk !== "function") return;
+    let holdActive = false;
+    mod.bindHoldToTalk(micBtn, {
+      onStart: async () => {
+        holdActive = true;
+        micBtn.classList.add("listening");
+        // Same routing the click handler uses: local stream -> buffered
+        // local dictation -> (blocked/consented) browser recognition.
+        if (localVoiceCaps.stream && typeof toggleLocalSpeechStream === "function") await toggleLocalSpeechStream();
+        else if (localVoiceCaps.whisper && typeof toggleLocalDictation === "function") await toggleLocalDictation();
+        else if (SR && recognition && !listening) micBtn.click();
+      },
+      onStop: () => {
+        if (!holdActive) return;
+        holdActive = false;
+        micBtn.classList.remove("listening");
+        if (localDictation) { try { localDictation.abort.abort(); } catch {} }
+        else if (localVoiceCaps.stream && typeof toggleLocalSpeechStream === "function") { toggleLocalSpeechStream(); }
+        else if (recognition && listening) { try { recognition.stop(); } catch {} }
+      },
+    });
+  } catch { /* a missing audio module never takes the panel down */ }
+})();
 
 if (SR) $("mic").onclick = async () => {
   // Always prefer configured local speech engines even when browser SR exists.
@@ -1144,6 +1211,9 @@ async function startGateSession() {
   const gate = lib.createWakeGate({
     phrase: wakePhrase,
     armed: true,
+    // Hard block while an approval card is unanswered (coucou-style wake
+    // filtering): the phrase is not matched at all until the user decides.
+    blocked: () => pendingApprovals > 0,
     onChange: (change) => paintGate(change.state, change),
   });
   const abort = new AbortController();
@@ -1163,11 +1233,15 @@ async function startGateSession() {
     // handles the transcript below, phrase match or not (issue #169).
     bargeIn("voice");
     for (let i = event.resultIndex; i < event.results.length; i++) {
-      const transcript = event.results[i][0].transcript;
+      // Annotations-only results are silence, never a command: strip known
+      // non-speech tags before matching so they cannot enter the command tail.
+      const transcript = lib.cleanHeardTranscript(event.results[i][0].transcript);
       const final = event.results[i].isFinal;
       const heard = gate.hear(transcript);
       if (heard.heard) {
-        if (heard.command.length > 2) {
+        // A filler-only tail ("hey quasnooze thanks") is still a bare phrase:
+        // open capture instead of sending the filler as a chat message.
+        if (heard.command.length > 2 && !lib.isBareWakeCommand(heard.command)) {
           // The whole request came with the trigger: no second utterance needed.
           $("input").value = heard.command;
           autoGrow();
@@ -1575,6 +1649,7 @@ function markInterrupted(source = "voice") {
   // The server denies a pending approval when the turn is cancelled, so the
   // card must not outlive the turn it belongs to.
   for (const card of $("thread").querySelectorAll(".approval")) card.remove();
+  pendingApprovals = 0;
   const note = document.createElement("div");
   note.className = "step";
   note.innerHTML = `<span>⏹</span><b>interrupted</b><span>${source === "voice"
@@ -2194,14 +2269,21 @@ async function openSession(id) {
   $("thread").innerHTML = "";
   try {
     const res = await fetch(`/api/session/${encodeURIComponent(id)}`, { headers: headers() });
-    const session = await res.json();
-    for (const m of session.messages || []) {
-      if (m.role === "user" || m.role === "assistant") addMsg(m.role, m.content);
+    if (!res.ok) {
+      addMsg("assistant", "Could not load that saved conversation.");
+    } else {
+      const session = await res.json();
+      for (const m of session.messages || []) {
+        if (m.role === "user" || m.role === "assistant") addMsg(m.role, m.content);
+      }
     }
-  } catch {}
+  } catch {
+    addMsg("assistant", "Could not reach the local server to load that conversation.");
+  }
   loadSessions();
   if (window.innerWidth <= 820) $("sidebar").classList.remove("open");
 }
+globalThis.QuasnoozeOpenSession = openSession;
 
 $("newChat").onclick = () => {
   void cancelSpeculativePreview();

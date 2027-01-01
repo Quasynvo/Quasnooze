@@ -1,9 +1,12 @@
 #!/usr/bin/env node
-import { resolveStatePaths, assertNoLegacyState } from "../src/state-paths.js";
+import { resolveStatePaths, assertNoLegacyState, setupCommandHint, startCommandHint } from "../src/state-paths.js";
+import { nodeSupport } from "../src/runtime.js";
+import { createServer as createNetServer } from "node:net";
 import { normalizeBrandEnv } from "../src/brand-config.js";
 import { parseSetupEnv, renderSetupEnv } from "../src/setup-env.js";
 import { resolveModelChoice, recommendOllamaModel, formatModelDownloadEstimate } from "../src/model-choice.js";
 import { checkVoice } from "../src/voice.js";
+import { detectCli } from "../src/cli-provider.js";
 /**
  * scripts/setup.js — the guided onboarding.
  *
@@ -153,6 +156,15 @@ async function jsonFetch(url, options = {}, timeout = 15000) {
 
 /* ─────────────────────────────── verification ──────────────────────────── */
 
+/** Bind-test a port without keeping it: `doctor` must say "already running" now, not at next boot. */
+async function checkPortFree(port, host = "127.0.0.1") {
+  return new Promise((resolve) => {
+    const probe = createNetServer();
+    probe.once("error", (err) => resolve({ free: false, code: err.code }));
+    probe.listen(port, host, () => probe.close(() => resolve({ free: true })));
+  });
+}
+
 async function checkOllama(url) {
   try {
     const { ok: good, body } = await jsonFetch(`${url}/api/tags`, {}, 4000);
@@ -258,6 +270,7 @@ async function setup() {
     [
       { label: "Ollama (local)", hint: "— private, free, recommended" },
       { label: "OpenAI-compatible API", hint: "— OpenAI, Groq, LM Studio, vLLM, OpenRouter" },
+      { label: "Subscription CLI brain", hint: "— bring your own Claude/Codex/Gemini login; no API key" },
       { label: "Mock brain", hint: "— no model, canned replies, just to try the plumbing" },
     ],
     values.LLM_PROVIDER === "openai" ? 1 : values.LLM_PROVIDER === "mock" ? 2 : 0
@@ -322,6 +335,21 @@ async function setup() {
     values.OPENAI_MODEL = await ask("Model", values.OPENAI_MODEL || "gpt-4o-mini");
     if (values.OPENAI_API_KEY) ok("key saved — Quasnooze will call this endpoint only when you talk to it");
     else warn("no key set — set OPENAI_API_KEY later or the brain will error");
+  } else if (provider.label.startsWith("Subscription")) {
+    const family = [
+      { id: "claude-code", label: "Claude Code", binary: "claude" },
+      { id: "codex", label: "Codex", binary: "codex" },
+      { id: "gemini-cli", label: "Gemini CLI", binary: "gemini" },
+      { id: "cursor-cli", label: "Cursor Agent CLI", binary: "cursor-agent" },
+      { id: "copilot-cli", label: "GitHub Copilot CLI", binary: "copilot" },
+    ];
+    const chosen = await choose("Which CLI is already signed in on this machine?", family.map((f) => ({ label: `${f.label} (${f.binary})` })), 0);
+    const pick = family.find((f) => chosen.label.startsWith(f.label)) || family[0];
+    values.LLM_PROVIDER = pick.id;
+    const found = await detectCli(pick.binary);
+    if (found.found) ok(`${pick.binary} found${found.version ? ` (${found.version})` : ""} — run \`${pick.binary}\` once to sign in if you have not already`);
+    else warn(`${pick.binary} is not on PATH yet — install it and sign in once; Quasnooze will happily wait`);
+    hint("Each turn is handed to that CLI on stdin; nothing goes anywhere else.");
   } else {
     values.LLM_PROVIDER = "mock";
     warn("mock brain selected: the plumbing works, the intelligence does not.");
@@ -610,10 +638,11 @@ async function doctor(values = parseEnvFile(ENV_PATH)) {
   for (const [level, message] of rows) console.log(`  ${paint[level]} ${message}`);
 
   const url = lanUrl(port);
+  const startHint = startCommandHint(paths, ROOT);
   console.log(`
 ${C.coral("━".repeat(4))} ${C.bold("Ready")}
 
-   ${C.bold("npm start")}   ${C.dim("or: node src/index.js")}
+   ${C.bold(startHint)}   ${C.dim(startHint === "npm start" ? "or: node src/index.js" : "starts the panel and chat apps")}
 
    panel on this machine   ${C.bold(`http://localhost:${port}`)}
    panel from your phone   ${C.bold(url)}
@@ -635,11 +664,29 @@ const args = process.argv.slice(2);
 try {
   if (args.includes("--check") || args.includes("--doctor")) {
     if (!existsSync(ENV_PATH)) {
-      console.log(`\n  ${C.gold("▲")} No .env yet. Run ${C.bold("npm run setup")} first.\n`);
-      const [level, message] = await checkVoice(process.env.WHISPER_URL);
-      console.log(`  ${level === "warn" ? C.gold("▲") : C.dim("·")} ${message}`);
+      // No config yet is exactly when a person runs doctor — so doctor
+      // checks the environment anyway instead of bailing after one line.
+      // Node tier, panel port, brain reachability and the resolved paths
+      // are all knowable without a .env, and each maps to a next action.
+      const hint = setupCommandHint(paths, ROOT);
+      const paint = { ok: C.green("✔"), warn: C.gold("▲"), fail: C.red("✖"), skip: C.dim("·") };
+      const support = nodeSupport();
+      const port = Number(process.env.PORT) || 7777;
+      const [portProbe, ollama] = await Promise.all([
+        checkPortFree(port),
+        checkOllama(process.env.OLLAMA_URL || "http://127.0.0.1:11434"),
+      ]);
+      const [voiceLevel, voiceMessage] = await checkVoice(process.env.WHISPER_URL);
+      console.log(`\n  ${C.gold("▲")} No config yet — here is the lay of the land first.\n`);
+      console.log(`  ${support.tier === "below-minimum" ? paint.fail : support.message ? paint.warn : paint.ok} node: ${process.version}${support.message ? ` — ${support.message}` : ""}`);
+      console.log(`  ${portProbe.free ? paint.ok : paint.fail} panel port ${port}: ${portProbe.free ? "free" : `already in use (${portProbe.code || "busy"}) — another Quasnooze may be running`}`);
+      console.log(`  ${ollama.ok ? paint.ok : paint.warn} brain (Ollama): ${ollama.ok ? `reachable, ${ollama.models.length} model(s) installed` : `not reachable yet (${ollama.error || "no answer"}) — install from https://ollama.com, then \`ollama serve\` and \`ollama pull qwen3:4b\``}`);
+      console.log(`  ${voiceLevel === "warn" ? paint.warn : paint.skip} ${voiceMessage}`);
+      console.log(`  ${C.dim("·")} config file (once setup runs): ${ENV_PATH}`);
+      console.log(`  ${C.dim("·")} data folder: ${paths.dataDir}\n`);
+      console.log(`  Run ${C.bold(hint)} to finish setup (about a minute; everything is optional except a brain).\n`);
       rl.close();
-      process.exit(0);
+      process.exit(1);
     }
     await doctor();
     rl.close();
@@ -650,8 +697,11 @@ try {
 } catch (err) {
   if (err?.code === "PINCH_EOF") {
     console.log(`\n  ${C.gold("▲")} Input ended before setup finished — ${C.bold("nothing was written")}.`);
-    console.log(`    Re-run ${C.bold("npm run setup")} when you are ready.\n`);
-    process.exit(0);
+    console.log(`    Re-run ${C.bold(setupCommandHint(paths, ROOT))} when you are ready.\n`);
+    // Exit 1, not 0: setup did not complete, and anything scripting around it
+    // (a dotfiles installer, a CI bootstrap) must be able to tell. A human at
+    // a terminal reads the message above either way.
+    process.exit(1);
   }
   console.error(`\n${C.red("setup failed:")} ${err.message}\n`);
   process.exit(1);

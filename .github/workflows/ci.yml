@@ -45,6 +45,13 @@ jobs:
       - name: Security regressions from the audit
         run: node --test test/audit.test.js test/http-surface.test.js
 
+      # Unified eval gate (#537): the offline deterministic evaluators under
+      # one verdict — voice scenarios, conversation, retrieval, fast-path
+      # latency, acceptance, bench drift. Model-backed evaluators stay
+      # opt-in/manual; they cannot run in CI without a model.
+      - name: Eval gate (offline)
+        run: npm run evaluate:all
+
   smoke:
     runs-on: ubuntu-latest
     steps:

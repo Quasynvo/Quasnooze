@@ -779,6 +779,14 @@ export function createDocumentLibrary({ loadState, saveState }) {
     try {
       const stat = await handle.stat();
       if (!stat.isFile()) throw new Error("Only regular files can be previewed.");
+      // The folder check above is on the name alone. A linked folder on the way,
+      // or a linked file where O_NOFOLLOW is missing (Windows), can lead outside.
+      const real = realpathSync.native(full);
+      const held = await handle.stat({ bigint: true });
+      const named = statSync(real, { bigint: true });
+      if (!real.startsWith(realpathSync.native(folder.path) + sep) || named.dev !== held.dev || named.ino !== held.ino) {
+        throw new Error("Access denied: file is outside approved document folders.");
+      }
       if (stat.size > LIBRARY_LIMITS.maxFileBytes) throw new Error("File exceeds preview limit.");
       const buf = Buffer.alloc(stat.size);
       if (stat.size > 0) await handle.read(buf, 0, stat.size, 0);

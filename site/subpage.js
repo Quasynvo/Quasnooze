@@ -1,4 +1,5 @@
 import { initSiteChrome } from "./site-nav.js";
+import { aggregateGithubContributors, fetchGithubContributors } from "./contributor-data.js";
 
 initSiteChrome();
 
@@ -7,7 +8,10 @@ function el(tag, attrs = {}, ...children) {
   for (const [k, v] of Object.entries(attrs)) {
     if (k === "class") node.className = v;
     else if (k === "text") node.textContent = v;
-    else if (k.startsWith("aria-") || k.startsWith("data-") || k === "href" || k === "style") {
+    else if (
+      k.startsWith("aria-") || k.startsWith("data-") ||
+      ["href", "style", "src", "alt", "width", "height", "title", "loading", "rel", "target"].includes(k)
+    ) {
       node.setAttribute(k, String(v));
     }
   }
@@ -95,8 +99,7 @@ if (docsGrid) {
 async function hydrateSubpages() {
   const roadmapHost = document.getElementById("roadmapTableBody");
   const releasesHost = document.getElementById("releasesList");
-  const commContrib = document.getElementById("communityContributors");
-  if (!roadmapHost && !releasesHost && !commContrib) return;
+  if (!roadmapHost && !releasesHost) return;
 
   try {
     const res = await fetch("../data/site-data.json", { cache: "no-cache" });
@@ -150,37 +153,112 @@ async function hydrateSubpages() {
       releasesHost.replaceChildren(frag);
     }
 
-    if (commContrib && data.community) {
-      const c = data.community;
-      const set = (id, val) => {
-        const node = document.getElementById(id);
-        if (node) node.textContent = String(val);
-      };
-      set("cStars", c.stars);
-      set("cForks", c.forks);
-      set("cIssues", c.openIssues);
-      if (data.benchmarks?.suite) {
-        set("cTests", `${data.benchmarks.suite.pass}/${data.benchmarks.suite.tests}`);
-      }
-      const updated = document.getElementById("communityUpdated");
-      if (updated) updated.textContent = `Repository snapshot dated ${c.fetchedAt} — refreshed via scripts/build-site-data.js with zero visitor tracking.`;
-
-      const frag = document.createDocumentFragment();
-      for (const m of c.contributors || []) {
-        frag.append(
-          el(
-            "a",
-            { class: "contributor-chip", href: `https://github.com/${m.login}` },
-            el("span", { text: `@${m.login}` }),
-            el("small", { class: "tabular", text: `${m.contributions}` })
-          )
-        );
-      }
-      commContrib.replaceChildren(frag);
-    }
   } catch {
     // static fallback remains visible
   }
 }
 
+function setContributorStatus(message) {
+  const node = document.getElementById("communityContributorStatus");
+  if (node) node.textContent = message;
+}
+
+function renderContributorChips(members) {
+  const host = document.getElementById("communityContributors");
+  if (!host) return;
+  const signature = members.map((m) => `${m.login}:${m.contributions ?? m.prs ?? 0}`).join("|");
+  if (host.dataset.signature === signature) return;
+  host.dataset.signature = signature;
+
+  const count = document.getElementById("communityContributorCount");
+  if (count) count.textContent = String(members.length);
+  if (!members.length) {
+    host.replaceChildren(el("p", { class: "muted", text: "No contributors are available yet." }));
+    return;
+  }
+
+  const frag = document.createDocumentFragment();
+  for (const [index, member] of members.entries()) {
+    const value = member.contributions ?? member.prs ?? 0;
+    const label = `${member.display || member.login} — ${value} contribution${value === 1 ? "" : "s"}`;
+    const login = encodeURIComponent(member.login);
+    frag.append(
+      el(
+        "a",
+        {
+          class: "contributor-chip",
+          href: member.profile || `https://github.com/${login}`,
+          title: label,
+          style: `--contributor-index:${index}`,
+        },
+        el("img", {
+          src: member.avatar || `https://github.com/${login}.png?size=112`,
+          alt: "",
+          width: 32,
+          height: 32,
+          loading: "lazy",
+        }),
+        el("span", { text: `@${member.login}` }),
+        el("small", { class: "tabular", text: String(value) })
+      )
+    );
+  }
+  host.replaceChildren(frag);
+}
+
+async function hydrateCommunity() {
+  const host = document.getElementById("communityContributors");
+  if (!host) return;
+  let snapshot = [];
+
+  // Render the checked-in snapshot first, then replace it with live GitHub data.
+  try {
+    const res = await fetch("../data/site-data.json", { cache: "no-cache" });
+    if (res.ok) {
+      const data = await res.json();
+      const c = data.community;
+      const set = (id, val) => {
+        const node = document.getElementById(id);
+        if (node) node.textContent = String(val);
+      };
+      if (c) {
+        set("cStars", c.stars);
+        set("cForks", c.forks);
+        set("cIssues", c.openIssues);
+        const updated = document.getElementById("communityUpdated");
+        if (updated) updated.textContent = `Repository snapshot dated ${c.fetchedAt} — refreshed via scripts/build-site-data.js with zero visitor tracking.`;
+      }
+      if (data.benchmarks?.suite) set("cTests", `${data.benchmarks.suite.pass}/${data.benchmarks.suite.tests}`);
+      snapshot = aggregateGithubContributors(c?.contributors || []);
+      if (snapshot.length) {
+        renderContributorChips(snapshot);
+        setContributorStatus("Repository snapshot loaded — refreshing live GitHub contributors…");
+      }
+    }
+  } catch {
+    // The live request below can still succeed without the snapshot.
+  }
+
+  try {
+    const live = await fetchGithubContributors();
+    if (live.length) {
+      renderContributorChips(live);
+      setContributorStatus(`Live GitHub data · ${live.length} contributors · updated just now`);
+    } else if (snapshot.length) {
+      setContributorStatus("GitHub returned no contributors — showing the repository snapshot.");
+    } else {
+      renderContributorChips([]);
+      setContributorStatus("No contributors are available yet.");
+    }
+  } catch {
+    if (snapshot.length) {
+      setContributorStatus("Live GitHub unavailable — showing the repository snapshot.");
+    } else {
+      renderContributorChips([]);
+      setContributorStatus("Live GitHub unavailable — open the contributor graph on GitHub.");
+    }
+  }
+}
+
 void hydrateSubpages();
+void hydrateCommunity();

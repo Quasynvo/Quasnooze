@@ -1,5 +1,29 @@
-param([switch]$CheckOnly, [switch]$Doctor, [switch]$MicTest, [switch]$AudioSelfTest, [switch]$VoiceHardware, [switch]$StateKeyGet, [switch]$StateKeySet, [string]$StateKeyPath, [string]$Corpus, [string]$Out, [string]$Room, [int]$WakeMinutes = 0, [int]$Limit = 0, [string]$NodeVersion)
+param([switch]$CheckOnly, [switch]$Doctor, [switch]$MicTest, [switch]$AudioSelfTest, [switch]$VoiceHardware, [switch]$StateKeyGet, [switch]$StateKeySet, [string]$StateKeyPath, [switch]$SecretGet, [switch]$SecretSet, [string]$SecretPath, [string]$Corpus, [string]$Out, [string]$Room, [int]$WakeMinutes = 0, [int]$Limit = 0, [string]$NodeVersion, [switch]$Stable)
 $ErrorActionPreference = 'Stop'
+if ($SecretGet -or $SecretSet) {
+    # Owner secrets at rest (#535): DPAPI-protected file in the data dir,
+    # secret on stdin/stdout only — never argv. Same posture as StateKey.
+    if ([string]::IsNullOrWhiteSpace($SecretPath)) { throw 'SecretPath is required.' }
+    Add-Type -AssemblyName System.Security
+    $entropy = [System.Text.Encoding]::UTF8.GetBytes('quasnooze-secret-v1')
+    if ($SecretSet) {
+        $raw = [Console]::In.ReadToEnd().Trim()
+        if ([string]::IsNullOrWhiteSpace($raw)) { throw 'Empty secret supplied on stdin.' }
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes($raw)
+        $protected = [System.Security.Cryptography.ProtectedData]::Protect($bytes, $entropy, [System.Security.Cryptography.DataProtectionScope]::CurrentUser)
+        $dir = Split-Path -Parent $SecretPath
+        if ($dir -and -not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+        $tmp = "$SecretPath.$PID.tmp"
+        [System.IO.File]::WriteAllBytes($tmp, $protected)
+        Move-Item -Path $tmp -Destination $SecretPath -Force
+        exit 0
+    }
+    if (-not (Test-Path $SecretPath)) { exit 2 }
+    $protected = [System.IO.File]::ReadAllBytes($SecretPath)
+    $plain = [System.Security.Cryptography.ProtectedData]::Unprotect($protected, $entropy, [System.Security.Cryptography.DataProtectionScope]::CurrentUser)
+    [Console]::Out.WriteLine([System.Text.Encoding]::UTF8.GetString($plain))
+    exit 0
+}
 if ($StateKeyGet -or $StateKeySet) {
     if ([string]::IsNullOrWhiteSpace($StateKeyPath)) { throw 'StateKeyPath is required.' }
     Add-Type -AssemblyName System.Security
@@ -94,7 +118,9 @@ foreach ($facadeName in @('System.Runtime.dll', 'System.Runtime.InteropServices.
 # Add-Type, so invoke the framework compiler with every WinMD as a /reference.
 $compiler = Join-Path $framework 'csc.exe'
 if (-not (Test-Path $compiler)) { throw "The .NET Framework C# compiler is required at $compiler." }
-$assemblyPath = Join-Path ([System.IO.Path]::GetTempPath()) ('QuasnoozeCompanion-' + [guid]::NewGuid().ToString('N') + '.dll')
+$cacheDir = Join-Path $env:LOCALAPPDATA 'Quasnooze'
+$stampPath = Join-Path $cacheDir 'QuasnoozeCompanion.sha256'
+$assemblyPath = if ($Stable) { Join-Path $cacheDir 'QuasnoozeCompanion.dll' } else { Join-Path ([System.IO.Path]::GetTempPath()) ('QuasnoozeCompanion-' + [guid]::NewGuid().ToString('N') + '.dll') }
 $sources = @(
     (Join-Path $PSScriptRoot 'Companion.cs')
     (Join-Path $PSScriptRoot 'PulseBar.cs')
@@ -102,6 +128,21 @@ $sources = @(
     (Join-Path $PSScriptRoot 'SpeechDoctor.cs')
     (Join-Path $PSScriptRoot 'VoiceHardware.cs')
 )
+$useCache = $false
+$stamp = ''
+if ($Stable) {
+    New-Item -ItemType Directory -Path $cacheDir -Force | Out-Null
+    $stamp = ((Get-FileHash -LiteralPath $sources -Algorithm SHA256 | ForEach-Object { $_.Hash }) -join '')
+    $useCache = (Test-Path -LiteralPath $assemblyPath) -and (Test-Path -LiteralPath $stampPath) -and (((Get-Content -LiteralPath $stampPath -Raw).Trim()) -eq $stamp)
+    $companionDllName = 'QuasnoozeCompanion.dll'
+    $prebuiltDll = Join-Path $PSScriptRoot $companionDllName
+    $prebuiltStamp = Join-Path $PSScriptRoot ($companionDllName + '.sha256')
+    if ((Test-Path -LiteralPath $prebuiltDll) -and (Test-Path -LiteralPath $prebuiltStamp) -and (((Get-Content -LiteralPath $prebuiltStamp -Raw).Trim()) -eq $stamp)) {
+        $assemblyPath = $prebuiltDll
+        $useCache = $true
+    }
+}
+if (-not $useCache) {
 $compilerArguments = @('/nologo', '/codepage:65001', '/noconfig', '/nostdlib+', '/target:library', ('/out:"' + $assemblyPath + '"'))
 $compilerArguments += foreach ($reference in $references) { '/reference:"' + $reference + '"' }
 $compilerArguments += foreach ($source in $sources) { '"' + $source + '"' }
@@ -129,6 +170,8 @@ foreach ($line in $compilerOutput) { if ($line) { Write-Output $line } }
 if ($compilerExitCode -ne 0) {
     $detail = ($compilerOutput | ForEach-Object { [string]$_ }) -join [Environment]::NewLine
     throw "The Windows companion did not compile (csc exit code $compilerExitCode).`n$detail"
+}
+if ($Stable) { Set-Content -LiteralPath $stampPath -Value $stamp -Encoding ascii }
 }
 Add-Type -Path $assemblyPath
 if ($AudioSelfTest) {

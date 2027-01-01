@@ -863,6 +863,54 @@ export const WAKE_DEFAULTS = Object.freeze({
 const WAKE_WORD = 'quasnooze';
 
 /**
+ * Strip recogniser-inserted non-speech annotations (`[inaudible]`,
+ * `(music playing)`, a bare `BLANK_AUDIO`) from heard text before wake
+ * matching, so an annotation word can never become part of the command tail
+ * and an annotations-only result is silence, not a command. Only known
+ * annotation wordings inside brackets/parentheses are removed — genuine
+ * bracketed dictation survives. Mirrors `stripNoiseAnnotations` in
+ * `src/voice/stream.js` (the local-STT path); keep the word lists in sync.
+ */
+const NOISE_ANNOTATION_WORDS = new Set([
+  'inaudible', 'music', 'music playing', 'musik', 'applause', 'laughter',
+  'laughing', 'cough', 'coughing', 'sigh', 'sighing', 'silence', 'noise',
+  'background noise', 'background music', 'blank audio', 'no speech',
+  'radio playing', 'tv playing', 'television playing', 'phone ringing',
+  'doorbell', 'thunder', 'rain', 'wind', 'static', 'beep', 'tone',
+]);
+
+export function cleanHeardTranscript(value) {
+  if (typeof value !== 'string') return '';
+  return value
+    .replace(/\[([^\]]*)\]|\(([^)]*)\)/g, (whole, bracketed, parenthesised) => {
+      const inner = (bracketed ?? parenthesised ?? '').toLowerCase().replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim();
+      return NOISE_ANNOTATION_WORDS.has(inner) ? ' ' : whole;
+    })
+    .replace(/\bblank[_ ]audio\b/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * True when a wake command tail carries no request — empty, or nothing but
+ * spoken filler ("hey quasnooze thanks", "hey quasnooze please"). Such a
+ * tail must open capture for the real utterance, not be sent to the model
+ * as a message. The set is closed and matched on the whole normalised tail:
+ * "set a timer please" is a command, "please" alone is not.
+ */
+const WAKE_FILLER_ONLY = new Set([
+  'um', 'uh', 'erm', 'please', 'thanks', 'thank you', 'okay', 'ok', 'like', 'well', 'so',
+]);
+
+export function isBareWakeCommand(command) {
+  const words = String(command ?? '').toLowerCase().replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!words) return true;
+  // Multi-word fillers ("thank you") collapse first so the check stays per-word.
+  const collapsed = words.replace(/\bthank you\b/g, 'thanks');
+  return collapsed.split(' ').filter(Boolean).every((word) => WAKE_FILLER_ONLY.has(word));
+}
+
+/**
  * Normalise a transcript for phrase matching.
  *
  * Only the words matter, so punctuation, case, extra whitespace, and the
@@ -915,7 +963,16 @@ export function parseWakePhrase(phrase = `hey ${WAKE_WORD}`) {
  * explicit `arm()` to leave that state. Every transition notifies, so the UI can
  * always answer "is it armed?" without polling a private flag.
  */
-export function createWakeGate({ phrase = 'hey quasnooze', armed = false, onChange = () => {}, now = () => Date.now() } = {}) {
+export function createWakeGate({ phrase = 'hey quasnooze', armed = false, blocked = null, onChange = () => {}, now = () => Date.now() } = {}) {
+  // `blocked` is an optional predicate the surface supplies (for example,
+  // "an approval is pending"). While it returns true the gate hears nothing:
+  // the wake phrase cannot open a command turn on top of a decision the user
+  // has not made yet. It is consulted on every transcript, never cached, and
+  // a blocked phrase does not consume the cooldown — the phrase can fire
+  // again the moment the block clears.
+  if (blocked !== null && typeof blocked !== 'function') {
+    throw new TypeError('createWakeGate: `blocked` must be a function or null.');
+  }
   const matcher = parseWakePhrase(phrase);
   let state = armed ? WAKE_STATES.IDLE : WAKE_STATES.OFF;
   let lastAt = null;
@@ -978,6 +1035,11 @@ export function createWakeGate({ phrase = 'hey quasnooze', armed = false, onChan
     hear(transcript, at = now()) {
       if (state !== WAKE_STATES.IDLE) {
         return { heard: false, state, reason: state === WAKE_STATES.OFF ? 'disarmed' : 'not-idle' };
+      }
+      // Hard block first: a pending approval (or any other surface block) means
+      // the phrase is not even matched, so nothing downstream can act on it.
+      if (blocked?.()) {
+        return { heard: false, state, reason: 'blocked' };
       }
       // Cooldown: a recogniser that repeats its final result must not re-fire.
       // Only forward time counts — a caller on a different clock (or a test with
@@ -1142,4 +1204,131 @@ export async function startWakeListening({
  */
 export function wakePhraseAuthenticates() {
   return false;
+}
+
+/* ── hold-to-talk (#532) ─────────────────────────────────────────────────── */
+
+/**
+ * createHoldToTalk — press-and-hold dictation on ONE button.
+ *
+ * Coucou and nus-desktop both lead with this: press and hold the mic,
+ * speak, release — the transcript lands in the composer ready to edit
+ * or send. Quasnooze already had click-to-toggle local dictation; this
+ * adds the hold gesture on top of the same engine:
+ *
+ *   - pointerdown (or Space/Enter on a focused button) begins the turn;
+ *   - pointerup/pointerleave, or releasing the key, ends it;
+ *   - a quick tap (< holdMs) is treated as a toggle click by the caller —
+ *     accessibility parity: keyboard-only and motor-noisy users keep the
+ *     click path, hold users get the gesture. Both call the same
+ *     start/stop pair, so behaviour cannot diverge.
+ *
+ * Pure state machine over injected callbacks; the DOM binding helper is
+ * below. No audio is touched here.
+ */
+export const HOLD_TO_TALK_DEFAULTS = Object.freeze({ holdMs: 250 });
+
+export function createHoldToTalk({ onStart = () => {}, onStop = () => {}, holdMs = HOLD_TO_TALK_DEFAULTS.holdMs, now = () => Date.now() } = {}) {
+  let held = false;
+  let pressedAt = 0;
+  let active = false;
+  return Object.freeze({
+    get held() { return held; },
+    get active() { return active; },
+    /** Returns true when a hold-turn started (false for a plain tap). */
+    press() {
+      if (held) return false;
+      held = true;
+      pressedAt = now();
+      return false; // start is deferred until the hold threshold passes
+    },
+    /** Poll-free check the caller runs on a timer: promote tap → hold. */
+    poll() {
+      if (held && !active && now() - pressedAt >= holdMs) {
+        active = true;
+        onStart();
+        return true;
+      }
+      return active;
+    },
+    /** Release. Returns "hold" | "tap" | "none". */
+    release() {
+      if (!held) return "none";
+      held = false;
+      if (active) {
+        active = false;
+        onStop();
+        return "hold";
+      }
+      return "tap";
+    },
+    /** Hard reset (e.g. pointercancel): stop audio, forget the gesture. */
+    cancel() {
+      const was = active;
+      held = false;
+      active = false;
+      if (was) onStop();
+      return was ? "hold" : "none";
+    },
+  });
+}
+
+/**
+ * Bind the gesture to a button element. Click still fires for taps
+ * (pointerup before holdMs promotes nothing), so existing toggle
+ * handlers keep working untouched; hold turns call onStart/onStop.
+ * Keyboard: Space/Enter keydown starts the hold (with repeat guard),
+ * keyup ends it.
+ */
+export function bindHoldToTalk(el, { onStart, onStop, holdMs, pollMs = 50 } = {}) {
+  if (!el || typeof el.addEventListener !== "function") return () => {};
+  const gesture = createHoldToTalk({ onStart, onStop, holdMs });
+  let timer = null;
+  // Set when a hold was promoted: the click that follows release (pointerup
+  // or Space keyup) must be swallowed, or the panel's click-toggle would
+  // immediately restart what the hold just stopped. A tap never sets this,
+  // so native button activation (including keyboard taps) is untouched.
+  let swallowNextClick = false;
+  const startPolling = () => {
+    stopPolling();
+    timer = setInterval(() => gesture.poll(), pollMs);
+    timer?.unref?.();
+  };
+  const stopPolling = () => { if (timer) { clearInterval(timer); timer = null; } };
+  const down = (e) => { gesture.press(); startPolling(); el.setPointerCapture?.(e?.pointerId); };
+  const up = () => { stopPolling(); if (gesture.release() === "hold") swallowNextClick = true; };
+  const cancel = () => { stopPolling(); if (gesture.cancel() === "hold") swallowNextClick = true; };
+  el.addEventListener("pointerdown", down);
+  el.addEventListener("pointerup", up);
+  el.addEventListener("pointercancel", cancel);
+  el.addEventListener("pointerleave", up);
+  // Keyboard: Space only. Enter activates on keydown natively, so Enter is
+  // left as a plain tap-click; Space activates on keyup, which lets a held
+  // Space promote to a hold-turn and the follow-up click be swallowed.
+  const keyDown = (e) => {
+    if (e.key === " " && !e.repeat) down(e);
+  };
+  const keyUp = (e) => {
+    if (e.key === " ") up();
+  };
+  el.addEventListener("keydown", keyDown);
+  el.addEventListener("keyup", keyUp);
+  const swallowClick = (e) => {
+    if (!swallowNextClick) return;
+    swallowNextClick = false;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  };
+  el.addEventListener("click", swallowClick, true);
+  return () => {
+    stopPolling();
+    el.removeEventListener("pointerdown", down);
+    el.removeEventListener("pointerup", up);
+    el.removeEventListener("pointercancel", cancel);
+    el.removeEventListener("pointerleave", up);
+    el.removeEventListener("keydown", keyDown);
+    el.removeEventListener("keyup", keyUp);
+    el.removeEventListener("click", swallowClick, true);
+    gesture.cancel();
+  };
 }
