@@ -95,7 +95,8 @@ export function parseTapSummary(out, exitCode = 0) {
   if (exitCode !== 0 && fail === 0) {
     throw new Error(`bench: test subprocess exited ${exitCode} with fail=0 in TAP summary — refusing to record a pass`);
   }
-  return { tests, pass, fail };
+  const skipped = num("skipped");
+  return { tests, pass, fail, skipped };
 }
 
 export function measureSuite() {
@@ -234,15 +235,14 @@ const MEASURED_ROWS = [
   },
   {
     id: "suite",
-    readme: { label: /Full regression suite/, bold: /^(\d+)\/(\d+) passed$/, n: /^(\d+) test files, ~\d+(?:\.\d+)? s$/ },
-    results: { label: /Full regression suite/, bold: /^(\d+)\/(\d+) passed$/, n: /^(\d+) test files$/ },
-    // The "N/N passed" claim is compared as [tests, tests, files]: publishing
-    // "N passed" asserts the suite is green, and greenness is enforced by
-    // `--check` (fail > 0 is drift) rather than by this number — comparing
-    // against a pass count measured *while* this very test is failing would
-    // make the baseline chase its own tail.
-    names: ["tests", "passed (= tests when green; --check enforces green)", "test files"],
-    measure: (m) => (m.suite ? [m.suite.tests, m.suite.tests, m.suite.files] : [null, null, null]),
+    readme: { label: /Full regression suite/, bold: /^(\d+)\/(\d+) passed \((\d+) skipped\)$/, n: /^(\d+) test files, ~\d+(?:\.\d+)? s$/ },
+    results: { label: /Full regression suite/, bold: /^(\d+)\/(\d+) passed \((\d+) skipped\)$/, n: /^(\d+) test files$/ },
+    // The claim is compared as [passed, tests, skipped, files] against the
+    // measured TAP summary, so the published numbers must be the measured
+    // ones — including skips (currently the 3 Windows-only tests). Suite
+    // greenness (fail = 0) is enforced separately by `--check`.
+    names: ["passed", "tests", "skipped", "test files"],
+    measure: (m) => (m.suite ? [m.suite.pass, m.suite.tests, m.suite.skipped, m.suite.files] : [null, null, null, null]),
   },
 ];
 

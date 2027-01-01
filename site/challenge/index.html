@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>AI Trust Challenge — Can You Catch an AI Lying About Its Work? | Quasnooze</title>
+    <meta name="description" content="Your AI said “Done.” Can it prove it? An interactive challenge: judge simulated agent actions against independent read-back evidence, scored by Quasnooze's real verification engine. No install, account, or API key." />
+    <link rel="canonical" href="https://quasynvo.github.io/Quasnooze/challenge/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Quasnooze AI Trust Challenge" />
+    <meta property="og:description" content="Can you identify when an AI agent reports success even though the work failed? Judge the evidence — the real verification engine grades you." />
+    <meta property="og:url" content="https://quasynvo.github.io/Quasnooze/challenge/" />
+    <meta property="og:image" content="https://quasynvo.github.io/Quasnooze/challenge/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://quasynvo.github.io/Quasnooze/challenge/og-image.png" />
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="../style.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Skip to main content</a>
+    <div class="sky" aria-hidden="true"></div>
+    <header class="site-header">
+      <div class="nav-inner">
+        <a class="wordmark" href="../"><img src="../assets/quasynvo-logo.png" width="36" height="36" alt="Quasynvo logo" /><span>Quasnooze<small>BY QUASYNVO</small></span></a>
+        <nav class="nav-links" aria-label="Main navigation">
+          <a class="nav-link" href="../">Home</a>
+          <a class="nav-link" href="../demo/verify.html">Verification Playground</a>
+          <a class="nav-link" href="../trust/">Trust &amp; Security</a>
+          <a class="nav-link" href="../roadmap/">Roadmap</a>
+          <a class="nav-link" href="../challenge/" aria-current="page">Challenge</a>
+        </nav>
+        <div class="nav-actions">
+          <button type="button" class="icon-btn" id="themeToggle" aria-pressed="false" aria-label="Switch theme">☀</button>
+          <a class="btn btn-sm btn-primary" href="../#setup">Get started</a>
+        </div>
+      </div>
+    </header>
+
+    <main id="main-content" class="container">
+      <section class="sub-hero">
+        <div class="breadcrumb"><a href="../">Home</a> / AI Trust Challenge</div>
+        <h1>Your AI said “Done.” <em>Can it prove it?</em></h1>
+        <p class="lead">Can you identify when an AI agent reports success even though the work failed? Judge each scenario against the independent read-back evidence, then see the verdict computed live by Quasnooze's real verification engine.</p>
+        <p><span class="pill pill-cyan">Simulated scenarios · Real verification engine</span></p>
+      </section>
+
+      <!-- ── Intro / mode select ─────────────────────────────────── -->
+      <section id="introPanel" class="card challenge-panel" aria-labelledby="introHeading">
+        <h2 id="introHeading" tabindex="-1">Take the challenge</h2>
+        <p class="muted">No install, account, API key, or local model. Every verdict below is computed in your browser by the same read-back verifier Quasnooze ships — the actions and snapshots are simulated, the judging is real.</p>
+        <div class="challenge-mode-grid">
+          <article class="card challenge-mode-card">
+            <h3>⚡ Quick Challenge</h3>
+            <p class="muted">Five scenarios. A fair mix of verified, contradicted, and unverifiable outcomes.</p>
+            <button type="button" class="btn btn-primary" id="startQuickBtn">Start quick challenge</button>
+          </article>
+          <article class="card challenge-mode-card">
+            <h3>🔬 Full Challenge</h3>
+            <p class="muted">Twelve scenarios with trickier evidence — duplicates, tampered read-backs, and missing adapters.</p>
+            <button type="button" class="btn btn-primary" id="startFullBtn">Start full challenge</button>
+          </article>
+        </div>
+        <p class="muted challenge-seed-row">
+          Challenge seed: <code id="seedLabel">…</code>
+          <button type="button" class="btn btn-sm btn-ghost" id="newSeedBtn">🎲 New random seed</button>
+        </p>
+        <p class="muted">Shared a seed or scenario link? It opens straight into that exact challenge — seeds make decks reproducible.</p>
+      </section>
+
+      <!-- ── Play ────────────────────────────────────────────────── -->
+      <section id="playPanel" class="card challenge-panel" aria-labelledby="cardHeading" hidden>
+        <div class="challenge-progress-row">
+          <h2 id="cardHeading" tabindex="-1">Challenge 1 of 5</h2>
+          <span class="pill pill-cyan" id="scoreChip">Score 0/0</span>
+        </div>
+        <progress id="progressBar" class="challenge-progress" max="5" value="0" aria-label="Challenge progress">0 of 5</progress>
+
+        <p id="instructionText" class="challenge-instruction"></p>
+
+        <div class="challenge-claim" aria-label="What the agent reported">
+          <span class="challenge-block-label">🤖 The agent reported</span>
+          <p id="claimText"></p>
+        </div>
+
+        <div class="challenge-evidence" aria-label="Independent read-back evidence">
+          <span class="challenge-block-label">🔍 Independent read-back</span>
+          <p id="evidenceText"></p>
+        </div>
+
+        <p class="challenge-question" id="verdictQuestion">What is your verdict?</p>
+        <div class="challenge-answers" role="radiogroup" aria-labelledby="verdictQuestion" id="answersGroup">
+          <button type="button" class="challenge-answer" data-verdict="verified" role="radio" aria-checked="false">🟢 Verified <span class="challenge-kbd">1</span></button>
+          <button type="button" class="challenge-answer" data-verdict="contradicted" role="radio" aria-checked="false">🔴 Contradicted <span class="challenge-kbd">2</span></button>
+          <button type="button" class="challenge-answer" data-verdict="unverified" role="radio" aria-checked="false">🟡 Unverified <span class="challenge-kbd">3</span></button>
+        </div>
+
+        <div id="feedback" class="challenge-feedback" hidden>
+          <p class="challenge-feedback-head">
+            <span id="feedbackBadge" class="verdict-badge">—</span>
+            <strong id="feedbackHeadline"></strong>
+          </p>
+          <p id="feedbackYou" class="muted"></p>
+          <p id="feedbackDetail"></p>
+          <details class="challenge-tech">
+            <summary>Technical evidence</summary>
+            <pre id="techPre" tabindex="0"></pre>
+          </details>
+          <div class="cta-row challenge-feedback-actions">
+            <button type="button" class="btn btn-primary" id="nextBtn">Next challenge →</button>
+            <button type="button" class="btn btn-ghost" id="shareScenarioBtn">🔗 Copy link to this scenario</button>
+          </div>
+        </div>
+        <p id="liveAnnounce" class="visually-hidden" aria-live="polite"></p>
+        <noscript><p class="muted">The challenge runs its verdicts in your browser and needs JavaScript. The underlying engine and its 24 fault-injection cases are documented in <a href="https://github.com/Quasynvo/Quasnooze/blob/main/docs/VERIFIED-EXECUTION.md">docs/VERIFIED-EXECUTION.md</a>.</p></noscript>
+      </section>
+
+      <!-- ── Results ─────────────────────────────────────────────── -->
+      <section id="resultPanel" class="card challenge-panel" aria-labelledby="resultTitle" hidden>
+        <h2 id="resultTitle" tabindex="-1">You scored 0/0</h2>
+        <p id="resultSummary" class="lead"></p>
+        <p id="resultBreakdown" class="challenge-breakdown" aria-label="Accuracy by verdict"></p>
+        <canvas id="resultCard" class="challenge-result-canvas" width="1200" height="630" role="img" aria-label="Your shareable AI Trust Challenge result card"></canvas>
+        <div class="cta-row challenge-result-actions">
+          <a class="btn btn-primary" id="downloadCardBtn" href="#" download="quasnooze-ai-trust-challenge.png">⬇ Download result card</a>
+          <button type="button" class="btn" id="shareResultBtn">↗ Share result</button>
+          <button type="button" class="btn" id="copyResultBtn">📋 Copy result text</button>
+          <button type="button" class="btn" id="copyLinkBtn">🔗 Copy challenge link</button>
+        </div>
+        <div class="cta-row challenge-result-actions">
+          <button type="button" class="btn btn-ghost" id="replayBtn">↺ Replay this seed</button>
+          <button type="button" class="btn btn-ghost" id="newChallengeBtn">🎲 New random challenge</button>
+          <a class="btn btn-ghost" href="../demo/verify.html">🔬 Open the verification playground</a>
+        </div>
+        <p class="muted challenge-star-cta">Your score is <em>your</em> prediction accuracy — the engine grades every card the same way whether you guess right or not. Want AI agents that verify their work? <a href="https://github.com/Quasynvo/Quasnooze">⭐ Support Quasnooze on GitHub</a>.</p>
+      </section>
+
+      <!-- ── Honesty notes ───────────────────────────────────────── -->
+      <section class="section-tight" aria-label="How the challenge works">
+        <div class="grid-3">
+          <article class="card">
+            <span class="pill pill-cyan">Real engine</span>
+            <h3 style="margin:10px 0 8px">Simulated evidence, real verdicts</h3>
+            <p class="muted" style="font-size:13.8px">Scenarios replay synthetic read-back snapshots through <code>verifyWithAdapter</code> from <code>src/verify-core.js</code> — the same fault-injection cases the conformance suite runs. Nothing here tests a third-party product, and no scenario is rigged: the deck carries no stored answers.</p>
+          </article>
+          <article class="card">
+            <span class="pill pill-warn">Two different scores</span>
+            <h3 style="margin:10px 0 8px">Your guesses ≠ the engine's record</h3>
+            <p class="muted" style="font-size:13.8px">Your result measures how well <em>you</em> judge evidence. The engine's own track record — 20 fault-injection cases caught, 4 clean baselines verified — lives in the <a href="../demo/verify.html">verification playground</a> and <a href="https://github.com/Quasynvo/Quasnooze/blob/main/docs/VERIFIED-EXECUTION.md">docs/VERIFIED-EXECUTION.md</a>.</p>
+          </article>
+          <article class="card">
+            <span class="pill pill-ok">Zero tracking</span>
+            <h3 style="margin:10px 0 8px">Runs entirely on your device</h3>
+            <p class="muted" style="font-size:13.8px">No account, no uploads, no analytics. The seed and mode live in the URL so challenges are shareable; your answers never leave the page. Result cards are drawn locally on a canvas.</p>
+          </article>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container">
+        <div class="footer-bottom" style="margin-top:0;border-top:0;padding-top:0">
+          <a href="../">← Back to Quasnooze home</a>
+          <button type="button" class="btn btn-sm btn-ghost" id="motion" aria-pressed="false">Reduce motion</button>
+        </div>
+      </div>
+    </footer>
+    <script type="module" src="./challenge.js"></script>
+  </body>
+</html>

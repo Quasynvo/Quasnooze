@@ -700,6 +700,7 @@ const CMDK_ITEMS = [
   { label: "Make AI fail — Truncated write", hint: "verify-core.js", action: () => { void runFailCase("write-mismatch"); location.hash = "#verify-playground"; } },
   { label: "Make AI fail — Missing file", hint: "verify-core.js", action: () => { void runFailCase("write-missing"); location.hash = "#verify-playground"; } },
   { label: "Make AI fail — Duplicate reminder", hint: "verify-core.js", action: () => { void runFailCase("reminder-dup"); location.hash = "#verify-playground"; } },
+  { label: "Take the AI Trust Challenge", hint: "challenge/", action: () => (location.href = "challenge/") },
   { label: "Follow your data (privacy boundary)", hint: "#privacy", action: () => (location.hash = "#privacy") },
   { label: "Performance laboratory", hint: "#benchmarks", action: () => (location.hash = "#benchmarks") },
   { label: "Hardware model recommender", hint: "#hardware", action: () => (location.hash = "#hardware") },

@@ -227,10 +227,12 @@ function build(outDir) {
     if (/(?:href|src)="\//.test(html)) missing.push(`${page} still contains an absolute path`);
     for (const ref of refs(html)) {
       if (!isLocalRef(ref)) continue;
-      // The one parent reference this build emits on purpose: the landing page
-      // that links here. It is not built by this script, so it is checked
-      // against site/ itself even when everything else goes to a temp dir.
-      if (ref === LANDING) {
+      // The parent references this build emits on purpose: the landing page
+      // that links here, and the AI Trust Challenge (published from site/ with
+      // the rest of the pages site). Neither is built by this script, so both
+      // are checked against site/ itself even when everything else goes to a
+      // temp dir.
+      if (ref === LANDING || ref === "../challenge/") {
         // Read it rather than stat it: "is it there" is the question, "can it
         // be served" is the answer, and reading asks it once.
         try {

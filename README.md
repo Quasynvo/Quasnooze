@@ -1,4 +1,3 @@
-<p align="center">⭐ <b><a href="https://github.com/Quasynvo/Quasnooze">Star this repo</a></b> — stars help others discover Quasnooze.</p>
 <a id="readme-top"></a>
 
 <h1 align="center">
@@ -9,9 +8,9 @@
   </picture>
 </h1>
 
-<p align="center"><strong>Local-first AI that checks its work.</strong></p>
+<p align="center"><strong>Your AI said “Done.” Can it prove it?</strong></p>
 
-<p align="center">Quasnooze chats, remembers facts, manages tasks and reminders, and works with your files on your own machine.<br />It asks before making changes, and reads results back instead of trusting a tool's say-so.</p>
+<p align="center">Quasnooze is a local-first AI assistant that verifies its actions: it chats, remembers facts, manages tasks and reminders, and works with your files on your own machine — asking before making changes and reading results back instead of trusting a tool's say-so.</p>
 
 <p align="center">
   <a href="https://quasynvo.github.io/Quasnooze/">Website</a> ·
@@ -20,6 +19,8 @@
   <a href="https://github.com/Quasynvo/Quasnooze/discussions">Discussions</a> ·
   <a href="https://github.com/Quasynvo/Quasnooze">GitHub</a>
 </p>
+
+<p align="center">⚡ <b><a href="https://quasynvo.github.io/Quasnooze/challenge/">Take the AI Trust Challenge</a></b> — a short interactive test: can you catch an AI falsely reporting success? No install or account needed.</p>
 
 <p align="center">
   <a href="https://github.com/Quasynvo/Quasnooze/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/Quasynvo/Quasnooze?style=flat-square&labelColor=080d19&color=a78bfa" /></a>
@@ -203,7 +204,7 @@ Every number has a sample size, method, and reproduce command in [docs/RESULTS.m
 | Retrieval — Recall@1 / Recall@5 · MRR@5 | **0.93 / 1.00 · 1.00** | 7 answerable + 3 no-answer queries | `node scripts/evaluate-retrieval.js` |
 | Speech command accuracy — clean / accented / noisy / numbers-&-names | **100% / 75.0% / 75.0% / 70.0%** | 48 synthetic text utterances | `npm run speech` |
 | Physical-microphone acceptance — Windows host | **withheld — not yet run on hardware** | 0 spoken trials | `npm run speech:hardware` |
-| Full regression suite | **1962/1962 passed** | 203 test files, ~46 s | `node --test --test-concurrency=4` |
+| Full regression suite | **1985/1988 passed (3 skipped)** | 204 test files, ~46 s | `node --test --test-concurrency=4` |
 
 Repository harness results, not production benchmarks. The conversation bench uses a mock model; speech scores use synthetic text, not microphone recordings. The fast-path latency figures describe the deterministic path only, not model or speech latency.
 
@@ -271,6 +272,8 @@ Questions, setup help, ideas, and show-and-tell live in [GitHub Discussions](htt
 ## Contributing
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md), pick a [good first issue](https://github.com/Quasynvo/Quasnooze/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22), and check recent comments before starting. Before opening a PR, run `node --test --test-concurrency=4`, `npm run audit`, and `npm run bench:check`.
+
+<p align="center">⭐ If Quasnooze is useful to you, a <a href="https://github.com/Quasynvo/Quasnooze">GitHub star</a> helps other developers discover it.</p>
 
 ## License
 
