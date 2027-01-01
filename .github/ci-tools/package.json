@@ -3,6 +3,7 @@
   "private": true,
   "description": "Pinned CI-only browser tooling (not a Quasnooze runtime dependency).",
   "dependencies": {
+    "lighthouse": "13.9.1",
     "playwright-core": "1.66.1"
   }
 }
