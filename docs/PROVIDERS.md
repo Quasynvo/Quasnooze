@@ -98,3 +98,17 @@ choice before the request.
   compatible endpoint is configured; it cannot invent a new destination.
 - Anthropic/Gemini native-only features (extended thinking, prompt
   caching) are not exposed by the compatible transport. Tool calling is.
+
+## Troubleshooting
+
+Start with the first failing check. Replace `<model>` with the exact name and tag you set in `OLLAMA_MODEL`.
+
+| Symptom | Likely cause | Fix | Confirm with |
+|---|---|---|---|
+| Connection refused at `127.0.0.1:11434` | Ollama is stopped | Start the Ollama app or run `ollama serve` in another terminal. | `curl http://127.0.0.1:11434/api/tags` |
+| Model “is not installed in Ollama” | The selected tag is missing | Run `ollama pull <model>` or set `OLLAMA_MODEL` to an installed tag. | `ollama list` |
+| Cloud preset returns 401 or 403 | Missing, invalid or unauthorized key | Set the preset's key variable from the cloud table above (for example, `GROQ_API_KEY` for Groq). Check account access if 403 persists. Never paste a key into an issue. | `quasnooze providers` checks configuration only, not provider authorization. |
+| Local Ollama starts instead of the requested preset | An unknown `LLM_PROVIDER` intentionally falls back to Ollama | Set `LLM_PROVIDER` to an exact preset ID from the tables above and restart Quasnooze. | `quasnooze providers --json` |
+| `quasnooze doctor` reports an unreachable brain | The configured endpoint or model is unavailable | Read the first failing check. For local Ollama, match `OLLAMA_URL` to the running server and `OLLAMA_MODEL` to an installed tag. | From the checkout, run `npm run doctor`. |
+
+Do not disable TLS verification or add a proxy to make a local model work. Correct the endpoint or model instead.
