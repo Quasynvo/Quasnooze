@@ -24,6 +24,7 @@
       "tests": 1988,
       "pass": 1985,
       "fail": 0,
+      "skipped": 3,
       "files": 204
     },
     "fastPath": {

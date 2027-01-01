@@ -58,15 +58,19 @@ test("the bench baseline describes a suite that exists", () => {
   assert.equal(baseline.schema_version, 1);
   assert.ok(baseline.suite, "the committed baseline is missing its suite section — run `npm run bench`");
   assert.equal(typeof baseline.suite.fail, "number");
+  assert.equal(typeof baseline.suite.skipped, "number");
   assert.equal(baseline.suite.files, countTestFiles(), "the baseline's file count no longer matches the tree — re-run `npm run bench`");
 });
 
 test("parseTapSummary handles green, failing, truncated, and silent non-zero exits distinctly (#352)", () => {
-  const green = parseTapSummary("1..3\n# tests 3\n# pass 3\n# fail 0\n", 0);
-  assert.deepEqual(green, { tests: 3, pass: 3, fail: 0 });
+  const green = parseTapSummary("1..3\n# tests 3\n# pass 3\n# fail 0\n# skipped 0\n", 0);
+  assert.deepEqual(green, { tests: 3, pass: 3, fail: 0, skipped: 0 });
 
-  const red = parseTapSummary("1..3\n# tests 3\n# pass 2\n# fail 1\n", 1);
-  assert.deepEqual(red, { tests: 3, pass: 2, fail: 1 });
+  const withSkips = parseTapSummary("1..3\n# tests 3\n# pass 2\n# fail 0\n# skipped 1\n", 0);
+  assert.deepEqual(withSkips, { tests: 3, pass: 2, fail: 0, skipped: 1 });
+
+  const red = parseTapSummary("1..3\n# tests 3\n# pass 2\n# fail 1\n# skipped 0\n", 1);
+  assert.deepEqual(red, { tests: 3, pass: 2, fail: 1, skipped: 0 });
 
   // Truncated / non-TAP output (e.g. Node 24 spec reporter) must throw explicitly.
   assert.throws(() => parseTapSummary("ℹ tests 1589\nℹ pass 1589\nℹ fail 0\n", 0), /no "# tests" line/);
