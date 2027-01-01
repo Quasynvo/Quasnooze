@@ -311,12 +311,24 @@ const ollama = {
       if (!onDelta) {
         const out = await postJson(url, body, undefined, undefined, signal);
         const message = out.message || {};
+        const calls = (message.tool_calls || []).map((call, i) =>
+          toCall(`call_${Date.now()}_${i}`, call.function?.name, call.function?.arguments));
+        let content = message.content || "";
+        if (out.done_reason === "length" && calls.length) {
+          throw new Error("the model reached its response token limit mid tool-call — refusing to run a partial call");
+        }
+        // Same salvage as the OpenAI transport and the streaming path below:
+        // a length-capped reply with usable text is shown (and marked), not
+        // thrown away. Partial tool calls are the exception — never run them.
+        if (out.done_reason === "length" && content.trim() && !calls.length) {
+          content += "\n\n_(the model hit its output limit — the reply was cut short)_";
+        }
         return {
-          content: message.content || "",
-          toolCalls: (message.tool_calls || []).map((call, i) =>
-            toCall(`call_${Date.now()}_${i}`, call.function?.name, call.function?.arguments)),
+          content,
+          toolCalls: calls,
           provider: "ollama",
           appliedBudget,
+          ...(out.done_reason === "length" ? { truncated: true } : {}),
           raw: out,
         };
       }
@@ -325,11 +337,12 @@ const ollama = {
       const { res, done } = await postStream(url, body, undefined, signal);
       let content = "";
       let finished = false;
+      let truncated = false;
       const calls = [];
       try {
         await streamLines(res, (chunk) => {
           if (chunk.error) throw new Error(String(chunk.error));
-          if (chunk.done_reason === "length") throw new Error("the model reached its response token limit before finishing");
+          if (chunk.done_reason === "length") truncated = true;
           if (chunk.done === true) finished = true;
           const piece = chunk.message?.content;
           if (piece) {
@@ -346,7 +359,21 @@ const ollama = {
       if (!finished && content.trim()) {
         throw new Error("the model stream ended before it finished — the reply was cut off");
       }
-      return { content, toolCalls: calls, provider: "ollama", dropped, appliedBudget };
+      if (truncated) {
+        // Mirror the OpenAI transport: a length-capped reply with usable
+        // text is worth more shown (and marked) than discarded — a voice
+        // "hi" whose reply rambled past the cap used to surface only
+        // "Model unavailable". Empty replies and partial tool calls still
+        // fail loudly: nothing to show, or nothing safe to run.
+        if (!content.trim()) {
+          throw new Error("the model reached its response token limit before finishing");
+        }
+        if (calls.length) {
+          throw new Error("the model reached its response token limit mid tool-call — refusing to run a partial call");
+        }
+        content += "\n\n_(the model hit its output limit — the reply was cut short)_";
+      }
+      return { content, toolCalls: calls, provider: "ollama", dropped, appliedBudget, ...(truncated ? { truncated: true } : {}) };
     } finally {
       release();
     }
