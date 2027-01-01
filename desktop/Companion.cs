@@ -198,7 +198,7 @@ public static class QuasnoozeTyping {
         bool extended = vk == 0xA0 || vk == 0xA1 || vk == 0xA2 || vk == 0xA3 || vk == 0xA4 || vk == 0xA5 || vk == 0xA6 || vk == 0xA7;
         return new INPUT {
             type = INPUT_KEYBOARD,
-            U = new InputUnion { ki = new KEYBDINPUT { wVk = (ushort)vk, dwFlags = (up ? KEYEVENTF_KEYUP : 0u) | (extended ? 0x0001u : 0u) }
+            U = new InputUnion { ki = new KEYBDINPUT { wVk = (ushort)vk, dwFlags = (up ? KEYEVENTF_KEYUP : 0u) | (extended ? 0x0001u : 0u) } }
         };
     }
     public static void KeyDown(uint vk) { var i = new[] { KeyInput(vk, false) }; SendInput(1, i, Marshal.SizeOf(typeof(INPUT))); }
