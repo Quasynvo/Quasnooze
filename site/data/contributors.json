@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repo": "Quasynvo/Quasnooze",
-  "totalPrs": 292,
+  "totalPrs": 337,
   "authors": [
     {
       "login": "RANJITHROSAN17",
@@ -9,7 +9,7 @@
       "isBot": false,
       "profile": "https://github.com/RANJITHROSAN17",
       "avatar": "https://github.com/RANJITHROSAN17.png?size=112",
-      "prs": 241
+      "prs": 283
     },
     {
       "login": "dependabot",
@@ -36,6 +36,14 @@
       "prs": 4
     },
     {
+      "login": "ui-gaurav",
+      "display": "ui-gaurav",
+      "isBot": false,
+      "profile": "https://github.com/ui-gaurav",
+      "avatar": "https://github.com/ui-gaurav.png?size=112",
+      "prs": 4
+    },
+    {
       "login": "iamyakay",
       "display": "iamyakay",
       "isBot": false,
@@ -52,12 +60,12 @@
       "prs": 3
     },
     {
-      "login": "ui-gaurav",
-      "display": "ui-gaurav",
+      "login": "anaydev29",
+      "display": "anaydev29",
       "isBot": false,
-      "profile": "https://github.com/ui-gaurav",
-      "avatar": "https://github.com/ui-gaurav.png?size=112",
-      "prs": 3
+      "profile": "https://github.com/anaydev29",
+      "avatar": "https://github.com/anaydev29.png?size=112",
+      "prs": 2
     },
     {
       "login": "Faizan-Ahmed07",
@@ -84,20 +92,20 @@
       "prs": 2
     },
     {
+      "login": "ui-manshi",
+      "display": "ui-manshi",
+      "isBot": false,
+      "profile": "https://github.com/ui-manshi",
+      "avatar": "https://github.com/ui-manshi.png?size=112",
+      "prs": 2
+    },
+    {
       "login": "Vamsi-2581",
       "display": "Vamsi-2581",
       "isBot": false,
       "profile": "https://github.com/Vamsi-2581",
       "avatar": "https://github.com/Vamsi-2581.png?size=112",
       "prs": 2
-    },
-    {
-      "login": "anaydev29",
-      "display": "anaydev29",
-      "isBot": false,
-      "profile": "https://github.com/anaydev29",
-      "avatar": "https://github.com/anaydev29.png?size=112",
-      "prs": 1
     },
     {
       "login": "Hongchen11",
@@ -161,14 +169,6 @@
       "isBot": false,
       "profile": "https://github.com/techkayacodes",
       "avatar": "https://github.com/techkayacodes.png?size=112",
-      "prs": 1
-    },
-    {
-      "login": "ui-manshi",
-      "display": "ui-manshi",
-      "isBot": false,
-      "profile": "https://github.com/ui-manshi",
-      "avatar": "https://github.com/ui-manshi.png?size=112",
       "prs": 1
     },
     {
