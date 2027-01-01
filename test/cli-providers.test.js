@@ -4,7 +4,6 @@ import { spawn } from "node:child_process";
 import { mkdtempSync, writeFileSync, chmodSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 
 import {
   CLI_PRESETS, resolveCliPreset, promptFromMessages, detectCli, runCliTurn,
