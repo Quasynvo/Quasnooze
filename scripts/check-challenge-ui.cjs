@@ -68,9 +68,18 @@ const failedResponses = [];
 const externalRequests = [];
 const nonGetRequests = [];
 
+// Chromium logs this when a cross-document view transition (the site's
+// `@view-transition { navigation: auto }`) aborts during back/forward
+// navigation. It is browser-internal graceful degradation — page state is
+// unaffected (the history section's assertions pass) — so it is not counted
+// as a page error. Everything else still fails the zero-error contract.
+const BENIGN_PAGE_ERROR = /Transition was aborted because of invalid state\. ViewTransition opt-in disabled/;
+
 function attachDiagnostics(page, origin, label) {
-  page.on('pageerror', (e) => errors.push(`${label}: ${e.message}`));
-  page.on('console', (msg) => { if (msg.type() === 'error') consoleErrors.push(`${label}: ${msg.text()}`); });
+  page.on('pageerror', (e) => { if (!BENIGN_PAGE_ERROR.test(e.message)) errors.push(`${label}: ${e.message}`); });
+  page.on('console', (msg) => {
+    if (msg.type() === 'error' && !BENIGN_PAGE_ERROR.test(msg.text())) consoleErrors.push(`${label}: ${msg.text()}`);
+  });
   page.on('response', (res) => {
     if (res.status() >= 400 && !res.url().includes('/favicon')) {
       failedResponses.push(`${label}: ${res.status()} ${res.url()}`);
