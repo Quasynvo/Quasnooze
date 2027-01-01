@@ -77,15 +77,30 @@ function questionTerms(question) {
   return [...new Set(words.filter((w) => !STOPWORDS.has(w)))];
 }
 
-/** Strip markup-ish residue passages may carry, for display and speech alike. */
+/**
+ * Remove `<...>` spans by character scan, for speech. A single regex pass is
+ * bypassable — `<scr<script>ipt>` re-forms a tag once the inner span is
+ * removed — so tags are consumed structurally: `<` and `>` are delimiters
+ * and never reach the output, whatever the passage contains.
+ */
 function stripTags(text) {
-  let out = String(text || "");
-  let prev;
-  do {
-    prev = out;
-    out = out.replace(/<\/?[a-z][^>]*>/gi, "");
-  } while (out !== prev);
+  const s = String(text || "");
+  let out = "", inTag = false;
+  for (const ch of s) {
+    if (ch === "<") { inTag = true; continue; }
+    if (ch === ">") { inTag = false; continue; }
+    if (!inTag) out += ch;
+  }
   return out;
+}
+
+/**
+ * Escape angle brackets for display, so passage text can never become markup
+ * in the visible answer. Every bracket is escaped individually, which has no
+ * single-pass bypass; the words survive, shown literally.
+ */
+function escapeBrackets(text) {
+  return String(text || "").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
 /**
@@ -97,11 +112,11 @@ export function extractiveAnswer(question, evidence) {
   if (!evidence.length) return null;
   const wanted = new Set(questionTerms(question));
   const passage = evidence[0];
-  const sentences = stripTags(passage.text)
+  const sentences = escapeBrackets(passage.text)
     .split(/(?<=[.!?])\s+/)
     .map((s) => s.replace(/\s+/g, " ").trim())
     .filter(Boolean);
-  let best = sentences[0] || stripTags(passage.text).replace(/\s+/g, " ").trim();
+  let best = sentences[0] || escapeBrackets(passage.text).replace(/\s+/g, " ").trim();
   let bestScore = -1;
   for (const sentence of sentences) {
     const lower = sentence.toLowerCase();
