@@ -56,5 +56,5 @@ export const DESKTOP_OPS = Object.freeze({
   "set-wake": { fields: ["phrase"] },
   timers: { fields: ["items"] },
   "stop-voice": { fields: [] },
-  "voice-selection": { fields: ["id", "wake", "stt", "tts", "language"] },
+  "voice-selection": { fields: ["id", "wake", "stt", "tts", "language", "wakeEndpoint", "sttEndpoint", "ttsEndpoint"] },
 });

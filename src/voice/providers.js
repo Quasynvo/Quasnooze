@@ -45,6 +45,7 @@ export const VOICE_PROVIDER_SPECS = Object.freeze({
     supportsOneShotCommand: true,
     languages: Object.freeze(["en-IN", "en-US", "en"]),
     statusNote: "Active built-in Windows host (compiled in CI; physical mic acceptance pending).",
+    requirements: Object.freeze({ cpu: "Included with Windows", gpu: "Not required", memory: "Included with Windows" }),
   }),
   openwakeword: Object.freeze({
     id: "openwakeword",
@@ -58,6 +59,7 @@ export const VOICE_PROVIDER_SPECS = Object.freeze({
     supportsOneShotCommand: false,
     languages: Object.freeze(["en", "en-IN", "en-US"]),
     statusNote: "Optional local neural keyword spotter adapter; requires user-installed sidecar.",
+    requirements: Object.freeze({ cpu: "Very low (keyword spotting)", gpu: "Not required", memory: "Lightweight; model files user-installed" }),
   }),
   "sherpa-onnx-wake": Object.freeze({
     id: "sherpa-onnx-wake",
@@ -71,6 +73,7 @@ export const VOICE_PROVIDER_SPECS = Object.freeze({
     supportsOneShotCommand: true,
     languages: Object.freeze(["en", "en-IN", "hi", "ta", "te", "kn", "ml"]),
     statusNote: "Optional multilingual keyword spotting adapter; requires local ONNX model.",
+    requirements: Object.freeze({ cpu: "Low", gpu: "Optional", memory: "ONNX model user-installed" }),
   }),
 
   // ── Speech-to-text (STT) engines ───────────────────────────────────────────
@@ -85,6 +88,7 @@ export const VOICE_PROVIDER_SPECS = Object.freeze({
     streaming: false,
     languages: Object.freeze(["en-IN", "en-US", "en"]),
     statusNote: "Active built-in Windows host (zero external deps; physical mic pending).",
+    requirements: Object.freeze({ cpu: "Included with Windows", gpu: "Not required", memory: "Included with Windows" }),
   }),
   "whisper-cpp": Object.freeze({
     id: "whisper-cpp",
@@ -97,6 +101,7 @@ export const VOICE_PROVIDER_SPECS = Object.freeze({
     streaming: true,
     languages: SUPPORTED_VOICE_LANGUAGES,
     statusNote: "Optional local Whisper HTTP endpoint; supports EN/IN-EN/TA/HI/TE/KN/ML.",
+    requirements: Object.freeze({ cpu: "Low to moderate", gpu: "Optional (Metal/CUDA builds)", memory: "Model-dependent ggml file, user-installed" }),
   }),
   "faster-whisper": Object.freeze({
     id: "faster-whisper",
@@ -109,6 +114,7 @@ export const VOICE_PROVIDER_SPECS = Object.freeze({
     streaming: true,
     languages: SUPPORTED_VOICE_LANGUAGES,
     statusNote: "Optional OpenAI-compatible local server for fast GPU/CPU transcription.",
+    requirements: Object.freeze({ cpu: "Moderate", gpu: "Recommended for speed", memory: "Model-dependent, user-installed" }),
   }),
   "sherpa-onnx-stt": Object.freeze({
     id: "sherpa-onnx-stt",
@@ -121,6 +127,7 @@ export const VOICE_PROVIDER_SPECS = Object.freeze({
     streaming: true,
     languages: SUPPORTED_VOICE_LANGUAGES,
     statusNote: "Optional streaming local ASR adapter with Indic model support (#366).",
+    requirements: Object.freeze({ cpu: "Low", gpu: "Optional", memory: "ONNX model pack user-installed" }),
   }),
   // ── On-device CLI engines (issue #181): a local child process, zero network ──
   "whisper-cpp-cli": Object.freeze({
@@ -134,6 +141,7 @@ export const VOICE_PROVIDER_SPECS = Object.freeze({
     streaming: true,
     languages: SUPPORTED_VOICE_LANGUAGES,
     statusNote: "User-installed whisper-cli + ggml model, spawned per utterance; zero network, never bundled.",
+    requirements: Object.freeze({ cpu: "Low to moderate", gpu: "Optional", memory: "ggml model user-installed" }),
   }),
   "sherpa-onnx-cli": Object.freeze({
     id: "sherpa-onnx-cli",
@@ -146,6 +154,7 @@ export const VOICE_PROVIDER_SPECS = Object.freeze({
     streaming: true,
     languages: SUPPORTED_VOICE_LANGUAGES,
     statusNote: "User-installed sherpa-onnx-offline + model pack, spawned per utterance; zero network, never bundled.",
+    requirements: Object.freeze({ cpu: "Low", gpu: "Optional", memory: "Model pack user-installed" }),
   }),
 
   // ── Text-to-speech (TTS) engines ───────────────────────────────────────────
@@ -160,6 +169,7 @@ export const VOICE_PROVIDER_SPECS = Object.freeze({
     streamingSentences: false,
     languages: Object.freeze(["en-IN", "en-US", "en"]),
     statusNote: "Active built-in Windows host (plain text only, no SSML).",
+    requirements: Object.freeze({ cpu: "Included with Windows", gpu: "Not required", memory: "Included with Windows" }),
   }),
   piper: Object.freeze({
     id: "piper",
@@ -172,6 +182,7 @@ export const VOICE_PROVIDER_SPECS = Object.freeze({
     streamingSentences: true,
     languages: Object.freeze(["en", "en-IN", "en-US", "hi", "ta", "te", "ml"]),
     statusNote: "Optional lightweight local neural TTS with sentence-level streaming.",
+    requirements: Object.freeze({ cpu: "Low (fast local CPU synthesis)", gpu: "Not required", memory: "Voice model user-installed (tens of MB per voice)" }),
   }),
   kokoro: Object.freeze({
     id: "kokoro",
@@ -184,6 +195,7 @@ export const VOICE_PROVIDER_SPECS = Object.freeze({
     streamingSentences: true,
     languages: Object.freeze(["en", "en-US", "en-IN", "hi"]),
     statusNote: "Optional expressive local neural TTS adapter; zero cloud upload.",
+    requirements: Object.freeze({ cpu: "Moderate", gpu: "Optional", memory: "Kokoro server + voices, user-installed" }),
   }),
 });
 
@@ -320,9 +332,15 @@ export function validateVoiceProviderSelection(input = {}) {
   return Object.freeze({ version: VOICE_SELECTION_CONTRACT_VERSION, ...selection });
 }
 
-/** Wire message for the native companion (`voice-selection` op). */
+/**
+ * Wire message for the native companion (`voice-selection` op). Carries each
+ * kind's resolved loopback origin (null for in-process/process engines) so
+ * the companion routes speech through the selected engine's actual transport
+ * instead of merely recording the choice (#455).
+ */
 export function buildVoiceSelectionMessage(selection) {
   const valid = validateVoiceProviderSelection(selection);
+  const origin = (kind) => resolveVoiceProviderConfig({ id: valid[kind], language: valid.language }).origin;
   return Object.freeze({
     op: "voice-selection",
     version: valid.version,
@@ -330,6 +348,9 @@ export function buildVoiceSelectionMessage(selection) {
     stt: valid.stt,
     tts: valid.tts,
     language: valid.language,
+    wakeEndpoint: origin("wake"),
+    sttEndpoint: origin("stt"),
+    ttsEndpoint: origin("tts"),
   });
 }
 
@@ -504,6 +525,7 @@ export function createVoiceProviderRegistry() {
           transport: s.transport,
           endpoint: endpoints[s.id] || s.defaultEndpoint,
           cloudEgress: s.cloudEgress,
+          requirements: s.requirements,
         })),
       });
     },

@@ -260,8 +260,8 @@ test("native recognizer reports rejection, default-input problems and completion
   assert.ok(ribbon.includes('FormatCountdown(long remainingMs)'));
   assert.ok(ribbon.includes('SetTimerChip(string label, long endsAtUnixMs)'));
   assert.ok(ribbon.includes('SetWakePhrase(string phrase)'));
-  assert.ok(source.includes('if (!WantWake || Working || Quitting || CurrentPrompt != null) return;'));
-  assert.ok(source.includes('if (WantWake && !Working && !Quitting && CurrentPrompt == null)'));
+  assert.ok(source.includes('if (!WantWake || Working || Quitting || SpeakingNow) return;'), "recognition must not start while either TTS path is speaking (#455)");
+  assert.ok(source.includes('if (WantWake && !Working && !Quitting && !SpeakingNow)'), "completion restart must also respect loopback playback (#455)");
   assert.ok(source.includes('Window.Show(); Window.Activate();'));
 });
 

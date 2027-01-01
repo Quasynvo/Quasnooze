@@ -198,6 +198,21 @@ export class DesktopRuntime {
     }
   }
   /**
+   * Voice preview / pronunciation test (#455): sends one bounded phrase to
+   * the companion as a `speaking` op, so it is synthesized by the *selected*
+   * TTS engine (System.Speech, Piper, Kokoro) through the same path as
+   * replies and clarifications. Fire-and-forget like other speaking sends;
+   * an unavailable engine surfaces on the companion (phase + error emit) and
+   * in JS via the error handler — never by quietly substituting another voice.
+   */
+  previewVoice(text) {
+    const phrase = String(text || "").replace(/\s+/g, " ").trim().slice(0, 200);
+    if (!phrase) throw Object.assign(new Error("Voice preview needs a phrase to speak."), { status: 400, code: "BAD_REQUEST" });
+    if (!this.bridge) throw Object.assign(new Error("Windows companion is not running; voice preview not sent."), { status: 503, code: "UNREACHABLE" });
+    this.bridge.send({ op: "speaking", text: phrase });
+    return { ok: true, text: phrase, tts: this.voiceProviders.getActive().tts };
+  }
+  /**
    * Volume / media-transport request for the system_control tool. Parameters
    * are an enum plus an optional integer — nothing here ever becomes a shell
    * string. Resolves with the companion's JSON state reply ({level, muted,

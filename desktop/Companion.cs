@@ -9,6 +9,8 @@ using System.Globalization;
 using System.Text.RegularExpressions;
 using System.Speech.Recognition;
 using System.Speech.Synthesis;
+using System.Media;
+using System.Net;
 using System.Text;
 using System.Threading.Tasks;
 using System.Threading;
@@ -1212,6 +1214,11 @@ public static class QuasnoozeCompanion {
     static string SelectedStt = "system-speech-stt";
     static string SelectedTts = "system-speech-tts";
     static string SelectedLanguage = "en-IN";
+    static string SelectedTtsEndpoint = "";
+    static object LoopbackPlaybackToken;
+    static SoundPlayer LoopbackPlayer;
+    // True while either TTS path is speaking (System.Speech prompt or loopback playback).
+    static bool SpeakingNow { get { return CurrentPrompt != null || LoopbackPlaybackToken != null; } }
     // Selected microphone endpoint (Settings). Empty = Windows default input
     // device via SAPI, exactly as before; a specific endpoint is captured via
     // WASAPI instead (see QuasnoozeMicCapture).
@@ -1293,6 +1300,9 @@ public static class QuasnoozeCompanion {
     static void StopRecognition() { SpeechAction(SpeechGate.Stop()); }
     static void StopSpeech() {
         CurrentPrompt = null;
+        LoopbackPlaybackToken = null;
+        var loopbackPlayer = LoopbackPlayer; LoopbackPlayer = null;
+        if (loopbackPlayer != null) { try { loopbackPlayer.Stop(); } catch (Exception) { /* player already gone; UI settle happens in StopSpeaking */ } }
         var res = Resources;
         if (res != null && res.Speaker != null) {
             try { res.Speaker.SpeakAsyncCancelAll(); } catch (Exception) { /* speaker already gone; UI settle happens in StopSpeaking */ }
@@ -1370,7 +1380,7 @@ public static class QuasnoozeCompanion {
         if (PulseRibbon != null && !PulseRibbon.IsDisposed) PulseRibbon.SetWakePhrase(WakePhrase);
         Emit(new { type = "state", wakePhrase = WakePhrase });
         Phase(WantWake && !Working && !DirectDictation ? "armed" : State.Text.ToLowerInvariant(), "Wake phrase set to \"" + WakePhrase + "\".");
-        if (WantWake && !Working && !DirectDictation && CurrentPrompt == null) StartRecognition(false);
+        if (WantWake && !Working && !DirectDictation && !SpeakingNow) StartRecognition(false);
     }
     // Shared by the resident and WAV probe: common commands must not rely only on free dictation.
     public static void LoadCaptureGrammars(SpeechRecognitionEngine engine, System.Globalization.CultureInfo culture) {
@@ -1416,15 +1426,31 @@ public static class QuasnoozeCompanion {
             || norm == "confirm" || norm == "ok" || norm == "okay" || norm == "proceed" || norm == "do it"
             || norm == "allow once" || norm == "ok do it";
     }
+    // Recognizer culture for the selected language (#455): exact match, then
+    // same-language prefix, then en-IN/en-US, then any English; null when no
+    // English recognizer exists (the caller keeps its explicit error).
+    static string PickCultureName(IEnumerable<string> available, string selected) {
+        var list = new List<string>(available);
+        if (list.Count == 0) return null;
+        if (!String.IsNullOrEmpty(selected) && list.Contains(selected)) return selected;
+        string lang = String.IsNullOrEmpty(selected) ? "" : selected.Split('-')[0];
+        if (lang.Length > 0) {
+            string byLang = list.FirstOrDefault(c => String.Equals(c, lang, StringComparison.OrdinalIgnoreCase) || c.StartsWith(lang + "-", StringComparison.OrdinalIgnoreCase));
+            if (byLang != null) return byLang;
+        }
+        foreach (string pref in new[] { "en-IN", "en-US" }) if (list.Contains(pref)) return pref;
+        return list.FirstOrDefault(c => String.Equals(c, "en", StringComparison.OrdinalIgnoreCase) || c.StartsWith("en-", StringComparison.OrdinalIgnoreCase));
+    }
     static void StartRecognition(bool capture) {
-        if (!WantWake || Working || Quitting || CurrentPrompt != null) return;
+        if (!WantWake || Working || Quitting || SpeakingNow) return;
         SpeechAction(SpeechGate.Start(capture));
     }
     static void StartRecognitionCore(bool capture) {
         SpeechRecognitionEngine rec = null;
         try {
             var infos = SpeechRecognitionEngine.InstalledRecognizers();
-            var info = infos.FirstOrDefault(x => x.Culture.Name == "en-IN") ?? infos.FirstOrDefault(x => x.Culture.Name == "en-US") ?? infos.FirstOrDefault(x => x.Culture.TwoLetterISOLanguageName == "en");
+            string pickedCulture = PickCultureName(infos.Select(x => x.Culture.Name), SelectedLanguage);
+            var info = infos.FirstOrDefault(x => x.Culture.Name == pickedCulture);
             if (info == null) throw new InvalidOperationException("No English desktop speech recognizer. Install an English speech pack in Windows Settings, then restart Quasnooze. No cloud fallback is used.");
             rec = new SpeechRecognitionEngine(info); Recognizer = rec;
             if (capture) LoadCaptureGrammars(rec, info.Culture);
@@ -1547,7 +1573,7 @@ public static class QuasnoozeCompanion {
                     SpeechStatus(e.InitialSilenceTimeout ? "timeout" : "rejected", e.InitialSilenceTimeout ? "No speech detected within 12 seconds on " + (SelectedMicId.Length > 0 ? SelectedMicName : "the Windows default input") + ". Check that microphone and allow desktop apps to access it, then press Talk again." : "No usable instruction recognized. Press Talk to retry; check the Windows default microphone and English desktop speech pack.");
                 }
                 // Multiple-mode recognition may also complete. Never leave an armed UI with a stopped engine.
-                if (WantWake && !Working && !Quitting && CurrentPrompt == null) {
+                if (WantWake && !Working && !Quitting && !SpeakingNow) {
                     if (next != "none") SpeechAction(next);
                     else if (!e.Cancelled) StartRecognition(false);
                 } else SpeechGate.FailedStart();
@@ -1713,44 +1739,64 @@ public static class QuasnoozeCompanion {
         PulseRibbon.SetTimerChip(bestLabel, bestEnds);
     }
     /**
-     * Voice-provider selection (contract v1). The only engines built into this
-     * host are the three System.Speech ids; any other id (loopback sidecar
-     * such as piper/kokoro/whisper.cpp) is refused with ENGINE_UNAVAILABLE
-     * and the current selection is left untouched — the caller must surface
-     * the refusal instead of quietly falling back to a different engine.
-     * Engine construction stays System.Speech until a sidecar host is wired
-     * and verified on hardware (issue #402); this handler makes selection
-     * traceable end to end without pretending otherwise.
+     * Voice-provider selection (contract v1, wired end to end in #455).
+     * The selected ids genuinely drive engine construction:
+     *   - tts: System.Speech in-process, or Piper/Kokoro over their loopback
+     *     HTTP synth endpoints (SpeakLoopback). A dead sidecar is a clear
+     *     ENGINE_UNAVAILABLE error at speak time — never a silent switch to
+     *     a different voice.
+     *   - wake/stt: the System.Speech engines, with the recognizer culture
+     *     honoring the selected language (PickCultureName). Non-built-in
+     *     wake/stt sidecars are not built into this host yet and are refused
+     *     with ENGINE_UNAVAILABLE, leaving the current selection untouched —
+     *     the caller surfaces the refusal; nothing is quietly substituted.
+     * A selection only takes effect on the explicit ENGINE_UNAVAILABLE-free
+     * confirmation below, so JS never records an engine the host won't use.
      */
+    static void RefuseVoiceEngine(string id, string kind, string engineId, string reason) {
+        // Typed local, not a null literal: csc cannot infer an anonymous-type
+        // property type from null (CS0828), and a cast would re-trip CodeQL.
+        object noData = null;
+        Emit(new { type = "result", id = id, ok = false, text = reason, code = "ENGINE_UNAVAILABLE", data = noData });
+        Phase("attention", "Selected " + kind + " engine unavailable: " + engineId + ". Nothing was substituted.");
+    }
     static void VoiceSelection(Dictionary<string, object> m) {
         string id = Value(m, "id");
         string wake = Value(m, "wake"), stt = Value(m, "stt"), tts = Value(m, "tts"), language = Value(m, "language");
+        string ttsEndpoint = Value(m, "ttsEndpoint");
         if (language.Length == 0) language = "en-IN";
-        string[] requested = { wake, stt, tts };
-        string[] builtin = { "system-speech-wake", "system-speech-stt", "system-speech-tts" };
-        string[] kinds = { "wake", "stt", "tts" };
-        for (int i = 0; i < kinds.Length; i++) {
-            if (requested[i] != builtin[i]) {
-                string reason = "The selected " + kinds[i] + " engine \"" + requested[i] + "\" is not built into this companion. Install its local sidecar or choose a built-in engine; nothing was silently substituted.";
-                // Typed local, not a null literal: csc cannot infer an anonymous-type
-                // property type from null (CS0828), and a cast would re-trip CodeQL.
-                object noData = null;
-                Emit(new { type = "result", id = id, ok = false, text = reason, code = "ENGINE_UNAVAILABLE", data = noData });
-                Phase("attention", "Selected " + kinds[i] + " engine unavailable: " + requested[i] + ". Nothing was substituted.");
-                return;
-            }
+        if (wake != "system-speech-wake") {
+            RefuseVoiceEngine(id, "wake", wake, "The selected wake engine \"" + wake + "\" is not built into this companion host yet. Choose the built-in wake engine; nothing was silently substituted.");
+            return;
+        }
+        if (stt != "system-speech-stt") {
+            RefuseVoiceEngine(id, "stt", stt, "The selected stt engine \"" + stt + "\" is not built into this companion host yet. Choose the built-in speech engine; nothing was silently substituted.");
+            return;
+        }
+        bool loopbackTts = tts == "piper" || tts == "kokoro";
+        if (loopbackTts && !IsLoopbackEndpoint(ttsEndpoint)) {
+            RefuseVoiceEngine(id, "tts", tts, "The selected tts engine \"" + tts + "\" needs a loopback endpoint (for example http://127.0.0.1:5000). Nothing was silently substituted.");
+            return;
+        }
+        if (!loopbackTts && tts != "system-speech-tts") {
+            RefuseVoiceEngine(id, "tts", tts, "The selected tts engine \"" + tts + "\" is not built into this companion host. Choose a built-in or loopback voice engine; nothing was silently substituted.");
+            return;
         }
         SelectedWake = wake; SelectedStt = stt; SelectedTts = tts; SelectedLanguage = language;
+        SelectedTtsEndpoint = loopbackTts ? ttsEndpoint : "";
         var data = new Dictionary<string, object>();
-        data["wake"] = wake; data["stt"] = stt; data["tts"] = tts; data["language"] = language;
-        Emit(new { type = "result", id = id, ok = true, text = "Selected voice engines confirmed: wake=" + wake + ", stt=" + stt + ", tts=" + tts + ".", code = "", data = data });
-        Phase("ready", "Voice engines: " + wake + " / " + stt + " / " + tts + ".");
+        data["wake"] = wake; data["stt"] = stt; data["tts"] = tts; data["language"] = language; data["ttsEndpoint"] = SelectedTtsEndpoint;
+        Emit(new { type = "result", id = id, ok = true, text = "Selected voice engines confirmed: wake=" + wake + ", stt=" + stt + ", tts=" + tts + (loopbackTts ? " via " + SelectedTtsEndpoint : "") + ".", code = "", data = data });
+        Phase("ready", "Voice engines: " + wake + " / " + stt + " / " + tts + (loopbackTts ? " via " + SelectedTtsEndpoint : "") + ".");
     }
     // Speak one prompt through the shipped local TTS path. Returns false when
     // speech is unavailable (the phase is already reported); on success the
     // completion handler resumes follow-up listening. Shared by the reply
     // and speaking (#456 clarification) ops so both speak identically.
     static bool SpeakPrompt(string text) {
+        // Bounded local speech; never interpret SSML from a model.
+        string spoken = text.Substring(0, Math.Min(text.Length, 1200));
+        if (SelectedTts == "piper" || SelectedTts == "kokoro") return SpeakLoopback(spoken);
         try {
             var res = Resources;
             if (res == null) throw new InvalidOperationException("Voice host resources are unavailable.");
@@ -1758,8 +1804,6 @@ public static class QuasnoozeCompanion {
                 res.Speaker = new SpeechSynthesizer(); res.Speaker.SetOutputToDefaultAudioDevice();
                 res.Speaker.SpeakCompleted += (s, e) => Post(() => { if (Object.ReferenceEquals(CurrentPrompt, e.Prompt)) { CurrentPrompt = null; if (WantWake && !Working) StartRecognition(FollowUps); } });
             }
-            // Bounded local speech; never interpret SSML from a model.
-            string spoken = text.Substring(0, Math.Min(text.Length, 1200));
             CurrentPrompt = res.Speaker.SpeakAsync(spoken);
             Phase("speaking", spoken); Emit(new { type = "state", phase = "speaking" });
             return true;
@@ -1769,6 +1813,92 @@ public static class QuasnoozeCompanion {
         catch (UnauthorizedAccessException) { Phase("ready - voice unavailable", text); }
         catch (ExternalException) { Phase("ready - voice unavailable", text); }
         return false;
+    }
+    // Loopback TTS (#455): synthesize through the selected local sidecar
+    // (Piper POST /tts, Kokoro POST /v1/audio/speech — both return WAV) and
+    // play locally. Any failure is a clear, recoverable error: the prompt is
+    // reported unavailable and listening resumes — speech is NEVER silently
+    // substituted with a different engine.
+    static bool SpeakLoopback(string spoken) {
+        if (!IsLoopbackEndpoint(SelectedTtsEndpoint)) {
+            LoopbackTtsUnavailable("no loopback endpoint is configured for the selected voice engine");
+            return false;
+        }
+        object token = new object();
+        LoopbackPlaybackToken = token;
+        Phase("speaking", spoken); Emit(new { type = "state", phase = "speaking" });
+        Task.Run(() => {
+            string error = null;
+            SoundPlayer player = null;
+            try {
+                byte[] wav = FetchLoopbackWav(spoken);
+                if (!Object.ReferenceEquals(LoopbackPlaybackToken, token)) return;
+                player = new SoundPlayer(new MemoryStream(wav));
+                LoopbackPlayer = player;
+                player.PlaySync();
+            } catch (Exception e) { error = e.Message; }
+            finally { if (player != null) { try { player.Dispose(); } catch (Exception) { } } }
+            Post(() => {
+                if (!Object.ReferenceEquals(LoopbackPlaybackToken, token)) return;
+                LoopbackPlaybackToken = null; LoopbackPlayer = null;
+                if (error != null) LoopbackTtsUnavailable(error);
+                if (WantWake && !Working) StartRecognition(FollowUps);
+            });
+        });
+        return true;
+    }
+    static void LoopbackTtsUnavailable(string detail) {
+        string reason = "Selected voice engine " + SelectedTts + " is unavailable (" + detail + "). Nothing was substituted; check the local voice server, then try again.";
+        Phase("ready - voice unavailable", reason);
+        Emit(new { type = "error", op = "speaking", message = reason });
+    }
+    static byte[] FetchLoopbackWav(string spoken) {
+        string url = SelectedTtsEndpoint.TrimEnd('/');
+        string payload;
+        if (SelectedTts == "kokoro") {
+            url += "/v1/audio/speech";
+            payload = "{\"model\":\"kokoro\",\"input\":" + JsonEscape(spoken) + ",\"voice\":\"af_heart\",\"response_format\":\"wav\"}";
+        } else {
+            url += "/tts";
+            payload = "{\"text\":" + JsonEscape(spoken) + "}";
+        }
+        var req = (HttpWebRequest)WebRequest.Create(url);
+        req.Method = "POST";
+        req.ContentType = "application/json";
+        req.Timeout = 10000;
+        req.ReadWriteTimeout = 10000;
+        byte[] body = Encoding.UTF8.GetBytes(payload);
+        req.ContentLength = body.Length;
+        using (var stream = req.GetRequestStream()) stream.Write(body, 0, body.Length);
+        using (var resp = (HttpWebResponse)req.GetResponse()) {
+            if ((int)resp.StatusCode < 200 || (int)resp.StatusCode >= 300) throw new InvalidOperationException("voice engine returned HTTP " + (int)resp.StatusCode);
+            using (var ms = new MemoryStream()) {
+                resp.GetResponseStream().CopyTo(ms);
+                return ms.ToArray();
+            }
+        }
+    }
+    static string JsonEscape(string value) {
+        var sb = new StringBuilder();
+        sb.Append('"');
+        foreach (char ch in value) {
+            if (ch == '"') sb.Append("\\\"");
+            else if (ch == '\\') sb.Append("\\\\");
+            else if (ch == '\n') sb.Append("\\n");
+            else if (ch == '\r') sb.Append("\\r");
+            else if (ch == '\t') sb.Append("\\t");
+            else if (ch < 0x20) sb.Append("\\u" + ((int)ch).ToString("x4"));
+            else sb.Append(ch);
+        }
+        sb.Append('"');
+        return sb.ToString();
+    }
+    // Pure endpoint policy shared by selection and synthesis: loopback
+    // HTTP(S) only, bounded length, never credentials in the URI.
+    static bool IsLoopbackEndpoint(string url) {
+        Uri uri;
+        return !String.IsNullOrEmpty(url) && url.Length <= 500 && Uri.TryCreate(url, UriKind.Absolute, out uri)
+            && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps) && uri.IsLoopback && String.IsNullOrEmpty(uri.UserInfo);
     }
     static void Reply(string text, bool speak) {
         Working = false; Approval = ""; Allow.Visible = Deny.Visible = false;
@@ -2559,6 +2689,8 @@ public static class QuasnoozeCompanion {
         if (!ValidHttps("https://example.com/") || ValidHttps("javascript:alert(1)") || ValidHttps("https://user:pass@example.com/") || ValidHttps("file:///C:/Windows")) throw new Exception("URL policy regression");
         if (!string.Equals(DesktopContractVersion, "1", StringComparison.Ordinal)) throw new Exception("Desktop contract version drift; mirror src/desktop-contract.js.");
         if (!IsKnownDesktopOp("speaking") || !IsKnownDesktopOp("abort_type") || IsKnownDesktopOp("bogus-op")) throw new Exception("Desktop op registry regression");
+        if (PickCultureName(new[] { "en-US", "ta-IN" }, "ta") != "ta-IN" || PickCultureName(new[] { "en-IN", "en-US" }, "hi") != "en-IN" || PickCultureName(new[] { "fr-FR" }, "en-IN") != null) throw new Exception("Recognizer culture selection regression");
+        if (!IsLoopbackEndpoint("http://127.0.0.1:5000") || !IsLoopbackEndpoint("http://localhost:43121") || IsLoopbackEndpoint("http://example.com:5000") || IsLoopbackEndpoint("http://0.0.0.0:5000") || IsLoopbackEndpoint("http://user@127.0.0.1:5000") || IsLoopbackEndpoint("")) throw new Exception("Loopback endpoint policy regression");
         if (!QuasnoozeWindows.ValidAppKey("spotify") || !QuasnoozeWindows.ValidAppKey("my app 2")) throw new InvalidOperationException("App-name policy rejected a plain name");
         if (QuasnoozeWindows.ValidAppKey("") || QuasnoozeWindows.ValidAppKey("note; echo x") || QuasnoozeWindows.ValidAppKey("../outside") || QuasnoozeWindows.ValidAppKey("sub\\app") || QuasnoozeWindows.ValidAppKey(new string('a', 61))) throw new InvalidOperationException("App-name policy accepted a path or shell string");
         // Microphone conversion math (pure; no device opened): stereo PCM16 at
@@ -2654,7 +2786,7 @@ public static class QuasnoozeCompanion {
         conversation.Click += (s, e) => {
             if (!FollowUps && !Confirm("Enable conversational follow-ups? After each spoken answer, Quasnooze will wait up to 12 seconds for one more instruction without another wake phrase, then return to wake mode on silence. A spoken utterance can last longer than that initial-silence window. Nearby speech can trigger actions; sensitive actions still require approval. Mute stops listening. This does not enable the microphone by itself.")) return;
             FollowUps = !FollowUps; conversation.Checked = FollowUps;
-            if (!FollowUps && WantWake && !Working && CurrentPrompt == null) StartRecognition(false);
+            if (!FollowUps && WantWake && !Working && !SpeakingNow) StartRecognition(false);
         };
         menu.Items.Add(conversation);
         menu.Items.Add("Command deck", null, (s, e) => ShowChat());
