@@ -1550,7 +1550,7 @@ public static class QuasnoozeCompanion {
                 QuasnoozeMicCapture.Session micSession = null;
                 try {
                     micSession = QuasnoozeMicCapture.Start(SelectedMicId);
-                    rec.SetInputToAudioStream(micSession.Stream, new SpeechAudioFormatInfo(16000, AudioBitsPerSample.Sixteen, AudioChannel.Mono));
+                    rec.SetInputToAudioStream(micSession.Stream, new System.Speech.AudioFormat.SpeechAudioFormatInfo(16000, System.Speech.AudioFormat.AudioBitsPerSample.Sixteen, System.Speech.AudioFormat.AudioChannel.Mono));
                     ActiveMic = micSession;
                     usedSelectedMic = true;
                 } catch (Exception) {
