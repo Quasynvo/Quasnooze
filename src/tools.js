@@ -2045,6 +2045,31 @@ async function resolveUniqueWindow(desktop, name, verb) {
   return { windows, target: match.matches[0] };
 }
 
+/**
+ * Source reference for a document hit, shared by the search tool and the
+ * voice document session (issue #193) so a passage is cited identically on
+ * screen and in speech. Filenames are attacker-controlled too: keep
+ * references on one line and prevent a filename from escaping Markdown or
+ * source tags. Extracted files (PDF/DOCX) use text-line numbers.
+ */
+export function documentSourceRef(hit) {
+  const safePath = hit.path.replace(/[\u0000-\u001f\u007f<>\[\]`#%]/g, (c) => encodeURIComponent(c));
+  return `${safePath}#${hit.extracted ? "text-" : ""}L${hit.start}-L${hit.end}`;
+}
+
+/**
+ * Register one document hit in a turn source registry. Returns { id, ref };
+ * id is null when the registry is full — callers must not cite the passage
+ * in that case. The content hash is the version, so re-registering the same
+ * ref after an edit yields a fresh source instead of a stale citation.
+ */
+export function registerDocumentHit(sources, hit) {
+  const ref = documentSourceRef(hit);
+  const version = createHash("sha256").update(hit.text).digest("hex");
+  const id = addSource(sources, { kind: "file", title: ref, ref, snippet: hit.text, version });
+  return { id, ref };
+}
+
 export const TOOLS = [
   {
     name: "shell",
@@ -2523,17 +2548,13 @@ export const TOOLS = [
       let omitted = 0, used = 0;
       const outputLimit = Number.isFinite(ctx.toolOutputLimit) ? Math.max(0, ctx.toolOutputLimit - 1000) : 9500;
       for (const hit of result.hits) {
-        // Filenames are attacker-controlled too: keep source references on one
-        // line and prevent a filename from escaping Markdown or source tags.
-        const safePath = hit.path.replace(/[\u0000-\u001f\u007f<>\[\]`#%]/g, (c) => encodeURIComponent(c));
-        const ref = `${safePath}#${hit.extracted ? "text-" : ""}L${hit.start}-L${hit.end}`;
+        const ref = documentSourceRef(hit);
         const text = hit.text.replace(/<\/?untrusted-source\s*>/gi, (tag) => tag.replace(/</g, "&lt;"));
         const passage = `${ref} (cite as [00])\n${text}`;
         // The agent caps each tool result at 12,000 chars. Do not register
         // evidence that would predictably be cut off before the model sees it.
         if (used + passage.length + 2 > Math.min(9500, outputLimit)) { omitted++; continue; }
-        const version = createHash("sha256").update(hit.text).digest("hex");
-        const id = addSource(ctx.sources, { kind: "file", title: ref, ref, snippet: hit.text, version });
+        const { id } = registerDocumentHit(ctx.sources, hit);
         if (!id) { omitted++; continue; }
         passages.push(`${ref} (cite as [${id}])\n${text}`);
         used += passage.length + 2;
