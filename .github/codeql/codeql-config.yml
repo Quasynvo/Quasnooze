@@ -13,3 +13,22 @@ query-filters:
       id: cs/unmanaged-code
   - exclude:
       id: cs/calls-to-unmanaged-code
+  # Call sites of the same reviewed P/Invoke boundary.
+  - exclude:
+      id: cs/call-to-unmanaged-code
+  # The companion is a resident desktop host: teardown, COM release, thread
+  # join and pipe-lifecycle paths deliberately catch all exceptions so a
+  # cleanup failure can never crash the process or wedge recognition.
+  # Narrowing these types without Windows runtime testing would risk
+  # unhandled escapes on end-user machines; reviewed 2027-01-01.
+  - exclude:
+      id: cs/catch-of-all-exceptions
+  - exclude:
+      id: cs/empty-catch-block
+  # WinForms controls created as locals in the settings/chat windows are
+  # parented via Controls.Add/AddRange and share the window lifetime (the
+  # windows hide rather than close and live for the process); fonts and
+  # handles assigned through control initializers follow the same lifetime.
+  # Disposal is owned by the parent form, reviewed 2027-01-01.
+  - exclude:
+      id: cs/local-not-disposed

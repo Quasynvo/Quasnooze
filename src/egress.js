@@ -36,8 +36,6 @@ export function hostOf(url) {
   try { return new URL(url).host; } catch { return "(invalid URL)"; }
 }
 
-const whenConfigured = (condition) => condition;
-
 /**
  * Build the egress inventory for a config/env pair.
  * Row shape: { id, destination, what, when, active, offSwitch }

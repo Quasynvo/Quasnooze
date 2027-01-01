@@ -24,7 +24,7 @@ import { searchDocuments } from "./documents.js";
 import { addSource } from "./sources.js";
 import { createProvenance, renderUntrustedContent } from "./provenance.js";
 import {
-  remember, correctMemory, loadMemory, forget, loadTasks, saveTask, deleteTask, searchSessions,
+  remember, correctMemory, loadMemory, forget, loadTasks, saveTask, searchSessions,
   addReminder, loadReminders, updateReminder, pendingReminders, removeReminder,
   loadFileJournal, appendFileJournal, updateFileJournalEntry,
 } from "./store.js";
