@@ -138,8 +138,10 @@ function stopProcess(child) {
     assert.ok(result?.lhr, 'Lighthouse returned no result');
     const { lhr, report } = result;
     const [jsonReport, htmlReport] = Array.isArray(report) ? report : [JSON.stringify(lhr), report];
-    await fs.writeFile(path.join(SHOT_DIR, 'lighthouse-challenge.report.json'), jsonReport);
-    if (htmlReport) await fs.writeFile(path.join(SHOT_DIR, 'lighthouse-challenge.report.html'), htmlReport);
+    // mkdtemp gives a private, unpredictable report dir (and a CodeQL-safe sink).
+    const reportDir = await fs.mkdtemp(path.join(SHOT_DIR, 'lighthouse-'));
+    await fs.writeFile(path.join(reportDir, 'challenge.report.json'), jsonReport);
+    if (htmlReport) await fs.writeFile(path.join(reportDir, 'challenge.report.html'), htmlReport);
 
     const failures = [];
     for (const id of CATEGORIES) {
@@ -154,7 +156,7 @@ function stopProcess(child) {
       process.exitCode = 1;
       return;
     }
-    console.log(`challenge Lighthouse measurement complete (all categories >= ${MIN_SCORE * 100}; reports in ${SHOT_DIR})`);
+    console.log(`challenge Lighthouse measurement complete (all categories >= ${MIN_SCORE * 100}; reports in ${reportDir})`);
   } catch (err) {
     console.log(`::error title=challenge-lighthouse::${String(err?.message || err).replace(/%/g, '%25').replace(/\n/g, '%0A').slice(0, 900)}`);
     throw err;
