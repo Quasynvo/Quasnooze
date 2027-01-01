@@ -23,9 +23,14 @@ README.md or docs/RESULTS.md has drifted from what the repo actually measures.
    `http://localhost:7777` with the mock brain; the release workflow repeats
    this as a smoke test.
 5. **Tag and push.** `git tag v1.2.3 && git push origin v1.2.3`. The workflow
-   verifies, creates the GitHub release, and publishes to npm only when
-   `NPM_TOKEN` is configured in the repository secrets (skipped otherwise —
-   a missing token is not a failure).
+   verifies, builds the Windows assets, creates the GitHub release, and
+   publishes to npm through **trusted publishing (OIDC)**. There is no
+   `NPM_TOKEN` secret: the npm trusted publisher is configured for
+   `Quasynvo/Quasnooze` and `.github/workflows/release.yml`, and the
+   `NPM_PUBLISH` repository variable gates the publish job. A disabled
+   `NPM_PUBLISH` skips the publish step; if it is enabled but the trusted
+   publisher is misconfigured, the job fails rather than falling back to a
+   long-lived token.
 
 ## What the release notes must keep saying
 
@@ -37,9 +42,12 @@ README.md or docs/RESULTS.md has drifted from what the repo actually measures.
 - zero runtime dependencies is a release invariant — `npm publish` of a tree
   with a `dependencies` entry fails review.
 
-## First release (v1.0.0)
+## v1.0.0 (released)
 
-The first release ships the current package as-is: install (`npx
+v1.0.0 is the first tagged release. It ships the package as-is: install (`npx
 @quasynvo/quasnooze demo` or clone + `npm run setup`), the web panel, CLI,
 channels, voice engine and the permission-first control plane — plus the
 skill compiler (`docs/SKILLS.md`) and the Bench (`npm run bench:check`).
+The release also carries the Windows installer, portable zip, `SHA256SUMS.txt`
+and `build-manifest.json`; the build is unsigned and clean-machine install
+acceptance is still tracked in #454.
