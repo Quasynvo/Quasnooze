@@ -133,7 +133,7 @@ export function modeProblem(stat, platform = process.platform) {
  * `maxBytes` is passed in rather than read from LIMITS so the enablement record
  * and the manifests can have different ceilings.
  */
-function readSmallFile(file, maxBytes) {
+export function readSmallFile(file, maxBytes) {
   let fd;
   try {
     fd = openSync(file, FS.O_RDONLY | (FS.O_NOFOLLOW ?? 0));
