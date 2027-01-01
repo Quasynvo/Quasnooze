@@ -378,11 +378,14 @@ const QUASNOOZE_MARK = '<img src="/brand/voice-engine.svg" width="28" height="28
 </script>
 <script type="module">
 const $ = (id) => document.getElementById(id);
+const safeSessionGet = (k) => {
+  try { return window.sessionStorage ? window.sessionStorage.getItem(k) : null; } catch { return null; }
+};
 const initialSessionParam = new URLSearchParams(location.search).get("session");
 const store = {
   sessionId: initialSessionParam || localStorage.getItem("pinch.session") || "web-main",
   speak: localStorage.getItem("pinch.speak") === "1",
-  key: new URLSearchParams(location.search).get("key") || sessionStorage.getItem("pinch.desktop.key") || localStorage.getItem("pinch.key") || "",
+  key: new URLSearchParams(location.search).get("key") || safeSessionGet("pinch.desktop.key") || localStorage.getItem("pinch.key") || "",
 };
 if (store.key) localStorage.setItem("pinch.key", store.key);
 
