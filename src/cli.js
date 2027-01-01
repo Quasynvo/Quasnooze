@@ -50,16 +50,18 @@ without asking: there is nobody to repair with.`;
  * *compiled* skills, which are executable memory. These subcommands manage
  * *instruction* skills, which are notes. They share a noun and nothing else, so
  * the executable verbs keep their names and the instruction verbs are additive
- * and non-destructive: `ls`, `show`, `enable`, `disable`, `scan`, `test`,
- * `example`, `tasks`.
+ * and non-destructive: `ls`, `show`, `import`, `enable`, `disable`, `scan`,
+ * `test`, `example`, `tasks`.
  *
  * Nothing here executes a skill. `scan` reads, `enable` records a digest,
- * `disable` deletes a record, `test` prints what a turn would load. An install
- * subcommand does not exist — there is no marketplace to install from, and a
- * path that could fetch one is a path this feature does not have.
+ * `disable` deletes a record, `test` prints what a turn would load. `import`
+ * converts a local SKILL.md and never enables it. Nothing fetches: there is no
+ * marketplace, and a path that could reach one is a path this feature lacks.
  */
 const INSTRUCTION_USAGE = `quasnooze skills ls [--json]        instruction skills in the trusted directory, and their state
 quasnooze skills show <id>           one manifest, its digest, and what enabled it
+quasnooze skills import <SKILL.md|folder> --task <task> [--trigger <phrase>]...
+                                     copy a local agentskills.io skill in, NOT enabled
 quasnooze skills enable <id>         approve this CONTENT (bound to its sha256)
 quasnooze skills disable <id>        revoke; the file stays on disk
 quasnooze skills scan                every refusal, with the file and the reason
@@ -193,6 +195,30 @@ async function runInstructionSkillsCli(sub, name, args) {
     }
     return;
   }
+  if (sub === "import") {
+    if (!requireDir()) return;
+    const { importSkillMd } = await import("./skills/skillmd.js");
+    let source = null;
+    let task = null;
+    const triggers = [];
+    try {
+      for (let i = 0; i < argv.length; i++) {
+        if (argv[i] === "--task") task = argv[++i];
+        else if (argv[i] === "--trigger") triggers.push(argv[++i]);
+        else if (argv[i].startsWith("--") || source) throw new Error(`unexpected argument ${JSON.stringify(argv[i])}`);
+        else source = argv[i];
+      }
+      if (!source || !task) throw new Error("usage: quasnooze skills import <SKILL.md|folder> --task <task> [--trigger <phrase>]");
+      const result = importSkillMd(source, { task, triggers, dir: report.dir });
+      for (const warning of result.warnings) console.log(C.gold(`  note: ${warning}`));
+      console.log(`imported ${result.id} → ${result.file} ${C.dim("(not enabled)")}`);
+      console.log(C.dim(`read it with \`quasnooze skills show ${result.id}\`, then \`quasnooze skills enable ${result.id}\``));
+    } catch (err) {
+      console.error(C.red(`skills: ${err.message}`));
+      process.exitCode = 1;
+    }
+    return;
+  }
   if (sub === "fixtures") {
     // The routing decision this feature makes is the one thing an owner cannot
     // see by reading a manifest: does *this* sentence select *that* skill? Nine
@@ -252,11 +278,10 @@ async function runSkillsCli(args) {
     console.log(`\n${INSTRUCTION_USAGE}`);
     return;
   }
-  // `create` is deliberately absent: nothing here writes a manifest. The owner
-  // writes the file (or `example >`), reads it, then enables it by digest. An
-  // install/import subcommand does not exist — there is no marketplace to
-  // fetch from and no path in this build that could reach one.
-  const INSTRUCTION_SUBCOMMANDS = new Set(["ls", "list", "show", "enable", "disable", "scan", "test", "fixtures", "tasks", "example"]);
+  // `create` and `install` are deliberately absent: there is no marketplace to
+  // fetch from. `import` reads a local file the owner names and writes a
+  // manifest that stays off until the owner reads it and enables it by digest.
+  const INSTRUCTION_SUBCOMMANDS = new Set(["ls", "list", "show", "enable", "disable", "scan", "test", "import", "fixtures", "tasks", "example"]);
   // `show` exists in both worlds: an instruction id is lowercase-and-dashes and
   // so is a compiled skill name, so `show` means the compiled skill when a file
   // of that name exists and the instruction skill otherwise. The registry the

@@ -214,8 +214,32 @@ to its manifests, for the same reason: an approval is of a document, not of a
 path.
 
 `disable` deletes the record and keeps the file. There is no `install`, no
-`fetch`, no marketplace, and no import — a path that could pull a file from
-somewhere would undo every other guarantee on this page.
+`fetch` and no marketplace — nothing here can pull a file from somewhere else.
+
+## Importing an agentskills.io `SKILL.md`
+
+```bash
+quasnooze skills import ./my-skill --task review --trigger "look at my diff"
+```
+
+The source is a local file or folder, and `QUASNOOZE_SKILLS_DIR` must already exist. The result is a normal instruction
+manifest that is **not enabled**: read it with `skills show`, then `enable` it.
+Treat the text as untrusted; validation cannot tell good advice from bad.
+
+| `SKILL.md` | manifest |
+| --- | --- |
+| `name` | `id` and `name` |
+| `description` | `description`, shortened to 400 characters |
+| body | `instructions` (refused over 2000 characters, never cut) |
+| (none) | `when.task` from `--task`, `when.triggers` from `--trigger` |
+| (none) | `version` is `1.0.0` |
+| `license`, `compatibility`, `metadata` | not carried over |
+| `allowed-tools`, unknown fields | the import is refused |
+
+Linked resources are not copied, and a link that leaves the skill folder refuses
+the import. Frontmatter is read by a small YAML subset (plain, quoted and block
+strings, plus a flat `metadata` map); anything else is refused. An existing skill
+is never overwritten.
 
 ## How a turn decides
 
