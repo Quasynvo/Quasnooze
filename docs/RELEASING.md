@@ -78,7 +78,7 @@ offline from the extracted tree.
 (`permissions: contents: read`) after `verify` passes. It builds and
 checksum-verifies:
 
-- `Quasnooze-Setup-<version>-win-x64.exe` — unsigned Alpha installer (SmartScreen may warn)
+- `Quasnooze-Setup-<version>-win-x64.exe` — Alpha installer (Authenticode-signed when the signing secrets below are configured; otherwise unsigned and SmartScreen may warn)
 - `Quasnooze-Portable-<version>-win-x64.zip` — portable Windows x64 archive
 - `SHA256SUMS.txt` — LF-delimited SHA-256 checksums for all assets
 - `build-manifest.json` — commit SHA, bundled Node version, and signing status
@@ -86,6 +86,47 @@ checksum-verifies:
 The `release` job downloads those artifacts from the same workflow run,
 runs `sha256sum -c SHA256SUMS.txt` before uploading, and attaches them to
 the GitHub Release (using `--clobber` if the release already exists).
+
+### Code signing (optional, secret-gated)
+
+Signing is wired but **off until a maintainer configures a certificate** —
+absent secrets keep today's unsigned Alpha bit-for-bit. To sign release
+installers, add two repository secrets:
+
+- `WINDOWS_SIGNING_PFX_BASE64` — the code-signing certificate (.pfx),
+  base64-encoded (`[Convert]::ToBase64String([IO.File]::ReadAllBytes('cert.pfx'))`
+  in PowerShell).
+- `WINDOWS_SIGNING_PFX_PASSWORD` — its password (omit only the secret if the
+  .pfx has none).
+
+With them set, `scripts/build-windows-installer.ps1` signs the Setup exe with
+signtool (SHA-256 + RFC 3161 timestamp), verifies the Authenticode signature
+before recording anything, and only then computes the size, SHA-256,
+`SHA256SUMS.txt` and `build-manifest.json` (`signed: true`) — so the
+checksums always describe the exact bytes that ship. The release notes read
+the manifest and say "signed" only when it does. Without a reachable
+signtool the build fails loudly instead of silently publishing unsigned.
+A fresh certificate still trips SmartScreen until its reputation builds;
+that is a property of the certificate, not of this pipeline.
+
+### Minimum hardware (Windows installer)
+
+- **OS:** Windows 10 (version 1809 or later) or Windows 11, **64-bit** only.
+  The installer is `win-x64` and bundles a 64-bit Node runtime; 32-bit
+  Windows is not supported.
+- **CPU / RAM:** any modern x64 dual-core with 4 GB RAM runs the base app
+  and panel comfortably. Local AI models and optional voice engines carry
+  their own per-engine requirements (see the frozen `requirements` on each
+  engine in `src/voice/providers.js`, summarised in docs/VOICE.md) — those
+  are downloads the user installs separately, not part of the base install.
+- **Disk:** the installed app (bundled Node runtime included) is a few
+  hundred MB; the exact per-release figure is `installerSizeBytes` in that
+  release's `build-manifest.json`. Leave a few GB free if you plan to
+  install local models/engines afterwards.
+- **GPU:** not required for the base app or the built-in System.Speech
+  voice; some optional engines can use one (per-engine requirements above).
+- **Microphone:** only for voice features. Text mode installs and runs
+  without one.
 
 ### Backfilling assets on an existing release
 

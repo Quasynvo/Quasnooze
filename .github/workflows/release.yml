@@ -124,6 +124,13 @@ jobs:
 
       - name: Build Windows installer, portable zip & SHA256SUMS.txt
         shell: powershell
+        env:
+          # Optional Authenticode signing (#454): when the WINDOWS_SIGNING_*
+          # secrets are configured the build signs + verifies the installer
+          # before checksums/manifest are recorded; absent secrets keep the
+          # unsigned Alpha exactly as before. See docs/RELEASING.md.
+          QUASNOOZE_SIGN_PFX_BASE64: ${{ secrets.WINDOWS_SIGNING_PFX_BASE64 }}
+          QUASNOOZE_SIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PFX_PASSWORD }}
         run: |
           $ErrorActionPreference = 'Stop'
           $appVersion = $env:RELEASE_TAG -replace '^v', ''
@@ -213,6 +220,15 @@ jobs:
           for f in "${ASSETS[@]}"; do
             test -f "$f"
           done
+          # Signing state comes from the manifest the build produced — the
+          # notes must never claim "signed" the workflow did not verify.
+          if grep -q '"signed": true' release-assets/build-manifest.json; then
+            SIGNING_LABEL="Signed Alpha / Engineering Preview"
+            INSTALLER_NOTE='Windows x64 installer (Authenticode-signed; SmartScreen reputation builds over time)'
+          else
+            SIGNING_LABEL="Unsigned Alpha / Engineering Preview"
+            INSTALLER_NOTE='Windows x64 installer (unsigned; Windows SmartScreen may warn)'
+          fi
           if gh release view "$TAG_NAME" >/dev/null 2>&1; then
             gh release upload "$TAG_NAME" "${ASSETS[@]}" --clobber
           elif [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
@@ -222,7 +238,7 @@ jobs:
             gh release create "$TAG_NAME" "${ASSETS[@]}" \
               --title "Quasnooze $TAG_NAME" \
               --generate-notes \
-              --notes $'\n\n---\n### Windows Downloads (Unsigned Alpha / Engineering Preview)\n- `Quasnooze-Setup-'"${VERSION}"'-win-x64.exe` — Windows x64 installer (unsigned; Windows SmartScreen may warn)\n- `Quasnooze-Portable-'"${VERSION}"'-win-x64.zip` — Portable x64 archive (no install required)\n- `SHA256SUMS.txt` — Verify with `Get-FileHash -Algorithm SHA256` (Windows) or `sha256sum -c SHA256SUMS.txt` (Linux/macOS)\n- `build-manifest.json` — Build provenance and commit metadata\n\n> Status: `ENGINEERING_PREVIEW` (`productionReady: false`). Physical Windows microphone validation remains `not run`.'
+              --notes $'\n\n---\n### Windows Downloads ('"${SIGNING_LABEL}"')\n- `Quasnooze-Setup-'"${VERSION}"'-win-x64.exe` — '"${INSTALLER_NOTE}"'\n- `Quasnooze-Portable-'"${VERSION}"'-win-x64.zip` — Portable x64 archive (no install required)\n- `SHA256SUMS.txt` — Verify with `Get-FileHash -Algorithm SHA256` (Windows) or `sha256sum -c SHA256SUMS.txt` (Linux/macOS)\n- `build-manifest.json` — Build provenance and commit metadata (including the signing status)\n\n> Status: `ENGINEERING_PREVIEW` (`productionReady: false`). Physical Windows microphone validation remains `not run`.'
           fi
 
   npm:

@@ -2,10 +2,11 @@ name: Windows Alpha Installer
 
 # Builds, verifies, installs, tests a SAME-SOURCE version-transition simulation
 # (0.9.0 -> current, both built from this commit) plus versioned historical v0
-# schema fixtures, missing-file repair, /documents.html & /organize.html serving,
-# uninstall preserving data, build-matched SHA/commit provenance JSON, and uploads
-# downloadable artifacts. Genuine historical binary upgrade remains PENDING until
-# an earlier immutable release artifact exists. NEVER publishes a public release.
+# schema fixtures, missing-file repair, current -> 0.9.0 rollback,
+# /documents.html & /organize.html serving, uninstall preserving data,
+# build-matched SHA/commit provenance JSON, and uploads downloadable artifacts.
+# Genuine historical binary upgrade remains PENDING until an earlier immutable
+# release artifact exists. NEVER publishes a public release.
 
 on:
   pull_request:
@@ -259,6 +260,31 @@ jobs:
           & $installedExe --stop | Out-Null
           Start-Sleep -Seconds 2
 
+          # 5b. Rollback: downgrade current -> previous (0.9.0) over the same
+          # install must keep user data intact and launch clean (#454:
+          # update AND rollback are release test cases, not just upgrade).
+          $tDown = [Diagnostics.Stopwatch]::StartNew()
+          $pDown = Start-Process -FilePath $prevInstaller -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=`"$installDir`"") -Wait -PassThru
+          $tDown.Stop()
+          if ($pDown.ExitCode -ne 0) { throw "Rollback (downgrade to 0.9.0) installer exited $($pDown.ExitCode)" }
+          $appDown = Start-Process -FilePath $installedExe -ArgumentList @("--no-browser", "--port", "$port") -PassThru
+          $readyD = $false
+          for ($i = 0; $i -lt 80; $i++) {
+            Start-Sleep -Milliseconds 250
+            try {
+              $hd = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/health" -TimeoutSec 2
+              if ($hd.ok -eq $true) { $readyD = $true; break }
+            } catch {}
+          }
+          if (-not $readyD) { throw "Rolled-back app failed to start on /api/health." }
+          $dTasks = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/tasks"
+          if (-not ($dTasks | Where-Object { $_.id -eq "task-v0-1" })) { throw "ROLLBACK LOST historical task fixture!" }
+          $dMem = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/memory"
+          if (-not ($dMem.facts | Where-Object { $_.text -like "*Legacy preference*" })) { throw "ROLLBACK LOST historical memory fixture!" }
+          & $installedExe --stop | Out-Null
+          Start-Sleep -Seconds 2
+          Write-Host "ROLLBACK PASSED (current -> 0.9.0 same-source downgrade kept user data; app relaunched healthy)"
+
           # 5. Clean uninstall preserving user data (/KEEPDATA=1)
           $uProc = Start-Process -FilePath $uninstaller -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/KEEPDATA=1") -Wait -PassThru
           if ($uProc.ExitCode -ne 0) { throw "Uninstaller exited with code $($uProc.ExitCode)" }
@@ -285,7 +311,7 @@ jobs:
             installerSizeBytes = $manifest.installerSizeBytes
             installerSizeMb = [math]::Round($manifest.installerSizeBytes / 1MB, 2)
             installerSha256 = $manifest.installerSha256
-            signed = $false
+            signed = $manifest.signed
             bundledNodeVersion = $manifest.bundledNodeVersion
             installedSizeBytes = $installedBytes
             installedSizeMb = [math]::Round($installedBytes / 1MB, 2)
@@ -300,6 +326,7 @@ jobs:
               sameSourceVersionTransition = "PASSED (SIMULATED_SAME_SOURCE_TRANSITION: 0.9.0 -> $($manifest.appVersion), all 6 stores preserved; NOT a historical release)"
               historicalDataFixtures = "PASSED (6/6 v0 schema fixtures loaded on installed binary)"
               historicalUpgradeValidation = "PENDING_NO_HISTORICAL_RELEASE"
+              rollback = "PASSED (current -> 0.9.0 same-source downgrade; user data preserved, app relaunched healthy)"
               sameVersionRepair = "PASSED (missing public\documents.html restored)"
               uninstall = "PASSED (program removed, all 6 data stores preserved)"
               physicalWindowsLaptop = "PHYSICAL WINDOWS TEST NOT RUN"
@@ -307,6 +334,7 @@ jobs:
             metrics = [ordered]@{
               previousInstallDurationMs = $tPrev.ElapsedMilliseconds
               upgradeInstallDurationMs = $tUpgrade.ElapsedMilliseconds
+              rollbackInstallDurationMs = $tDown.ElapsedMilliseconds
               coldStartupToHealthMs = $tCold.ElapsedMilliseconds
               warmRestartToHealthMs = $tWarm.ElapsedMilliseconds
               deterministicTaskCreateMs = $tCmd.ElapsedMilliseconds
