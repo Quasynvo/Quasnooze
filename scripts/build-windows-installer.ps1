@@ -158,6 +158,7 @@ Write-Host ("Staged files: {0}, size: {1:N2} MB" -f $stageFiles.Count, ($stageBy
 $installerPath = $null
 $installerSizeBytes = 0
 $installerSha256 = $null
+$signed = $false
 
 if (-not $SkipInstaller) {
     # Locate Inno Setup 6 (ISCC.exe)
@@ -179,6 +180,45 @@ if (-not $SkipInstaller) {
     $expectedExe = Join-Path $outAbs "Quasnooze-Setup-$appVersion-win-x64.exe"
     if (-not (Test-Path -LiteralPath $expectedExe)) { throw "Expected installer missing at $expectedExe" }
     $installerPath = $expectedExe
+
+    # Optional Authenticode signing (#454): runs only when the maintainer has
+    # configured the WINDOWS_SIGNING_PFX_BASE64 (+ optional _PASSWORD)
+    # secrets. Without them the build stays bit-for-bit today's unsigned
+    # Alpha. Signing happens BEFORE the size/hash/manifest below are
+    # recorded, so SHA256SUMS.txt and build-manifest.json always describe
+    # the exact bytes that ship.
+    if (-not [string]::IsNullOrWhiteSpace($env:QUASNOOZE_SIGN_PFX_BASE64)) {
+        $signtool = (Get-Command signtool.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue)
+        if (-not $signtool) {
+            $kits = Join-Path ${env:ProgramFiles(x86)} "Windows Kits\10\bin"
+            if (Test-Path -LiteralPath $kits) {
+                $signtool = Get-ChildItem -LiteralPath $kits -Directory -ErrorAction SilentlyContinue |
+                    Sort-Object Name -Descending |
+                    ForEach-Object { Join-Path $_.FullName "x64\signtool.exe" } |
+                    Where-Object { Test-Path -LiteralPath $_ } |
+                    Select-Object -First 1
+            }
+        }
+        if (-not $signtool) { throw "QUASNOOZE_SIGN_PFX_BASE64 is set but signtool.exe was not found (install the Windows SDK). Refusing to fall back to unsigned." }
+        $pfxPath = Join-Path $outAbs ".quasnooze-signing.pfx"
+        try {
+            [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:QUASNOOZE_SIGN_PFX_BASE64))
+            $signArgs = @('sign', '/fd', 'SHA256', '/f', $pfxPath, '/tr', 'http://timestamp.digicert.com', '/td', 'SHA256')
+            if (-not [string]::IsNullOrWhiteSpace($env:QUASNOOZE_SIGN_PFX_PASSWORD)) { $signArgs += @('/p', $env:QUASNOOZE_SIGN_PFX_PASSWORD) }
+            $signArgs += $installerPath
+            & $signtool @signArgs
+            if ($LASTEXITCODE -ne 0) { throw "signtool failed (exit $LASTEXITCODE)." }
+            $sig = Get-AuthenticodeSignature -LiteralPath $installerPath
+            if ($sig.Status -ne 'Valid') { throw "Post-sign verification failed: $($sig.Status) - $($sig.StatusMessage)" }
+            $signed = $true
+            Write-Host "Installer Authenticode-signed: $($sig.SignerCertificate.Subject)"
+        } finally {
+            if (Test-Path -LiteralPath $pfxPath) { Remove-Item -LiteralPath $pfxPath -Force }
+        }
+    } else {
+        Write-Host "No signing certificate configured (QUASNOOZE_SIGN_PFX_BASE64 unset); building unsigned Alpha installer."
+    }
+
     $installerSizeBytes = (Get-Item -LiteralPath $installerPath).Length
     $installerSha256 = (Get-FileHash -LiteralPath $installerPath -Algorithm SHA256).Hash.ToLowerInvariant()
 
@@ -197,8 +237,8 @@ $manifest = [ordered]@{
     appVersion = $appVersion
     gitCommitSha = $gitSha
     channel = "alpha"
-    signed = $false
-    signingNote = "Unsigned development Alpha build; no publisher certificate configured."
+    signed = $signed
+    signingNote = if ($signed) { "Authenticode-signed (SHA-256, RFC 3161 timestamp); verify with Get-AuthenticodeSignature or against SHA256SUMS.txt." } else { "Unsigned development Alpha build; no publisher certificate configured." }
     builtAt = (Get-Date).ToUniversalTime().ToString("o")
     osVersion = [System.Environment]::OSVersion.VersionString
     bundledNodeVersion = $bundledNodeVersion.Trim()
