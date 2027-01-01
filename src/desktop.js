@@ -120,8 +120,8 @@ export class DesktopRuntime {
     if (!this.bridge || !event || typeof event.text !== "string") return false;
     const text = event.text.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "").slice(0, 2000).trim();
     if (!text) return false;
-    const status = ["typed", "refused", "preview"].includes(event.status) ? event.status : "typed";
-    this.update({ lastDictation: { status, text: status === "typed" ? text.slice(0, 200) : "", detail: String(event.detail || "").slice(0, 240), at: Date.now() } });
+    const status = ["typed", "refused", "preview", "pasted", "cancelled"].includes(event.status) ? event.status : "typed";
+    this.update({ lastDictation: { status, text: status === "typed" || status === "pasted" ? text.slice(0, 200) : "", detail: String(event.detail || "").slice(0, 240), at: Date.now() } });
     return true;
   }
   update(patch) { Object.assign(this.state, patch); this.bridge?.send({ op: "state", ...patch }); }
