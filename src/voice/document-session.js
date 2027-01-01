@@ -79,7 +79,13 @@ function questionTerms(question) {
 
 /** Strip markup-ish residue passages may carry, for display and speech alike. */
 function stripTags(text) {
-  return String(text || "").replace(/<\/?[a-z][^>]*>/gi, "");
+  let out = String(text || "");
+  let prev;
+  do {
+    prev = out;
+    out = out.replace(/<\/?[a-z][^>]*>/gi, "");
+  } while (out !== prev);
+  return out;
 }
 
 /**
