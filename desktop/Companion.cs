@@ -480,6 +480,14 @@ public static class QuasnoozeWindows {
             map["explorer"] = Subpath(windows, "explorer.exe");
             map["file explorer"] = Subpath(windows, "explorer.exe");
         }
+        foreach (string pfRoot in new[] { Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86) }) {
+            if (String.IsNullOrEmpty(pfRoot)) continue;
+            string chrome = Subpath(Subpath(Subpath(pfRoot, "Google"), "Chrome"), "Application\\chrome.exe");
+            if (!File.Exists(chrome)) continue;
+            map["chrome"] = chrome;
+            map["google chrome"] = chrome;
+            break;
+        }
         return map;
     }
     // A launch key may only be a plain name: no path separators, no shell
@@ -1489,9 +1497,17 @@ public static class QuasnoozeCompanion {
     static bool ComputerUsed, ComputerSpoken;
     static IntPtr ComputerTarget;
     static AutomationElement ComputerField;
+    // Bare imperatives ("open Notepad", "search the web for cats") are commands
+    // even without the "computer" prefix: the chat-only lane cannot act, and
+    // an answer that pretends otherwise would be a lie. The deterministic
+    // router gets first claim on anything shaped like one of its verbs;
+    // questions (including anything ending in "?") stay with Q&A.
+    static readonly Regex CommandShaped = new Regex(@"^(?:please\s+)?(?:(?:open|launch|start|switch to|focus)\s+\S|scroll\s+(?:up|down)\b|(?:type|dictate)\s+(?!of\b)\S|search\s+(?:the web|google)\b|look up\b)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     static bool BeginComputer(string input, bool spoken, float confidence) {
         Match prefix = Regex.Match(input.Trim(), @"^computer\b[\s,:-]*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-        if (AiEnabled && !prefix.Success) return BeginAnswer(input, spoken, confidence);
+        string trimmed = input.Trim();
+        bool commandShaped = !trimmed.EndsWith("?") && CommandShaped.IsMatch(trimmed);
+        if (AiEnabled && !prefix.Success && !commandShaped) return BeginAnswer(input, spoken, confidence);
         if (!AiEnabled && (ComputerOnly == null || !ComputerOnly.Checked) &&
             (!prefix.Success || String.Equals(input.Trim(), "computer status", StringComparison.OrdinalIgnoreCase))) return false;
         if (Working || Approval.Length != 0 || !Connected) return true;
@@ -1556,6 +1572,14 @@ public static class QuasnoozeCompanion {
             var info = QuasnoozeWindows.Focus(Convert.ToString(matches[0]["handle"]));
             return Convert.ToBoolean(info["focused"]) && Equals(info["pid"], matches[0]["pid"])
                 ? "Switched windows." : "Windows did not confirm focus.";
+        }
+        if (action == "open_url") {
+            // The parser may only ever nominate the Google home page here; the
+            // exact string is re-checked so a forged request cannot open URLs.
+            if (value != "https://www.google.com/") throw new QuasnoozeWindows.OsFailure("CHANGED", "Only the Google home page can be opened this way.");
+            if (!current()) throw new QuasnoozeWindows.OsFailure("CHANGED", "Command expired.");
+            Process.Start(new ProcessStartInfo(value) { UseShellExecute = true });
+            return "Opened Google in your default browser.";
         }
         if (action == "search") {
             if (value.Length > 160 || !Confirm("Send this exact search to Google in your default browser?\nYour browser may be signed in. Deny if it contains private information.\n\n" + value))
@@ -2106,7 +2130,7 @@ public static class QuasnoozeCompanion {
         ComputerOnly.CheckedChanged += (s, e) => {
             if (Working || Approval.Length != 0) return;
             StopRecognition(); StopSpeech();
-            Phase(WantWake ? "armed" : "ready", ComputerOnly.Checked ? "Local commands only. Say help for examples. Web searches require permission." : "Assistant chat enabled. Say Computer help for local commands.");
+            Phase(WantWake ? "armed" : "ready", ComputerOnly.Checked ? "Local commands only. Say help for examples. Web searches require permission." : "Assistant chat enabled. Say help for local commands.");
             if (WantWake) StartRecognition(false);
         };
         Window.Controls.Add(ComputerOnly);

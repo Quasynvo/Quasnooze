@@ -28,7 +28,17 @@ test("single, bounded native commands", () => {
     ["Open Paint.", "launch", "Paint"], ["switch to Microsoft Edge", "focus", "Microsoft Edge"],
     ["please scroll Down", "scroll", "down"], ["type Hello!", "draft", "Hello!"],
     ["search the web for C# examples", "search", "C# examples"],
+    ["start Notepad", "launch", "Notepad"],
+    ["open Google", "open_url", "https://www.google.com/"],
+    ["open Google and search for cats", "search", "cats"],
+    ["search for cats on Google", "search", "cats"],
   ]) assert.deepEqual(parse(text), { action, value });
+});
+test("compound open-and-type names the two steps instead of pretending", () => {
+  const parsed = parse("open Notepad and type hello there");
+  assert.match(parsed.reason, /One step at a time/);
+  assert.match(parsed.reason, /open Notepad/);
+  assert.match(parsed.reason, /type hello there/);
 });
 test("unsupported or sensitive phrases never reach the host", async () => {
   let calls = 0;
