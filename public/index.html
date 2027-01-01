@@ -391,8 +391,12 @@ const QUASNOOZE_MARK = '<img src="/brand/voice-engine.svg" width="28" height="28
 </script>
 <script type="module">
 const $ = (id) => document.getElementById(id);
+const safeSessionGet = (k) => {
+  try { return window.sessionStorage ? window.sessionStorage.getItem(k) : null; } catch { return null; }
+};
+const initialSessionParam = new URLSearchParams(location.search).get("session");
 const store = {
-  sessionId: localStorage.getItem("pinch.session") || "web-main",
+  sessionId: initialSessionParam || localStorage.getItem("pinch.session") || "web-main",
   speak: localStorage.getItem("pinch.speak") === "1",
   key: new URLSearchParams(location.search).get("key") || sessionStorage.getItem("pinch.key") || localStorage.getItem("pinch.key") || "",
 };
@@ -2265,14 +2269,21 @@ async function openSession(id) {
   $("thread").innerHTML = "";
   try {
     const res = await fetch(`/api/session/${encodeURIComponent(id)}`, { headers: headers() });
-    const session = await res.json();
-    for (const m of session.messages || []) {
-      if (m.role === "user" || m.role === "assistant") addMsg(m.role, m.content);
+    if (!res.ok) {
+      addMsg("assistant", "Could not load that saved conversation.");
+    } else {
+      const session = await res.json();
+      for (const m of session.messages || []) {
+        if (m.role === "user" || m.role === "assistant") addMsg(m.role, m.content);
+      }
     }
-  } catch {}
+  } catch {
+    addMsg("assistant", "Could not reach the local server to load that conversation.");
+  }
   loadSessions();
   if (window.innerWidth <= 820) $("sidebar").classList.remove("open");
 }
+globalThis.QuasnoozeOpenSession = openSession;
 
 $("newChat").onclick = () => {
   void cancelSpeculativePreview();
