@@ -2557,7 +2557,7 @@ public static class QuasnoozeCompanion {
         QuasnoozeScreen.SelfTest();
         QuasnoozeScreen.OcrSelfTest();
         if (!ValidHttps("https://example.com/") || ValidHttps("javascript:alert(1)") || ValidHttps("https://user:pass@example.com/") || ValidHttps("file:///C:/Windows")) throw new Exception("URL policy regression");
-        if (DesktopContractVersion != "1") throw new Exception("Desktop contract version drift; mirror src/desktop-contract.js.");
+        if (!string.Equals(DesktopContractVersion, "1", StringComparison.Ordinal)) throw new Exception("Desktop contract version drift; mirror src/desktop-contract.js.");
         if (!IsKnownDesktopOp("speaking") || !IsKnownDesktopOp("abort_type") || IsKnownDesktopOp("bogus-op")) throw new Exception("Desktop op registry regression");
         if (!QuasnoozeWindows.ValidAppKey("spotify") || !QuasnoozeWindows.ValidAppKey("my app 2")) throw new InvalidOperationException("App-name policy rejected a plain name");
         if (QuasnoozeWindows.ValidAppKey("") || QuasnoozeWindows.ValidAppKey("note; echo x") || QuasnoozeWindows.ValidAppKey("../outside") || QuasnoozeWindows.ValidAppKey("sub\\app") || QuasnoozeWindows.ValidAppKey(new string('a', 61))) throw new InvalidOperationException("App-name policy accepted a path or shell string");
