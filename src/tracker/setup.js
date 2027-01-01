@@ -29,8 +29,9 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 
 import { config } from '../config.js';
 import {
-  TRACKER_CODES, TrackerError, assertTrackerRoot, assertWriteApproval, hasUnsafeChars,
+  TRACKER_CODES, TrackerError, assertTrackerRoot, assertWriteApproval, consumeWriteApproval, hasUnsafeChars,
 } from './adapter.js';
+import { normalizeRemoteSetup } from './remote.js';
 
 /** Directory names a repository might plausibly keep tickets in, most specific first. */
 export const CANDIDATE_DIRS = Object.freeze([
@@ -40,6 +41,11 @@ export const CANDIDATE_DIRS = Object.freeze([
 
 const MAX_CONFIG_ENTRIES = 32;
 const MAX_NAME_CHARS = 120;
+const CONFIG_CREDENTIAL = /(?:gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{20,}|glpat[_-][A-Za-z0-9_-]{8,}|sk-[A-Za-z0-9_-]{16,})/;
+
+function configTextIsSafe(value) {
+  return typeof value === 'string' && !hasUnsafeChars(value) && !CONFIG_CREDENTIAL.test(value);
+}
 
 export function trackerConfigPath({ dataDir = config.dataDir } = {}) {
   return join(dataDir, 'tracker-config.json');
@@ -57,7 +63,7 @@ function isInsidePath(root, target) {
  * A corrupted or hostile config is not a reason to crash a turn: it is a reason
  * to treat every repository as unconfigured, which is the disabled default.
  */
-function readConfig(file) {
+function readConfig(file, { allowLoopbackForTests = false } = {}) {
   if (!existsSync(file)) return { version: 1, repositories: {} };
   let parsed;
   try {
@@ -71,21 +77,38 @@ function readConfig(file) {
   }
   const clean = {};
   for (const [key, value] of Object.entries(repositories).slice(0, MAX_CONFIG_ENTRIES)) {
-    if (typeof key !== 'string' || !isAbsolute(key) || hasUnsafeChars(key)) continue;
-    if (!value || typeof value !== 'object') continue;
-    // A stored entry is data from disk: re-validate every field on the way in,
-    // so a hand-edited config cannot inject `../` or a non-boolean flag.
-    if (value.enabled !== true) continue;
-    if (typeof value.rootDir !== 'string' || !isAbsolute(value.rootDir) || hasUnsafeChars(value.rootDir)) continue;
-    const name = typeof value.name === 'string' && value.name.length <= MAX_NAME_CHARS && !hasUnsafeChars(value.name)
-      ? value.name
-      : null;
+    if (!configTextIsSafe(key) || !isAbsolute(key)) continue;
+    if (!value || typeof value !== 'object' || Array.isArray(value) || value.enabled !== true) continue;
+    const name = configTextIsSafe(value.name) && value.name.length <= MAX_NAME_CHARS ? value.name : null;
+    const consentedAt = configTextIsSafe(value.consentedAt) ? value.consentedAt.slice(0, 40) : null;
+
+    // Never coerce an unknown or remote kind into a local directory. Remote
+    // entries are reconstructed from an allowlisted shape and credentials are
+    // deliberately not read from or written to this file.
+    if (value.kind === 'github' || value.kind === 'gitlab') {
+      try {
+        const remote = normalizeRemoteSetup({ provider: value.kind, host: value.host, repo: value.repo, allowLoopbackForTests });
+        clean[key] = Object.freeze({
+          enabled: true,
+          kind: value.kind,
+          host: remote.host,
+          repo: remote.repo,
+          name,
+          consentedAt,
+        });
+      } catch {
+        // A hand-edited or corrupted remote entry fails closed.
+      }
+      continue;
+    }
+    if (value.kind !== undefined && value.kind !== 'local-markdown') continue;
+    if (!configTextIsSafe(value.rootDir) || !isAbsolute(value.rootDir)) continue;
     clean[key] = Object.freeze({
       enabled: true,
-      kind: value.kind === 'local-markdown' ? 'local-markdown' : 'local-markdown',
+      kind: 'local-markdown',
       rootDir: resolve(value.rootDir),
       name,
-      consentedAt: typeof value.consentedAt === 'string' ? value.consentedAt.slice(0, 40) : null,
+      consentedAt,
     });
   }
   return { version: 1, repositories: clean };
@@ -122,6 +145,25 @@ export function canonicalRepoPath(repoDir) {
   } catch {
     return absolute;
   }
+}
+
+/**
+ * Suggest public API hosts only. This function is pure: discovery never opens
+ * a socket and never treats a suggestion as owner approval.
+ */
+export function suggestRemoteHosts(provider) {
+  if (provider === 'github') return Object.freeze(['https://api.github.com']);
+  if (provider === 'gitlab') return Object.freeze(['https://gitlab.com']);
+  throw new TrackerError(TRACKER_CODES.INVALID, 'Remote provider must be github or gitlab.');
+}
+
+function validRemoteName(name) {
+  if (name === null) return null;
+  const value = String(name ?? '');
+  if (value.length > MAX_NAME_CHARS || !configTextIsSafe(value)) {
+    throw new TrackerError(TRACKER_CODES.INVALID, 'A tracker name must be plain text without credentials.');
+  }
+  return value;
 }
 
 /**
@@ -186,11 +228,22 @@ export function createTrackerRegistry({
   dataDir = config.dataDir,
   env = process.env,
   file = trackerConfigPath({ dataDir }),
+  getToken = null,
+  fetchImpl,
+  sessionId = null,
+  allowLoopbackForTests = false,
 } = {}) {
   const path = file;
 
+  function tokenFor(entry, override) {
+    if (override !== undefined) return String(override ?? '');
+    if (typeof getToken === 'function') return String(getToken(entry.kind, entry) ?? '');
+    const variable = entry.kind === 'github' ? 'QUASNOOZE_GITHUB_TOKEN' : 'QUASNOOZE_GITLAB_TOKEN';
+    return String(env?.[variable] ?? '');
+  }
+
   function read() {
-    return readConfig(path);
+    return readConfig(path, { allowLoopbackForTests: allowLoopbackForTests === true });
   }
 
   return Object.freeze({
@@ -211,7 +264,7 @@ export function createTrackerRegistry({
      * The ready adapter for a repository, or a TrackerError explaining why not.
      * Imported lazily so this module stays free of filesystem-ticket imports.
      */
-    async adapterFor(repoDir) {
+    async adapterFor(repoDir, { token, sessionId: sessionOverride, fetchImpl: fetchOverride, remote = false } = {}) {
       if (!isTrackerEnabled(env)) {
         throw new TrackerError(
           TRACKER_CODES.DISABLED,
@@ -222,11 +275,86 @@ export function createTrackerRegistry({
       if (!entry) {
         throw new TrackerError(
           TRACKER_CODES.UNCONFIGURED,
-          `No ticket tracker is configured for ${canonicalRepoPath(repoDir)}. Run tracker setup and approve a directory.`,
+          `No ticket tracker is configured for ${canonicalRepoPath(repoDir)}. Run tracker setup and approve a destination.`,
         );
       }
-      const { createLocalAdapter } = await import('./local.js');
-      return createLocalAdapter(entry.rootDir, { kind: entry.kind });
+      if (entry.kind === 'local-markdown') {
+        if (remote === true) {
+          throw new TrackerError(TRACKER_CODES.UNCONFIGURED, 'This repository is configured for local Markdown, not a remote tracker; no fallback was attempted.');
+        }
+        const { createLocalAdapter } = await import('./local.js');
+        return createLocalAdapter(entry.rootDir, { kind: entry.kind });
+      }
+      if (entry.kind !== 'github' && entry.kind !== 'gitlab') {
+        throw new TrackerError(TRACKER_CODES.UNCONFIGURED, 'The configured tracker kind is not supported; no fallback was attempted.');
+      }
+      if (remote !== true) {
+        throw new TrackerError(
+          TRACKER_CODES.UNCONFIGURED,
+          'Remote tracker access requires an explicit { remote: true } or remoteAdapterFor() call; no request was made.',
+        );
+      }
+      const { createTrackerAdapter } = await import('./remote.js');
+      return createTrackerAdapter({
+        provider: entry.kind,
+        enabled: true,
+        host: entry.host,
+        repo: entry.repo,
+        token: tokenFor(entry, token),
+        fetchImpl: fetchOverride === undefined ? fetchImpl : fetchOverride,
+        sessionId: sessionOverride === undefined ? sessionId : sessionOverride,
+        allowLoopbackForTests,
+      });
+    },
+
+    /** Explicit remote entry point; never silently selects the local adapter. */
+    remoteAdapterFor(repoDir, options = {}) {
+      return this.adapterFor(repoDir, { ...options, remote: true });
+    },
+
+    /**
+     * Explicitly approve a remote destination. The config contains no token;
+     * credentials are supplied later by getToken/env or the adapterFor override.
+     * Unlike local directory setup, this always requires an origin-bound
+     * approval because it authorizes a future network boundary.
+     */
+    configureRemote({
+      repoDir = '.', provider, host, repo, name = null, approval,
+      tool = 'tracker_setup', sessionId = null,
+    } = {}) {
+      if (!isTrackerEnabled(env)) {
+        throw new TrackerError(TRACKER_CODES.DISABLED, 'Ticket tracking is off. Set QUASNOOZE_TRACKER=on first.');
+      }
+      const remote = normalizeRemoteSetup({
+        provider, host, repo, allowLoopbackForTests: allowLoopbackForTests === true,
+      });
+      const key = canonicalRepoPath(repoDir);
+      if (!configTextIsSafe(key)) {
+        throw new TrackerError(TRACKER_CODES.INVALID, 'The repository path cannot contain credentials or unsafe text.');
+      }
+      const existing = this.entryFor(key);
+      const scope = { origin: remote.origin, repo: remote.repo };
+      if (sessionId !== null && sessionId !== undefined) scope.sessionId = String(sessionId);
+      const label = validRemoteName(name);
+      const data = read();
+      if (!(key in data.repositories) && Object.keys(data.repositories).length >= MAX_CONFIG_ENTRIES) {
+        throw new TrackerError(TRACKER_CODES.INVALID, `At most ${MAX_CONFIG_ENTRIES} repositories can be configured.`);
+      }
+      consumeWriteApproval(approval, tool, scope);
+      data.repositories[key] = {
+        enabled: true,
+        kind: provider,
+        host: remote.host,
+        repo: remote.repo,
+        name: label,
+        consentedAt: new Date().toISOString(),
+      };
+      writeConfig(path, data);
+      return Object.freeze({
+        repository: key,
+        entry: Object.freeze({ ...data.repositories[key] }),
+        reconfigured: Boolean(existing),
+      });
     },
 
     /**
@@ -234,7 +362,13 @@ export function createTrackerRegistry({
      * whenever an entry already exists, because changing where tickets are
      * written is exactly the moment a human should be looking.
      */
-    configure({ repoDir = '.', rootDir, name = null, approval, tool = 'tracker_setup' } = {}) {
+    configure({
+      repoDir = '.', rootDir, name = null, approval, tool = 'tracker_setup',
+      provider, host, repo, sessionId = null,
+    } = {}) {
+      if (provider !== undefined || host !== undefined || repo !== undefined) {
+        return this.configureRemote({ repoDir, provider, host, repo, name, approval, tool, sessionId });
+      }
       if (!isTrackerEnabled(env)) {
         throw new TrackerError(TRACKER_CODES.DISABLED, 'Ticket tracking is off. Set QUASNOOZE_TRACKER=on first.');
       }
@@ -244,6 +378,7 @@ export function createTrackerRegistry({
 
       const requested = String(rootDir ?? '');
       if (!requested) throw new TrackerError(TRACKER_CODES.INVALID, 'A tracker directory is required.');
+      if (!configTextIsSafe(requested)) throw new TrackerError(TRACKER_CODES.INVALID, 'A tracker directory cannot contain credentials or unsafe text.');
       const absolute = assertTrackerRoot(isAbsolute(requested) ? resolve(requested) : resolve(key, requested));
       let real;
       try {
@@ -263,10 +398,7 @@ export function createTrackerRegistry({
       if (!stats.isDirectory()) {
         throw new TrackerError(TRACKER_CODES.INVALID, `${real} is not a directory.`);
       }
-      const label = name === null ? null : String(name);
-      if (label !== null && (label.length > MAX_NAME_CHARS || hasUnsafeChars(label))) {
-        throw new TrackerError(TRACKER_CODES.INVALID, `A tracker name must be plain text under ${MAX_NAME_CHARS} characters.`);
-      }
+      const label = validRemoteName(name);
 
       const data = read();
       if (!(key in data.repositories) && Object.keys(data.repositories).length >= MAX_CONFIG_ENTRIES) {

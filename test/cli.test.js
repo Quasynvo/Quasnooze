@@ -75,7 +75,10 @@ function checkPackage(pack) {
   // measured 1,120,591 bytes packed on top of main's 1,096,896 — roughly
   // 24 KB of shipped runtime for ten features. The budget rises to
   // 1 MiB + 80 KiB with that measurement recorded here; beyond this, trim.
-  assert.ok(pack.size > 0 && pack.size < 1_130_496, `tarball is ${pack.size} bytes`);
+  // #189 remote tracker adapters measured 1,133,208 bytes on the PR merge
+  // tree. The budget rises to 1 MiB + 96 KiB (1,146,880 bytes) with that
+  // measurement recorded here; beyond this, trim.
+  assert.ok(pack.size > 0 && pack.size < 1_146_880, `tarball is ${pack.size} bytes`);
   const paths = pack.files.map(file => file.path);
   for (const path of paths) {
     assert.ok(!/(^|\/)(data|test|\.github)(\/|$)/.test(path), `local/development state bundled: ${path}`);
