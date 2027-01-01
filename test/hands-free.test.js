@@ -15,7 +15,7 @@ async function loadBridge(t) {
   const dir = await mkdtemp(join(tmpdir(), "quasnooze-bridge-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   await writeFile(join(dir, "package.json"), '{"type":"module"}');
-  for (const name of ["windows-companion.js", "hands-free.js", "local-answers.js"])
+  for (const name of ["windows-companion.js", "hands-free.js", "local-answers.js", "clock-line.js"])
     await copyFile(new URL("../src/" + name, import.meta.url), join(dir, name));
   await writeFile(join(dir, "config.js"), 'export const ROOT="",config={ownerName:"Test",authKey:"",port:7777,summonKey:{modifiers:3,key:"P",label:"Ctrl+Alt+P"},llm:{presetLabel:"Ollama",provider:"ollama",presetLocal:true,ollamaModel:"test-model",openaiModel:"test-model"}};');
   await writeFile(join(dir, "desktop.js"), 'export const desktop={};');
