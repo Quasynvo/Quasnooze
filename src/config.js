@@ -153,6 +153,14 @@ export const config = Object.freeze({
     // machine to keep a turn alive, and that is the user's decision, not a default. Set it to
     // ollama or openai to opt in; "mock" is never accepted as a fallback.
     fallback: (env.LLM_FALLBACK || "").toLowerCase(),
+    // Hardware-aware per-turn model routing (#452): simple tasks prefer the
+    // smallest suitable installed local model, complex/document tasks the
+    // largest, sensitive tasks stay local-only. Off restores the single
+    // selected model for every turn. Routing never downloads a model.
+    modelRouting: !/^(0|false|off|no)$/i.test(env.PINCH_MODEL_ROUTING || ""),
+    // How long Ollama keeps the active model resident (PINCH_KEEP_ALIVE).
+    // Undefined = tier default from src/model-routing.js (30m low / 10m / 5m).
+    keepAlive: String(env.PINCH_KEEP_ALIVE || "").trim() || undefined,
     };
   })()),
 

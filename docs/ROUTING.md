@@ -71,6 +71,56 @@ The "stops" set is the idea borrowed from agent-reach's `FINAL_CODES` (`agent_re
 
 Once a delta has been handed to the caller, the reply is already on someone's screen. A second attempt would print a different beginning after the first one, so the failure is reported as `STREAM_CUT` and the chain stops there. Streaming and fallback are fundamentally at odds; this is the only honest resolution, and it is covered by a test that asserts the fallback backend is *never* called.
 
+## Model orchestration: the right engine per task (#452)
+
+Provider fallback (above) answers *"the provider died"*. Model routing
+answers a different question: *"which installed model should this turn use?"*
+A pure planner (`src/model-routing.js`) classifies each turn and picks the
+preferred engine; the agent applies it as a turn-only swap of the selected
+model — the same pattern image turns already used for the local vision model.
+Your configured selection is never rewritten.
+
+| Task | Engine |
+|---|---|
+| Timer / calculation / clock | zero-token fast path (the cascade above; no model call) |
+| Wake-word detection | the selected wake-word provider |
+| Dictation | the selected transcription provider |
+| Simple conversation | smallest suitable installed local model (fast first reply), selected model as fallback |
+| Complex reasoning | largest installed local model, selected model as fallback |
+| Document questions | retrieval tools + local reasoning model; cloud fallback disabled |
+| Sensitive tasks | local-only model; cloud fallback disabled |
+
+Rules that do not bend:
+
+- **Routing never downloads.** A preferred model that is not installed falls
+  back to an installed one. Pulling stays with the consented setup and
+  `npm run first-answer` flows.
+- **Every swap or fallback is visible.** A routing swap is announced as a
+  status message at turn start (*"Routing this complex task to the largest
+  installed local model (qwen3:8b); your selected model remains qwen3:4b"*),
+  and a candidate that fails mid-turn appends the outcome to the reply
+  itself (*"∿ ollama/qwen3:8b did not answer (UPSTREAM_BROKEN);
+  ollama/qwen3:4b answered instead"*). A selected model that turns out not
+  to be installed says so, with the pull command that fixes it.
+- **Unknown health is not guessed.** If the installed-model list cannot be
+  probed, the selected model stands alone.
+- **Sensitive means local.** With a cloud provider selected, a sensitive or
+  document turn moves to an installed local model; with none installed it
+  stays on the selected provider but says so plainly. The credential-grade
+  refusal in the guard is unchanged and still runs first.
+- **Memory-pressure adaptation.** Ollama calls carry a tier-based
+  `keep_alive` (30m low-RAM / 10m standard / 5m high; `PINCH_KEEP_ALIVE`
+  overrides) so the active model stays resident instead of paying a reload
+  between turns. Disable routing with `PINCH_MODEL_ROUTING=off`.
+
+Limits, honestly: the classifier is a conservative heuristic over the turn
+text and attachments (markers, length, question count), not a learned model —
+it prefers the local/safe answer when unsure, and cloud providers keep the
+single selected model (tier routing is a local-model concern). Corrective
+repair/redraft calls inside a turn stay on the selected model. Wake-word and
+dictation engines are the voice provider selections from
+`src/voice/providers.js`; this table names them, it does not rewire audio.
+
 ## The doctor
 
 Two commands, for two audiences:
