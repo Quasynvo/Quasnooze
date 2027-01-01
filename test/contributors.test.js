@@ -203,9 +203,11 @@ test("avatar fetch stays behind the URL allowlist with timeout and size cap", ()
   // size-capped with no credentials attached. Pin all of it.
   assert.match(py, /ALLOWED_AVATAR_HOSTS = \{[^}]*"github\.com"[^}]*"avatars\.githubusercontent\.com"/);
   assert.match(py, /checked_avatar_url\(url\)/);
-  assert.match(py, /checked_avatar_url\(response\.url\)/);
-  assert.match(py, /requests\.get\(/);
+  assert.match(py, /checked_avatar_url\(response\.geturl\(\)\)/);
+  assert.match(py, /urllib\.request\.urlopen\(/);
   assert.match(py, /timeout=25/);
   assert.match(py, /MAX_AVATAR_BYTES/);
-  assert.doesNotMatch(py, /urllib\.request\.urlopen/);
+  // The renderer is stdlib-only by design (no Pillow/requests to keep
+  // patched); pin that too so a dependency cannot creep back in.
+  assert.doesNotMatch(py, /from PIL import|import requests/);
 });
