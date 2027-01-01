@@ -3,6 +3,10 @@
 Quasnooze is a personal project that happens to be useful to other people. Contributions are
 welcome, especially the kind that make it **safer** or **work in more places**.
 
+New to the project? Read [Your first contribution](docs/FIRST-CONTRIBUTION.md). It covers
+choosing and claiming an issue, the no-install test path, opening a pull request, and the
+first-timer CI approval step.
+
 ## Ground rules
 
 1. **No required runtime dependencies.** This is a feature, not an accident: the whole gateway is
@@ -22,18 +26,26 @@ welcome, especially the kind that make it **safer** or **work in more places**.
 
 ```bash
 git clone https://github.com/Quasynvo/Quasnooze && cd Quasnooze
+node --test test/docs.test.js   # one focused test — start here
 npm test          # full suite, no model needed
 npm run audit     # the adversarial self-check — does the product still refuse attacks?
 npm run demo      # mock brain — the whole app, no Ollama required
 npm run verify    # tests + audit + benchmark freshness
 ```
 
-You do **not** need a GPU, an API key or any chat tokens to develop most of Quasnooze. The mock
-brain exercises the full agent loop, streaming, approvals and reminders.
+There is **no install step** for the built-in tests: the repository has no required runtime
+dependencies. `npm install` is only for the optional WhatsApp bridge. You do **not** need a GPU, an
+API key or any chat tokens to develop most of Quasnooze. The mock brain exercises the full agent
+loop, streaming, approvals and reminders. See [Your first contribution](docs/FIRST-CONTRIBUTION.md)
+for the complete clean-checkout path.
 
 ## Your first PR
 
-Browse the [open, unassigned good first issues](https://github.com/Quasynvo/Quasnooze/issues?q=is%3Aissue+is%3Aopen+no%3Aassignee+label%3A%22good+first+issue%22) for a place to start. Read the recent comments first to see whether another contributor has already picked up the issue.
+Browse the [open, unassigned good first issues](https://github.com/Quasynvo/Quasnooze/issues?q=is%3Aissue+is%3Aopen+no%3Aassignee+label%3A%22good+first+issue%22) for a place to start. Read the recent comments first to see whether another contributor has already picked up the issue. If it is free, claim it with a one-line comment; you do not need to wait for an assignment.
+
+If an issue is labelled `up-for-grabs` but not `good first issue`, it is a medium task with more
+design freedom, not a starter task. `help wanted` means community help is welcome; it does not
+mean the task is small.
 
 Your workflows will show **"awaiting approval"** on your first pull request. That is normal:
 GitHub holds CI and Security runs from first-time contributors until a maintainer approves them,
@@ -41,10 +53,15 @@ and Quasnooze keeps that gate on because the suite spawns processes and boots a 
 shells out to `scripts/audit.js` through `test/selfcheck.test.js`, and `test/hardening.test.js`
 starts a child process. Fork PRs must never run that with a token that can write.
 
-I approve the runs by hand and say so on the PR ("approved, CI is running"). Expect that, and a
-first review, within **24 hours** (`meta.reply_sla_hours` in `.github/roadmap.json`; see
-[the contributor queue](docs/contributing-queue.md)). You do not need to ping, re-push or close and
-reopen the PR to get it moving.
+A maintainer approves the runs by hand and says so on the PR ("approved, CI is running"). The
+repository's queue records a first-review target of **24 hours** (`meta.reply_sla_hours` in
+`.github/roadmap.json`; see [the contributor queue](docs/contributing-queue.md)). Treat that as a
+target, not a guarantee. You do not need to ping, re-push or close and reopen the PR to get it
+moving.
+
+Do not close an issue and open a new copy of it to “refresh” the queue. If scope needs to change,
+edit the issue body or leave a comment. A close-and-refile cycle destroys the discussion and
+usually hides work that is still unfinished.
 
 ## Where things live
 
@@ -104,10 +121,15 @@ test is the one that matters.
 
 - One idea per PR, with the reasoning in the description. If it changes behaviour, say what
   breaks and who might notice.
-- `npm test` green, `node --check` on anything you touched.
+- The focused test command from the issue green, `npm test` green before you request review, and
+  `node --check` on anything you touched.
   On Windows, turn on Developer Mode first: the symlink tests need permission to create links.
+- State what you did **not** verify. “No physical microphone was used” is a useful sentence; a
+  silent gap is not.
 - Security-relevant changes: explain the threat you are defending against. "It felt safer" is
   not a threat model — `docs/SECURITY.md` sets the tone.
+- Do not add a runtime dependency, do not widen the sandbox, and do not weaken an approval or CI
+  check to make a test pass.
 
 ## Where ideas come from
 
@@ -120,6 +142,16 @@ never merges anything. See [docs/GROWTH.md](docs/GROWTH.md) for the rules, and
 If it files something you disagree with, close it — the fingerprint keeps it
 quiet for a month, and a closed proposal stays closed. If it files something
 that is simply wrong, that is a bug in `scripts/growth.js` and a good issue.
+
+## Maintainers: filing a starter issue
+
+Use [the good-first-issue review template](docs/GOOD-FIRST-ISSUE-TEMPLATE.md) before applying
+`good first issue`. It requires a verified current behaviour, exact files, one focused test command,
+an acceptance checklist, explicit exclusions, and an environment table. If a task needs a model,
+Windows, a physical microphone or an owner decision, it is not a starter issue.
+
+Do not close and re-file an issue to move it up the queue. Edit the body, narrow the scope, or close
+it with evidence.
 
 ## Reporting a security issue
 

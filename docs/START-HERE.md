@@ -123,9 +123,10 @@ field, scored against its own wishes: [docs/COMPETITIVE-FRONTIER.md](COMPETITIVE
 
 ### I want to contribute
 
-Start at [the contributor queue](contributing-queue.md) — a small, human-reviewed set of fully
-specified tasks, each naming its files, its acceptance criteria and a rough time. Read the recent
-comments on an issue before starting, so two people are not building the same thing.
+Start with [Your first contribution](FIRST-CONTRIBUTION.md), then browse the
+[contributor queue](contributing-queue.md) — a small, human-reviewed set of fully specified tasks,
+each naming its files, its acceptance criteria and a rough time. Read the recent comments on an
+issue before starting, so two people are not building the same thing.
 
 House rules that are not negotiable, in [CONTRIBUTING.md](../CONTRIBUTING.md): **no new runtime
 dependencies**, **anything that mutates the machine needs `dangerous: true`**, **never widen the

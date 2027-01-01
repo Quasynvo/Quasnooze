@@ -6,9 +6,11 @@ stocked from a manifest a human reviewed. This document is the human side of tha
 ## Why small
 
 An open issue is a promise that someone will answer. Nine bot-filed proposals with zero human
-replies reads as an abandoned project with a bot talking to itself — and it buries the three tasks
-a newcomer could actually finish tonight. The cap is three open `difficulty/easy` issues. Overflow
-lives in `.github/roadmap.json` with `"status": "backlog"` and is invisible to the bot.
+replies reads as an abandoned project with a bot talking to itself — and it buries the small set of
+tasks a newcomer could actually finish tonight. The bot's cap is six open `difficulty/easy` issues
+(`meta.open_easy_cap`); the twenty-task curated ceiling is shared with the Growth publisher. Overflow
+lives in `.github/roadmap.json` with `"status": "backlog"` and is invisible to the bot. The cap
+governs bot-filed tasks; a maintainer-reviewed human issue does not consume a bot slot.
 
 ## The loop
 
@@ -23,9 +25,9 @@ you edit roadmap.json  →  PR review  →  merge  →  bot files ONE issue  →
 2. **Specify.** Move it to `status: "ready"` only when the body has all four sections:
    `## Context`, `## Acceptance criteria`, `## How to verify`, `## Time estimate`. CI runs
    `scripts/validate-roadmap.js` and **fails the PR** if any is missing, or if the body does not
-   name a file, or if there are more than three `easy` candidates. You cannot merge a
+   name a file, or if there are more than six `easy` candidates. You cannot merge a
    half-specified task, which is the entire point.
-3. **File.** The weekly (hourly-checked, cap-gated) workflow files the first eligible item with a
+3. **File.** The hourly (cap-gated) workflow files the first eligible item with a
    hidden `<!-- roadmap:ID -->` marker and a footer naming you and your reply SLA.
 4. **Answer.** Reply within the SLA stated in `meta.reply_sla_hours`. If you cannot, set
    `"status": "backlog"` and close with a note — a closed, honestly-parked issue is better than an
@@ -39,7 +41,7 @@ you edit roadmap.json  →  PR review  →  merge  →  bot files ONE issue  →
 |---|---|
 | Never improvises what to file | reads `roadmap.json` only; no model at runtime |
 | Re-running is a no-op | searches for `<!-- roadmap:ID -->` before creating |
-| One issue per run, cap 3 | `meta.open_easy_cap` + the queue count step |
+| One issue per run, easy cap 6 | `meta.open_easy_cap` + the queue count step |
 | Refuses incomplete issues | `scripts/validate-roadmap.js` (CI gate) |
 | Cannot touch human work | author check before any comment/close |
 | Least privilege | `contents: read`, `issues: write` only |
