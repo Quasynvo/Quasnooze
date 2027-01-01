@@ -395,13 +395,15 @@ function section(name) { currentSection = name; }
     await feedbackVisible(page9);
     await page9.locator('#shareScenarioBtn').click();
     await page9.waitForFunction(() => window.__copied?.length > 0);
-    assert.ok(window.__copied[0].endsWith('#case=F01'), `scenario link copied: ${window.__copied[0]}`);
+    const copiedAfterScenario = await page9.evaluate(() => window.__copied);
+    assert.ok(copiedAfterScenario[0].endsWith('#case=F01'), `scenario link copied: ${copiedAfterScenario[0]}`);
     await page9.locator('#nextBtn').click();
     await page9.locator('#resultPanel').waitFor({ state: 'visible' });
     await page9.locator('#copyResultBtn').click();
     await page9.waitForFunction(() => window.__copied?.length > 1);
-    assert.match(window.__copied[1], /I scored 1\/1 on the Quasnooze AI Trust Challenge/);
-    assert.ok(window.__copied[1].includes('#case=F01'), `single-scenario result text links the scenario: ${window.__copied[1]}`);
+    const copiedAfterResult = await page9.evaluate(() => window.__copied);
+    assert.match(copiedAfterResult[1], /I scored 1\/1 on the Quasnooze AI Trust Challenge/);
+    assert.ok(copiedAfterResult[1].includes('#case=F01'), `single-scenario result text links the scenario: ${copiedAfterResult[1]}`);
     assert.equal(await page9.locator('#copyResultBtn').innerText(), 'Copied ✓');
     sectionPassed('clipboard success: scenario link + result text copied with button confirmation');
 
