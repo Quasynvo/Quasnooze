@@ -9,17 +9,25 @@
  * model's TTFT (recorded real-machine baseline: docs/DIAGNOSTICS.md).
  *
  * Timings are scaled down (40 ms provider, 25 ms lead) so the suite stays
- * fast; the margins are wide enough that timer slop under load cannot flip
- * them, and the self-check proves the wrong-answer detector discriminates.
+ * fast. A virtual clock drives them, because Windows timer/event-loop slop
+ * can otherwise delay the 10 ms stability timer past the 25 ms lead and flip
+ * adoption or p50 on a loaded runner. The self-check proves the wrong-answer
+ * detector discriminates.
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { evaluateSpeculative, selfCheck, SPECULATIVE_CONTRACT } from "../scripts/evaluate-speculative.js";
+import {
+  createVirtualClock,
+  evaluateSpeculative,
+  selfCheck,
+  SPECULATIVE_CONTRACT,
+} from "../scripts/evaluate-speculative.js";
 
 const FAST = { providerMs: 40, leadMs: 25, stabilityMs: 10, seed: 7 };
+const fastOpts = () => ({ ...FAST, clock: createVirtualClock() });
 
 test("contract: adoption ≥ 60%, TTFT p50 ≥ 30% faster, wrong-answer Δ ≤ 1 pp", async () => {
-  const report = await evaluateSpeculative(FAST);
+  const report = await evaluateSpeculative(fastOpts());
   const { score } = report;
   assert.equal(score.turns, 24);
   assert.ok(score.started > 0, "some speculations must start");
@@ -40,7 +48,7 @@ test("contract: adoption ≥ 60%, TTFT p50 ≥ 30% faster, wrong-answer Δ ≤ 1
 });
 
 test("discarded speculation leaves no trace: every drift turn answers the final text", async () => {
-  const report = await evaluateSpeculative(FAST);
+  const report = await evaluateSpeculative(fastOpts());
   const drift = report.results.filter((r) => r.class === "drift");
   assert.equal(drift.length, 5);
   for (const r of drift) {
@@ -50,7 +58,7 @@ test("discarded speculation leaves no trace: every drift turn answers the final 
 });
 
 test("below-bar partials never start a provisional call", async () => {
-  const report = await evaluateSpeculative(FAST);
+  const report = await evaluateSpeculative(fastOpts());
   const gated = report.results.filter((r) => r.class === "below-bar");
   assert.equal(gated.length, 4);
   for (const r of gated) {
@@ -60,7 +68,7 @@ test("below-bar partials never start a provisional call", async () => {
 });
 
 test("self-check: an adopt-anything policy is caught by the wrong-answer detector", async () => {
-  const check = await selfCheck(FAST);
+  const check = await selfCheck(fastOpts());
   assert.equal(check.ok, true);
   assert.equal(check.driftAnswersCaught, check.driftCases);
   assert.ok(check.wrongRateDelta > SPECULATIVE_CONTRACT.maxWrongRateDelta);
