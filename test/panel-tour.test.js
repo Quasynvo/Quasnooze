@@ -30,6 +30,12 @@ test("missing anchors are skipped, never crashed on", () => {
   assert.match(tourSrc, /offsetParent/);
 });
 
+test("the tour never auto-starts under browser automation or ?tour=off", () => {
+  assert.match(tourSrc, /navigator\.webdriver/);
+  assert.match(tourSrc, /get\("tour"\) === "off"/);
+  assert.match(tourSrc, /automationLike\(\)/);
+});
+
 test("tour copy teaches real features without inventing any", () => {
   assert.match(tourSrc, /honesty check/);
   assert.match(tourSrc, /quasnooze providers/);

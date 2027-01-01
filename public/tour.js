@@ -127,8 +127,20 @@
     show(0);
   }
 
+  function automationLike() {
+    // Playwright/Chromium automation sets navigator.webdriver; a tour card
+    // popping over the composer mid-check intercepts clicks and pollutes
+    // screenshots. Real browsers never set this flag.
+    try { if (navigator.webdriver) return true; } catch { /* ignore */ }
+    try {
+      const q = new URLSearchParams(location.search);
+      if (q.get("tour") === "off") return true;
+    } catch { /* ignore */ }
+    return false;
+  }
+
   function maybeAutoStart() {
-    if (isDone()) return;
+    if (isDone() || automationLike()) return;
     // First run only: the panel has just loaded and the composer exists.
     if (!document.getElementById("input")) return;
     setTimeout(() => { if (current < 0 && !isDone()) start(); }, 400);

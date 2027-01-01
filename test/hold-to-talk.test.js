@@ -76,6 +76,40 @@ test("bindHoldToTalk wires pointer events and cleans up listeners", async () => 
   assert.deepEqual(Object.keys(listeners), []);
 });
 
+test("a promoted hold swallows its follow-up click; a tap keeps native activation", async () => {
+  const listeners = {};
+  const el = {
+    addEventListener: (type, fn, capture) => { (listeners[type] ||= []).push({ fn, capture }); },
+    removeEventListener: () => {},
+    setPointerCapture: () => {},
+  };
+  let starts = 0; let stops = 0;
+  bindHoldToTalk(el, { onStart: () => { starts += 1; }, onStop: () => { stops += 1; }, holdMs: 1, pollMs: 5 });
+  const clickCapture = listeners.click.find((l) => l.capture === true);
+  assert.ok(clickCapture, "click swallow is registered in capture phase");
+  const evt = () => ({ prevented: false, stopped: false, preventDefault() { this.prevented = true; }, stopImmediatePropagation() { this.stopped = true; } });
+  // Tap: no promotion, click passes through untouched.
+  listeners.pointerdown[0].fn({ pointerId: 1 });
+  listeners.pointerup[0].fn({});
+  const tapClick = evt();
+  clickCapture.fn(tapClick);
+  assert.equal(tapClick.prevented, false);
+  // Hold: promoted, so the release click is swallowed.
+  listeners.pointerdown[0].fn({ pointerId: 1 });
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(starts, 1);
+  listeners.pointerup[0].fn({});
+  assert.equal(stops, 1);
+  const holdClick = evt();
+  clickCapture.fn(holdClick);
+  assert.equal(holdClick.prevented, true);
+  assert.equal(holdClick.stopped, true);
+  // Enter is left native (activates on keydown); Space drives the gesture.
+  const enterDown = listeners.keydown[0].fn;
+  enterDown({ key: "Enter", repeat: false });
+  assert.equal(starts, 1, "Enter keydown does not start a hold-turn");
+});
+
 test("the panel wires hold-to-talk onto the mic button", () => {
   const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
   assert.match(html, /bindHoldToTalk/);

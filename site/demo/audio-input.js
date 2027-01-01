@@ -1284,6 +1284,11 @@ export function bindHoldToTalk(el, { onStart, onStop, holdMs, pollMs = 50 } = {}
   if (!el || typeof el.addEventListener !== "function") return () => {};
   const gesture = createHoldToTalk({ onStart, onStop, holdMs });
   let timer = null;
+  // Set when a hold was promoted: the click that follows release (pointerup
+  // or Space keyup) must be swallowed, or the panel's click-toggle would
+  // immediately restart what the hold just stopped. A tap never sets this,
+  // so native button activation (including keyboard taps) is untouched.
+  let swallowNextClick = false;
   const startPolling = () => {
     stopPolling();
     timer = setInterval(() => gesture.poll(), pollMs);
@@ -1291,20 +1296,30 @@ export function bindHoldToTalk(el, { onStart, onStop, holdMs, pollMs = 50 } = {}
   };
   const stopPolling = () => { if (timer) { clearInterval(timer); timer = null; } };
   const down = (e) => { gesture.press(); startPolling(); el.setPointerCapture?.(e?.pointerId); };
-  const up = () => { stopPolling(); gesture.release(); };
-  const cancel = () => { stopPolling(); gesture.cancel(); };
+  const up = () => { stopPolling(); if (gesture.release() === "hold") swallowNextClick = true; };
+  const cancel = () => { stopPolling(); if (gesture.cancel() === "hold") swallowNextClick = true; };
   el.addEventListener("pointerdown", down);
   el.addEventListener("pointerup", up);
   el.addEventListener("pointercancel", cancel);
   el.addEventListener("pointerleave", up);
+  // Keyboard: Space only. Enter activates on keydown natively, so Enter is
+  // left as a plain tap-click; Space activates on keyup, which lets a held
+  // Space promote to a hold-turn and the follow-up click be swallowed.
   const keyDown = (e) => {
-    if ((e.key === " " || e.key === "Enter") && !e.repeat) { e.preventDefault(); down(e); }
+    if (e.key === " " && !e.repeat) down(e);
   };
   const keyUp = (e) => {
-    if (e.key === " " || e.key === "Enter") { e.preventDefault(); up(); }
+    if (e.key === " ") up();
   };
   el.addEventListener("keydown", keyDown);
   el.addEventListener("keyup", keyUp);
+  const swallowClick = (e) => {
+    if (!swallowNextClick) return;
+    swallowNextClick = false;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  };
+  el.addEventListener("click", swallowClick, true);
   return () => {
     stopPolling();
     el.removeEventListener("pointerdown", down);
@@ -1313,6 +1328,7 @@ export function bindHoldToTalk(el, { onStart, onStop, holdMs, pollMs = 50 } = {}
     el.removeEventListener("pointerleave", up);
     el.removeEventListener("keydown", keyDown);
     el.removeEventListener("keyup", keyUp);
+    el.removeEventListener("click", swallowClick, true);
     gesture.cancel();
   };
 }
