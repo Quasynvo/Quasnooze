@@ -2762,3 +2762,17 @@ body.reduce-motion *::after {
     }
   }
 }
+.cr-hero-challenge {
+  margin: 14px 0 0;
+  font-size: 1.02rem;
+  font-weight: 650;
+}
+.cr-hero-challenge a {
+  color: var(--emerald);
+  text-decoration: none;
+  border-bottom: 1px dashed var(--emerald-line, var(--emerald));
+}
+.cr-hero-challenge a:hover,
+.cr-hero-challenge a:focus-visible {
+  border-bottom-style: solid;
+}
