@@ -78,11 +78,17 @@ function checkPackage(pack) {
   // #189 remote tracker adapters measured 1,133,208 bytes on the PR merge
   // tree. The budget rises to 1 MiB + 96 KiB (1,146,880 bytes) with that
   // measurement recorded here; beyond this, trim.
-  // #553 skills import measured 1,147,403 bytes packed on main — 523 bytes
-  // over the previous cap from shipped runtime, not bloat. The budget rises
-  // to 1 MiB + 112 KiB (1,163,264 bytes) with that measurement recorded
-  // here; beyond this, trim.
-  assert.ok(pack.size > 0 && pack.size < 1_163_264, `tarball is ${pack.size} bytes`);
+  // #553 (skills import) measured 1,147,403 bytes packed on fresh main
+  // (5e14a4d; node 22.22 / npm 10.9, re-measured for this PR) — already 523
+  // bytes over the previous cap from shipped runtime that landed on main
+  // without a budget raise. The AI Trust Challenge PR's packed delta over
+  // that main is +120 bytes (README first-screen rework + verifier-lab
+  // cross-link; site/ and docs/launch/ are outside the files allowlist and
+  // add zero packed bytes), partly offset here by a lossless PNG trim
+  // (metadata strip + level-9 deflate; decoded scanlines byte-identical).
+  // The budget rises to 1 MiB + 100 KiB (1,150,976 bytes) with that
+  // measurement recorded here; beyond this, trim.
+  assert.ok(pack.size > 0 && pack.size < 1_150_976, `tarball is ${pack.size} bytes`);
   const paths = pack.files.map(file => file.path);
   for (const path of paths) {
     assert.ok(!/(^|\/)(data|test|\.github)(\/|$)/.test(path), `local/development state bundled: ${path}`);
