@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync, existsSync } from "node:fs";
-import { createRequire } from "node:module";
 
 // Load the browser pack in Node by evaluating it with a minimal DOM stub.
 function loadPack() {
