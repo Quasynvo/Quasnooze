@@ -95,6 +95,16 @@ function attachDiagnostics(page, origin, label) {
 const answerBtn = (page, verdict) => page.locator(`.challenge-answer[data-verdict="${verdict}"]`);
 const feedbackVisible = (page) => page.locator('#feedback').waitFor({ state: 'visible' });
 const liveText = (page) => page.locator('#liveAnnounce').evaluate((el) => el.textContent || '');
+// announce() clears then sets the live region after a 30 ms tick (assistive-tech
+// nudge), so reads must wait for the text to land rather than assuming sync.
+async function expectLive(page, pattern, label) {
+  await page.waitForFunction(
+    (src) => new RegExp(src).test(document.querySelector('#liveAnnounce')?.textContent || ''),
+    pattern.source,
+    { timeout: 5000 },
+  );
+  assert.match(await liveText(page), pattern, label);
+}
 
 async function playDeck(page, picker, { total }) {
   const seen = { claims: [], badges: [], correct: 0 };
@@ -236,8 +246,7 @@ function section(name) { currentSection = name; }
     await page3.keyboard.press('2');
     await feedbackVisible(page3);
     assert.equal(await page3.evaluate(() => document.activeElement.id), 'nextBtn', 'focus moves to Next after answering');
-    const announcement = await liveText(page3);
-    assert.ok(announcement.trim().length > 10, 'live region announces the outcome');
+    await expectLive(page3, /correct|engine says/, 'live region announces the outcome');
     await page3.locator('#nextBtn').click();
     assert.equal(await page3.locator('#cardHeading').innerText(), 'Challenge 2 of 5');
     for (let i = 1; i < 5; i += 1) {
@@ -451,7 +460,7 @@ function section(name) { currentSection = name; }
     await page10.evaluate(() => { document.execCommand = () => false; });
     await page10.locator('#copyResultBtn').click();
     await page10.waitForFunction(() => /Copy failed/.test(document.querySelector('#copyResultBtn')?.textContent || ''));
-    assert.match(await liveText(page10), /Copy failed/);
+    await expectLive(page10, /Copy failed/, 'live region announces the copy failure');
     sectionPassed('clipboard hard failure surfaces an honest message (button + live region), no crash');
     await page10.close();
 
