@@ -124,9 +124,9 @@ No new label taxonomy was created. The issues reuse `good first issue`,
   #457;
 - research/protocol work: #460.
 
-`up-for-grabs` was removed from #442, #448, #449, #454, #460 and #462, because
-those are not medium guided tasks a newcomer can pick up without hardware or an
-owner decision.
+`up-for-grabs` was removed from #442, #448, #449, #454, #457, #460 and #462,
+because those are not medium guided tasks a newcomer can pick up without
+hardware, a maintainer decision or an owner decision.
 
 `difficulty/easy` was removed from #442, #448 and #449; `difficulty/medium` was
 added to #442, #448 and #449. `frontend` was added to #442.
