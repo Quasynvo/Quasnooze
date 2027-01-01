@@ -23,7 +23,7 @@
  */
 
 import { DEFAULT_OLLAMA_MODEL } from "./model-choice.js";
-import { CLI_PRESETS, resolveCliPreset } from "./cli-provider.js";
+import { resolveCliPreset } from "./cli-provider.js";
 
 export const PROVIDER_PRESETS = Object.freeze({
   // ── local first: no key, no account, nothing leaves the machine ──────
