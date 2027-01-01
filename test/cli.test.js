@@ -99,7 +99,13 @@ function checkPackage(pack) {
   // plurals, placeholders, and Intl helpers) measured 1,171,681 bytes packed
   // on top of upstream/main (cb565e2). The budget rises to 1 MiB + 128 KiB
   // (1,179,648 bytes) with that measurement recorded here.
-  assert.ok(pack.size > 0 && pack.size < 1_179_648, `tarball is ${pack.size} bytes`);
+  // #356 (guided first local answer: src/first-answer.js,
+  // scripts/first-answer.js, setup --local) measured 1,183,927 bytes packed
+  // (main db2dcbf: 1,178,858; delta +5,069 compressed after lossless trims —
+  // the packed PNGs were already level-9 optimal). The budget rises to
+  // 1 MiB + 136 KiB (1,187,840 bytes) with that measurement recorded here;
+  // beyond this, trim.
+  assert.ok(pack.size > 0 && pack.size < 1_187_840, `tarball is ${pack.size} bytes`);
   const paths = pack.files.map(file => file.path);
   for (const path of paths) {
     assert.ok(!/(^|\/)(data|test|\.github)(\/|$)/.test(path), `local/development state bundled: ${path}`);
