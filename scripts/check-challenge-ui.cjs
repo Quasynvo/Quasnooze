@@ -471,6 +471,40 @@ function section(name) { currentSection = name; }
     sectionPassed('reduced-motion context: full single-scenario loop still works');
     await rmContext.close();
 
+    // ── Demo recording: a paced real playthrough saved as demo-session.webm ─
+    // Artifact for the launch kit's GIF/MP4 derivation (docs/launch/README.md);
+    // recorded from the shipped page, never fabricated.
+    section('demo-recording');
+    const videoDir = path.join(SHOT_DIR, 'video');
+    await fs.mkdir(videoDir, { recursive: true });
+    const videoCtx = await browser.newContext({
+      viewport: { width: 1280, height: 720 },
+      recordVideo: { dir: videoDir, size: { width: 1280, height: 720 } },
+    });
+    const videoPage = await videoCtx.newPage();
+    videoPage.setDefaultTimeout(20000);
+    await attachDiagnostics(videoPage, origin, 'demo-recording');
+    await videoPage.goto(challengeUrl('?seed=alpha&mode=quick'));
+    await videoPage.locator('#playPanel').waitFor({ state: 'visible' });
+    await videoPage.waitForTimeout(900);
+    for (let i = 0; i < 5; i += 1) {
+      await videoPage.waitForTimeout(1100); // reading the card
+      await answerBtn(videoPage, rotation[i % 3]).click();
+      await feedbackVisible(videoPage);
+      await videoPage.waitForTimeout(1500); // reading the verdict + explanation
+      await videoPage.locator('#nextBtn').click();
+    }
+    await videoPage.locator('#resultPanel').waitFor({ state: 'visible' });
+    await videoPage.waitForTimeout(1800); // dwell on the result card
+    await videoPage.screenshot({ path: path.join(SHOT_DIR, 'demo-results-1280x720.png') });
+    const rawVideoPath = await videoPage.video().path();
+    await videoPage.close();
+    await videoCtx.close();
+    const demoWebm = path.join(SHOT_DIR, 'demo-session.webm');
+    await fs.rename(rawVideoPath, demoWebm);
+    assert.ok((await fs.stat(demoWebm)).size > 50_000, 'demo video has recorded content');
+    sectionPassed('demo session recorded to demo-session.webm (real paced playthrough, 1280x720)');
+
     // ── Viewport matrix: screenshots + overflow at every launch size ───────
     section('viewport-matrix');
     const sizes = [

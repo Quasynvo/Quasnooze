@@ -83,6 +83,7 @@ Repository metadata is a human decision; run these after reviewing the copy:
 
 ```bash
 gh repo edit Quasynvo/Quasnooze \
+  --homepage "https://quasynvo.github.io/Quasnooze/challenge/" \
   --description "Local-first AI desktop assistant that verifies its actions. Voice control, private AI, desktop automation and evidence-based execution with Ollama." \
   --add-topic ai-assistant --add-topic ai-agents --add-topic local-ai \
   --add-topic local-first --add-topic ollama --add-topic voice-assistant \
@@ -94,6 +95,14 @@ gh repo edit Quasynvo/Quasnooze \
 All topics listed describe shipped capabilities. (Deliberately not
 `github-stars-growth` — people browsing that topic are not looking for an AI
 assistant.)
+
+Then, in the web UI (no API for this): **Settings → General → Social
+preview → Edit** and upload `assets/social-preview-challenge.png`
+(1280×640, rendered by `scripts/render-challenge-social.cjs`). The
+challenge page's own `og:image` (`site/challenge/og-image.png`, 1200×630)
+is already wired in `site/challenge/index.html`. `CONTRIBUTING.md` at the
+repo root is auto-surfaced by GitHub in the About sidebar — no action
+needed beyond keeping the README link to it.
 
 ## Demo video (storyboard; recording is a maintainer step)
 
@@ -112,8 +121,21 @@ fabricated footage. The deterministic path already exists:
 
 On-screen caption throughout: *"Simulated failure scenario — real Quasnooze verifier."*
 Export MP4 for the README/socials plus a still frame as the reduced-motion
-fallback. The existing 1200×630 `site/og-image.png` remains the social preview
-(GitHub's 1280×640 variant is a design follow-up, not a blocker).
+fallback. The 1280×640 challenge social preview already exists
+(`assets/social-preview-challenge.png`; regenerate any time with
+`node scripts/render-challenge-social.cjs`).
+
+Recording the challenge itself is deterministic: `scripts/check-challenge-ui.cjs`
+plays full seeded decks in Chromium, saves screenshots to
+`QUASNOOZE_CHALLENGE_SCREENSHOT_DIR`, and can record a demo session
+(`recordVideo` context) — capture that as the clip above, then derive an
+optimized GIF (keep it small enough for the README, e.g. 720p, ~12 fps,
+palette-optimized):
+
+```bash
+ffmpeg -i demo.webm -vf "fps=12,scale=720:-1:flags=lanczos,palettegen" palette.png
+ffmpeg -i demo.webm -i palette.png -lavfi "fps=12,scale=720:-1:flags=lanczos [x]; [x][1:v] paletteuse" demo.gif
+```
 
 ## Awesome-list and newsletter targets (verify criteria before submitting)
 
