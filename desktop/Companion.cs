@@ -286,6 +286,309 @@ public static class QuasnoozeTyping {
 // Launch resolves an approved executable by NAME from a fixed known list plus
 // the user's own apps.json; the model-supplied name is only ever a dictionary
 // key — it is never concatenated into a command line, a path, or a shell.
+// Selectable-microphone capture (WASAPI shared mode).
+//
+// System.Speech can only record from the Windows default input device, which
+// on a laptop with a wired headset is often the built-in mic — Talk then
+// hears nothing while typing works fine. When the owner picks a specific
+// microphone in Settings, this class captures that endpoint with WASAPI and
+// feeds the recognizer a converted 16 kHz mono PCM16 stream. Any failure
+// falls back to the default device in StartRecognitionCore; the decode and
+// resample math is pure and covered by SelfTest vectors.
+public static class QuasnoozeMicCapture {
+    [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumeratorComObject { }
+    [Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IMMDeviceEnumerator {
+        int EnumAudioEndpoints(int dataFlow, int stateMask, out IMMDeviceCollection devices);
+        int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice endpoint);
+        int GetDevice(string id, out IMMDevice endpoint);
+        int RegisterEndpointNotificationCallback(IntPtr client);
+        int UnregisterEndpointNotificationCallback(IntPtr client);
+    }
+    [Guid("0BD7A1BE-7A1D-44A6-BE3A-2FE4B77AE2D2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IMMDeviceCollection {
+        int GetCount(out uint count);
+        int Item(uint index, out IMMDevice device);
+    }
+    [Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IMMDevice {
+        int Activate(ref Guid iid, int clsCtx, IntPtr activationParams, [MarshalAs(UnmanagedType.IUnknown)] out object activated);
+        int OpenPropertyStore(int access, out IPropertyStore store);
+        int GetId(out string id);
+        int GetState(out uint state);
+    }
+    [Guid("886D8EEB-8CF2-4446-8D02-CDB2F11C6B90"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IPropertyStore {
+        int GetCount(out uint count);
+        int GetAt(uint index, out PropertyKey key);
+        int GetValue(ref PropertyKey key, out PropVariant value);
+        int SetValue(ref PropertyKey key, ref PropVariant value);
+        int Commit();
+    }
+    [StructLayout(LayoutKind.Sequential)] struct PropertyKey { public Guid fmtid; public uint pid; }
+    [StructLayout(LayoutKind.Sequential)] struct PropVariant { public ushort vt; public ushort w1; public ushort w2; public ushort w3; public IntPtr p; }
+    [DllImport("ole32.dll")] static extern int PropVariantClear(ref PropVariant pv);
+    static readonly PropertyKey FriendlyNameKey = new PropertyKey { fmtid = new Guid("A45C254E-DF1C-4EFD-8020-67D146A850E0"), pid = 14 };
+    [Guid("1CB9AD4C-DBFA-4C32-B178-C2F76392B306"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioClient {
+        int Initialize(int shareMode, int streamFlags, long bufferDuration, long periodicity, IntPtr format, ref Guid audioSessionGuid);
+        uint GetBufferSize(out uint frames);
+        int GetStreamLatency(long periodicity, out long latency);
+        int GetCurrentPadding(out uint padding);
+        int IsFormatSupported(int shareMode, IntPtr format, IntPtr closestMatch);
+        int GetMixFormat(out IntPtr deviceFormat);
+        int GetDevicePeriod(out long defaultPeriod, out long minimumPeriod);
+        int EndSession();
+        int GetService(ref Guid iid, [MarshalAs(UnmanagedType.IUnknown)] out object service);
+        int Start();
+        int Stop();
+        int Reset();
+        int SetEventHandle(IntPtr eventHandle);
+    }
+    [Guid("C8ADBD64-8585-4FBB-9A7A-2A142F5711B4"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioCaptureClient {
+        int GetBuffer(out IntPtr data, out uint frames, out uint flags, out ulong devicePosition, out ulong qpcPosition);
+        int GetNextPacketSize(out uint frames);
+        int ReleaseBuffer(uint frames);
+    }
+
+    public sealed class DeviceInfo {
+        public string Id = "", Name = "";
+        public override string ToString() { return Name; }
+    }
+
+    static string FriendlyName(IMMDevice dev) {
+        IPropertyStore store;
+        if (dev.OpenPropertyStore(0, out store) != 0 || store == null) return "";
+        try {
+            PropVariant pv; PropertyKey key = FriendlyNameKey;
+            if (store.GetValue(ref key, out pv) != 0) return "";
+            try { return pv.vt == 31 ? (Marshal.PtrToStringUni(pv.p) ?? "") : ""; }
+            finally { PropVariantClear(ref pv); }
+        } finally { Marshal.ReleaseComObject(store); }
+    }
+
+    public static List<DeviceInfo> CaptureDevices(out string defaultId) {
+        var list = new List<DeviceInfo>();
+        defaultId = "";
+        var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorComObject();
+        try {
+            IMMDevice def;
+            if (enumerator.GetDefaultAudioEndpoint(1, 1, out def) == 0 && def != null) {
+                try { string id; if (def.GetId(out id) == 0) defaultId = id ?? ""; }
+                finally { Marshal.ReleaseComObject(def); }
+            }
+            IMMDeviceCollection devices;
+            if (enumerator.EnumAudioEndpoints(1, 1, out devices) != 0 || devices == null) return list;
+            try {
+                uint count;
+                if (devices.GetCount(out count) != 0) return list;
+                for (uint i = 0; i < count; i++) {
+                    IMMDevice dev;
+                    if (devices.Item(i, out dev) != 0 || dev == null) continue;
+                    try {
+                        string id; dev.GetId(out id);
+                        if (String.IsNullOrEmpty(id)) continue;
+                        string name = FriendlyName(dev);
+                        list.Add(new DeviceInfo { Id = id, Name = String.IsNullOrEmpty(name) ? id : name });
+                    } finally { Marshal.ReleaseComObject(dev); }
+                }
+            } finally { Marshal.ReleaseComObject(devices); }
+            return list;
+        } catch (Exception) { return list; }
+        finally { Marshal.ReleaseComObject(enumerator); }
+    }
+
+    public static string DefaultCaptureName() {
+        string defaultId;
+        foreach (var d in CaptureDevices(out defaultId)) if (d.Id == defaultId) return d.Name;
+        return "Windows default";
+    }
+
+    // Pure decode: interleaved device samples -> mono floats in [-1, 1].
+    public static float[] DecodeMono(byte[] raw, int channels, int bits, int formatTag) {
+        if (channels < 1) channels = 1;
+        int bytesPerSample = Math.Max(1, (bits + 7) / 8);
+        int frameSize = channels * bytesPerSample;
+        int frames = raw == null || frameSize == 0 ? 0 : raw.Length / frameSize;
+        var mono = new float[frames];
+        for (int f = 0; f < frames; f++) {
+            double sum = 0;
+            for (int c = 0; c < channels; c++) {
+                int o = (f * channels + c) * bytesPerSample;
+                if (formatTag == 3 && bits == 32) sum += BitConverter.ToSingle(raw, o);
+                else if (formatTag == 3 && bits == 64) sum += (float)BitConverter.ToDouble(raw, o);
+                else if (bits == 8) sum += (raw[o] - 128) / 128.0;
+                else if (bits == 16) sum += BitConverter.ToInt16(raw, o) / 32768.0;
+                else if (bits == 24) { int v = raw[o] | (raw[o + 1] << 8) | (raw[o + 2] << 16); if ((v & 0x800000) != 0) v -= 0x1000000; sum += v / 8388608.0; }
+                else if (bits == 32) sum += BitConverter.ToInt32(raw, o) / 2147483648.0;
+            }
+            mono[f] = (float)(sum / channels);
+        }
+        return mono;
+    }
+
+    // Pure streaming resampler: mono floats at the device rate -> mono PCM16
+    // at 16 kHz with linear interpolation between chunk boundaries.
+    public sealed class Pcm16Resampler {
+        readonly List<float> _pending = new List<float>();
+        double _nextPos;
+        int _inRate;
+        public byte[] Convert(float[] mono, int inRate) {
+            _inRate = inRate;
+            if (mono != null && mono.Length > 0) _pending.AddRange(mono);
+            return Emit(false);
+        }
+        public byte[] Flush() { return Emit(true); }
+        byte[] Emit(bool flush) {
+            var bytes = new List<byte>();
+            if (_inRate <= 0) return bytes.ToArray();
+            double step = (double)_inRate / 16000.0;
+            while (true) {
+                double limit = flush ? _pending.Count : _pending.Count - 1;
+                if (_nextPos >= limit) break;
+                int i = (int)Math.Floor(_nextPos);
+                double frac = _nextPos - i;
+                float a = _pending[i];
+                float b = i + 1 < _pending.Count ? _pending[i + 1] : a;
+                double v = a + (b - a) * frac;
+                if (v > 1) v = 1;
+                if (v < -1) v = -1;
+                short s = (short)Math.Round(v * 32767.0);
+                bytes.Add((byte)(s & 0xFF));
+                bytes.Add((byte)((s >> 8) & 0xFF));
+                _nextPos += step;
+            }
+            int drop = (int)Math.Floor(_nextPos);
+            if (drop > _pending.Count) drop = _pending.Count;
+            if (drop > 0) { _pending.RemoveRange(0, drop); _nextPos -= drop; }
+            return bytes.ToArray();
+        }
+    }
+
+    sealed class QueueStream : Stream {
+        readonly Queue<byte[]> _chunks = new Queue<byte[]>();
+        readonly object _gate = new object();
+        byte[] _current;
+        int _pos;
+        bool _eof;
+        public override bool CanRead { get { return true; } }
+        public override bool CanSeek { get { return false; } }
+        public override bool CanWrite { get { return false; } }
+        public override long Length { get { throw new NotSupportedException(); } }
+        public override long Position { get { throw new NotSupportedException(); } set { throw new NotSupportedException(); } }
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) { throw new NotSupportedException(); }
+        public override void SetLength(long value) { throw new NotSupportedException(); }
+        public override void Write(byte[] buffer, int offset, int count) { throw new NotSupportedException(); }
+        public override int Read(byte[] buffer, int offset, int count) {
+            while (true) {
+                lock (_gate) {
+                    if (_current != null && _pos < _current.Length) {
+                        int n = Math.Min(count, _current.Length - _pos);
+                        Array.Copy(_current, _pos, buffer, offset, n);
+                        _pos += n;
+                        if (_pos >= _current.Length) { _current = null; _pos = 0; }
+                        return n;
+                    }
+                    if (_chunks.Count > 0) { _current = _chunks.Dequeue(); _pos = 0; continue; }
+                    if (_eof) return 0;
+                    Monitor.Wait(_gate);
+                }
+            }
+        }
+        public void Write(byte[] data) { lock (_gate) { _chunks.Enqueue(data); Monitor.PulseAll(_gate); } }
+        public void Complete() { lock (_gate) { _eof = true; Monitor.PulseAll(_gate); } }
+    }
+
+    public sealed class Session : IDisposable {
+        public readonly Stream Stream;
+        readonly QueueStream _queue = new QueueStream();
+        Thread _thread;
+        volatile bool _stop;
+        object _client, _capture, _device;
+        public Session(string deviceId) {
+            Stream = _queue;
+            var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorComObject();
+            try {
+                IMMDevice dev;
+                if (enumerator.GetDevice(deviceId, out dev) != 0 || dev == null) throw new InvalidOperationException("selected microphone not found");
+                _device = dev;
+                Guid clientIid = new Guid("1CB9AD4C-DBFA-4C32-B178-C2F76392B306");
+                object activated;
+                if (dev.Activate(ref clientIid, 23, IntPtr.Zero, out activated) != 0 || activated == null) throw new InvalidOperationException("audio client activation failed");
+                var client = (IAudioClient)activated;
+                _client = client;
+                IntPtr mixPtr;
+                if (client.GetMixFormat(out mixPtr) != 0 || mixPtr == IntPtr.Zero) throw new InvalidOperationException("mix format failed");
+                int tag, channels, rate, bits;
+                try {
+                    tag = Marshal.ReadInt16(mixPtr, 0);
+                    channels = Marshal.ReadInt16(mixPtr, 2);
+                    rate = Marshal.ReadInt32(mixPtr, 4);
+                    bits = Marshal.ReadInt16(mixPtr, 14);
+                } finally { Marshal.FreeCoTaskMem(mixPtr); }
+                if (channels < 1 || rate < 8000 || rate > 192000 || bits < 8) throw new InvalidOperationException("unsupported mix format");
+                Guid empty = Guid.Empty;
+                if (client.Initialize(0, 0, 0, 0, IntPtr.Zero, ref empty) != 0) throw new InvalidOperationException("audio client init failed");
+                Guid captureIid = new Guid("C8ADBD64-8585-4FBB-9A7A-2A142F5711B4");
+                object capObj;
+                if (client.GetService(ref captureIid, out capObj) != 0 || capObj == null) throw new InvalidOperationException("capture service failed");
+                var capture = (IAudioCaptureClient)capObj;
+                _capture = capture;
+                if (client.Start() != 0) throw new InvalidOperationException("audio start failed");
+                _thread = new Thread(() => Pump(capture, channels, rate, bits, tag)) { IsBackground = true, Name = "QuasnoozeMicCapture" };
+                _thread.Start();
+            } catch { ReleaseAll(); throw; }
+            finally { Marshal.ReleaseComObject(enumerator); }
+        }
+        void Pump(IAudioCaptureClient capture, int channels, int rate, int bits, int tag) {
+            var resampler = new Pcm16Resampler();
+            int blockAlign = channels * ((bits + 7) / 8);
+            while (!_stop) {
+                uint packet;
+                if (capture.GetNextPacketSize(out packet) != 0) { Thread.Sleep(5); continue; }
+                if (packet == 0) { Thread.Sleep(3); continue; }
+                IntPtr data; uint frames, flags; ulong pos, qpc;
+                if (capture.GetBuffer(out data, out frames, out flags, out pos, out qpc) != 0) { Thread.Sleep(3); continue; }
+                try {
+                    if (frames > 0 && data != IntPtr.Zero) {
+                        float[] mono;
+                        if ((flags & 2) != 0) {
+                            mono = new float[(int)frames];
+                        } else {
+                            int bytes = (int)(frames * (uint)blockAlign);
+                            byte[] raw = new byte[bytes];
+                            Marshal.Copy(data, raw, 0, bytes);
+                            mono = DecodeMono(raw, channels, bits, tag);
+                        }
+                        byte[] pcm = resampler.Convert(mono, rate);
+                        if (pcm.Length > 0) _queue.Write(pcm);
+                    }
+                } finally { capture.ReleaseBuffer(frames); }
+            }
+            byte[] tail = resampler.Flush();
+            if (tail.Length > 0) _queue.Write(tail);
+            _queue.Complete();
+        }
+        public void CompleteStream() { _queue.Complete(); }
+        public void Dispose() {
+            _stop = true;
+            try { if (_client != null) ((IAudioClient)_client).Stop(); } catch (Exception) { }
+            _queue.Complete();
+            try { if (_thread != null) _thread.Join(2000); } catch (Exception) { }
+            ReleaseAll();
+        }
+        void ReleaseAll() {
+            if (_capture != null) { try { Marshal.ReleaseComObject(_capture); } catch (Exception) { } _capture = null; }
+            if (_client != null) { try { Marshal.ReleaseComObject(_client); } catch (Exception) { } _client = null; }
+            if (_device != null) { try { Marshal.ReleaseComObject(_device); } catch (Exception) { } _device = null; }
+        }
+    }
+
+    public static Session Start(string deviceId) { return new Session(deviceId); }
+}
+
 public static class QuasnoozeWindows {
     public sealed class OsFailure : Exception {
         public readonly string Code;
@@ -879,7 +1182,9 @@ public static class QuasnoozeCompanion {
     static Label ShortcutHint;
     static Label ChatDraft;
     static Form SettingsWindow;
-    static Label SettingsVoiceLabel, SettingsWakeLabel, SettingsModelLabel;
+    static Label SettingsVoiceLabel, SettingsWakeLabel, SettingsModelLabel, SettingsMicLabel;
+    static ComboBox MicPicker;
+    static bool MicPopulating;
     static string BrainProvider = "—", BrainModel = "—", BrainLocal = "";
     static string VoiceMode = "push-to-talk";
     static int SummonModifiers = 0x0003;
@@ -902,6 +1207,12 @@ public static class QuasnoozeCompanion {
     static string SelectedStt = "system-speech-stt";
     static string SelectedTts = "system-speech-tts";
     static string SelectedLanguage = "en-IN";
+    // Selected microphone endpoint (Settings). Empty = Windows default input
+    // device via SAPI, exactly as before; a specific endpoint is captured via
+    // WASAPI instead (see QuasnoozeMicCapture).
+    static string SelectedMicId = "";
+    static string SelectedMicName = "";
+    static QuasnoozeMicCapture.Session ActiveMic;
     static PictureBox CompanionArt;
     static bool WantWake, Quitting, Working, FollowUps, Connected, DirectDictation, DictationConsent;
     static string Panel = "", Root = "", Node = "", Launcher = "", Approval = "", ApprovalText = "";
@@ -964,8 +1275,10 @@ public static class QuasnoozeCompanion {
                     if (!SpeechGate.Stopping) return;
                     WantWake = false; Wake.Text = "Enable local wake";
                     SpeechStatus("error", "Windows did not acknowledge microphone cancellation within 5 seconds. No replacement recognizer was started. Quit and restart Quasnooze; microphone release is not confirmed.");
+                    if (ActiveMic != null) { try { ActiveMic.Dispose(); } catch (Exception) { } ActiveMic = null; }
                 };
                 SpeechStopTimer.Start();
+                try { if (ActiveMic != null) ActiveMic.CompleteStream(); } catch (Exception) { }
                 Recognizer.RecognizeAsyncCancel();
             } catch (InvalidOperationException e) { ReportCancelError(e.Message); }
             catch (ExternalException e) { ReportCancelError(e.Message); }
@@ -1214,13 +1527,14 @@ public static class QuasnoozeCompanion {
                 Recognizer = null;
                 if (SpeechStopTimer != null) { SpeechStopTimer.Dispose(); SpeechStopTimer = null; }
                 rec.Dispose();
+                if (ActiveMic != null) { try { ActiveMic.Dispose(); } catch (Exception) { } ActiveMic = null; }
                 string next = SpeechGate.Complete();
                 Voice(false, "Local microphone released");
                 if (!WantWake && !Working) { Phase("muted", "Microphone released."); Emit(new { type = "state", phase = "muted" }); }
                 if (e.Error != null) { WantWake = false; Wake.Text = "Enable local wake"; SpeechGate.FailedStart(); Phase("voice unavailable", e.Error.Message); SpeechStatus("error", e.Error.Message + " Check Windows microphone permissions for desktop apps and your English desktop speech pack."); return; }
                 if (!e.Cancelled && e.InputStreamEnded) { WantWake = false; Wake.Text = "Enable local wake"; SpeechGate.FailedStart(); Phase("voice unavailable", "The microphone input stream ended."); SpeechStatus("error", "The Windows microphone input stream ended. Check the default recording device and permissions, then use Talk to retry."); return; }
                 if (!e.Cancelled && capture && !reported && !Working) {
-                    SpeechStatus(e.InitialSilenceTimeout ? "timeout" : "rejected", e.InitialSilenceTimeout ? "No speech detected within 12 seconds. Check Windows default Input and allow desktop apps to access the microphone, then press Talk again." : "No usable instruction recognized. Press Talk to retry; check the Windows default microphone and English desktop speech pack.");
+                    SpeechStatus(e.InitialSilenceTimeout ? "timeout" : "rejected", e.InitialSilenceTimeout ? "No speech detected within 12 seconds on " + (SelectedMicId.Length > 0 ? SelectedMicName : "the Windows default input") + ". Check that microphone and allow desktop apps to access it, then press Talk again." : "No usable instruction recognized. Press Talk to retry; check the Windows default microphone and English desktop speech pack.");
                 }
                 // Multiple-mode recognition may also complete. Never leave an armed UI with a stopped engine.
                 if (WantWake && !Working && !Quitting && CurrentPrompt == null) {
@@ -1228,8 +1542,24 @@ public static class QuasnoozeCompanion {
                     else if (!e.Cancelled) StartRecognition(false);
                 } else SpeechGate.FailedStart();
             });
-            rec.SetInputToDefaultAudioDevice();
-            if (capture) SpeechStatus("listening", "Listening for up to 12 seconds on the Windows default recording device (" + info.Culture.Name + "). Say one instruction, then pause.");
+            // A specifically selected microphone is captured via WASAPI (SAPI
+            // itself can only record from the Windows default device); any
+            // failure falls back to that default, never to silence.
+            bool usedSelectedMic = false;
+            if (SelectedMicId.Length > 0) {
+                QuasnoozeMicCapture.Session micSession = null;
+                try {
+                    micSession = QuasnoozeMicCapture.Start(SelectedMicId);
+                    rec.SetInputToAudioStream(micSession.Stream, new System.Speech.AudioFormat.SpeechAudioFormatInfo(16000, System.Speech.AudioFormat.AudioBitsPerSample.Sixteen, System.Speech.AudioFormat.AudioChannel.Mono));
+                    ActiveMic = micSession;
+                    usedSelectedMic = true;
+                } catch (Exception) {
+                    try { if (micSession != null) micSession.Dispose(); } catch (Exception) { }
+                    micSession = null;
+                }
+            }
+            if (!usedSelectedMic) rec.SetInputToDefaultAudioDevice();
+            if (capture) SpeechStatus("listening", "Listening for up to 12 seconds on " + (usedSelectedMic ? SelectedMicName : "the Windows default recording device (" + QuasnoozeMicCapture.DefaultCaptureName() + ")") + " (" + info.Culture.Name + "). Say one instruction, then pause.");
             rec.RecognizeAsync(capture ? RecognizeMode.Single : RecognizeMode.Multiple);
             Phase(capture ? (DirectDictation ? "dictating" : "listening") : "armed", capture ? (DirectDictation ? "Dictate into your focused app; password fields are refused." : "I'm listening. Say one request; pause when finished.") : Detail.Text);
             Voice(true, "Local System.Speech - " + info.Culture.Name + " [" + SelectedWake + "/" + SelectedStt + "/" + SelectedTts + ", " + SelectedLanguage + "]");
@@ -1243,6 +1573,7 @@ public static class QuasnoozeCompanion {
     }
     static void HandleRecognitionStartError(SpeechRecognitionEngine rec, string message) {
         Recognizer = null;
+        if (ActiveMic != null) { try { ActiveMic.Dispose(); } catch (Exception) { } ActiveMic = null; }
         SpeechGate.FailedStart();
         if (rec != null) {
             rec.Dispose();
@@ -1258,6 +1589,26 @@ public static class QuasnoozeCompanion {
         else if (Consent()) { WantWake = true; Wake.Text = "Mute microphone"; StartRecognition(false); }
     }
     static string VoiceModePath() { return JoinPath(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Quasnooze", "voice-mode.txt"); }
+    static string MicSelectionPath() { return JoinPath(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Quasnooze", "mic-selection.txt"); }
+    static void LoadMicSelection() {
+        try {
+            string p = MicSelectionPath();
+            if (!File.Exists(p)) return;
+            string line = File.ReadAllText(p).Trim();
+            int tab = line.IndexOf('\t');
+            if (tab <= 0) return;
+            SelectedMicId = line.Substring(0, tab).Trim();
+            SelectedMicName = line.Substring(tab + 1).Trim();
+            if (SelectedMicId.Length == 0 || SelectedMicName.Length == 0) { SelectedMicId = ""; SelectedMicName = ""; }
+        } catch (Exception) { SelectedMicId = ""; SelectedMicName = ""; }
+    }
+    static void SaveMicSelection() {
+        try {
+            string p = MicSelectionPath();
+            Directory.CreateDirectory(Path.GetDirectoryName(p));
+            File.WriteAllText(p, SelectedMicId + "\t" + SelectedMicName);
+        } catch (Exception) { }
+    }
     static void LoadVoiceMode() {
         try {
             string p = VoiceModePath();
@@ -1817,7 +2168,7 @@ public static class QuasnoozeCompanion {
         // browser): voice mode, wake phrase, brain/model status, startup.
         Post(() => {
             if (SettingsWindow == null || SettingsWindow.IsDisposed) {
-                SettingsWindow = new Form { Text = "Quasnooze settings", Width = 460, Height = 520, FormBorderStyle = FormBorderStyle.FixedToolWindow, TopMost = true, BackColor = Color.FromArgb(9, 13, 27), ForeColor = Color.White, Font = new Font("Segoe UI", 10), StartPosition = FormStartPosition.Manual };
+                SettingsWindow = new Form { Text = "Quasnooze settings", Width = 460, Height = 560, FormBorderStyle = FormBorderStyle.FixedToolWindow, TopMost = true, BackColor = Color.FromArgb(9, 13, 27), ForeColor = Color.White, Font = new Font("Segoe UI", 10), StartPosition = FormStartPosition.Manual };
                 var settingsArea = Screen.PrimaryScreen.WorkingArea;
                 SettingsWindow.Location = new Point(settingsArea.Right - SettingsWindow.Width - 20, Math.Max(settingsArea.Top, settingsArea.Bottom - SettingsWindow.Height - 20));
                 var title = new Label { Text = "QUASNOOZE  /  SETTINGS", Left = 16, Top = 12, ForeColor = Color.FromArgb(103, 232, 249), Font = new Font("Segoe UI", 11, FontStyle.Bold) };
@@ -1843,19 +2194,54 @@ public static class QuasnoozeCompanion {
                 btnBrowser.Click += (s, e) => ShowDeck();
                 var btnQuit = new Button { Text = "Quit Quasnooze", Left = 226, Top = 304, Width = 140, Height = 28, FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(20, 33, 54), ForeColor = Color.White };
                 btnQuit.Click += (s, e) => { Emit(new { type = "quit" }); Quitting = true; Window.Close(); };
+                var micHead = new Label { Text = "Microphone", Left = 16, Top = 414, ForeColor = Color.FromArgb(220, 231, 247), Font = new Font("Segoe UI", 10, FontStyle.Bold) };
+                MicPicker = new ComboBox { Left = 16, Top = 438, Width = 300, DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Microphone device" };
+                MicPicker.SelectedIndexChanged += (s, e) => {
+                    if (MicPopulating || MicPicker.SelectedItem == null) return;
+                    var picked = MicPicker.SelectedItem as QuasnoozeMicCapture.DeviceInfo;
+                    SelectedMicId = picked == null ? "" : picked.Id;
+                    SelectedMicName = picked == null ? "Windows default" : picked.Name;
+                    SaveMicSelection();
+                    RefreshSettingsLabels();
+                };
+                SettingsMicLabel = new Label { Left = 16, Top = 472, Width = 420, ForeColor = Color.FromArgb(151, 173, 197) };
+                var btnSound = new Button { Text = "Sound settings…", Left = 326, Top = 438, Width = 110, Height = 28, FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(18, 28, 46), ForeColor = Color.White };
+                btnSound.Click += (s, e) => { try { Process.Start(new ProcessStartInfo("ms-settings:sounds") { UseShellExecute = true }); } catch (Exception) { } };
                 var hint = new Label { Text = "Microphone starts muted unless you choose Hands-free. Model and voice changes apply without a browser; full setup remains in the dashboard.", Left = 16, Top = 348, Width = 420, Height = 60, ForeColor = Color.FromArgb(151, 173, 197), Font = new Font("Segoe UI", 8.5f) };
-                SettingsWindow.Controls.AddRange(new Control[] { title, voiceHead, SettingsVoiceLabel, btnSilent, btnPtt, btnHands, wakeHead, SettingsWakeLabel, btnWake, modelHead, SettingsModelLabel, btnStartup, btnChat, btnBrowser, btnQuit, hint });
+                SettingsWindow.Controls.AddRange(new Control[] { title, voiceHead, SettingsVoiceLabel, btnSilent, btnPtt, btnHands, wakeHead, SettingsWakeLabel, btnWake, modelHead, SettingsModelLabel, btnStartup, btnChat, btnBrowser, btnQuit, hint, micHead, MicPicker, SettingsMicLabel, btnSound });
                 SettingsWindow.FormClosing += (s, e) => { e.Cancel = true; SettingsWindow.Hide(); };
             }
+            PopulateMicPicker();
             RefreshSettingsLabels();
             SettingsWindow.Show();
             SettingsWindow.Activate();
         });
     }
+    static void PopulateMicPicker() {
+        if (MicPicker == null) return;
+        MicPopulating = true;
+        try {
+            MicPicker.Items.Clear();
+            MicPicker.Items.Add(new QuasnoozeMicCapture.DeviceInfo { Id = "", Name = "Windows default" });
+            string defaultId;
+            foreach (var d in QuasnoozeMicCapture.CaptureDevices(out defaultId)) MicPicker.Items.Add(d);
+            int pick = 0;
+            for (int i = 0; i < MicPicker.Items.Count; i++) {
+                var item = MicPicker.Items[i] as QuasnoozeMicCapture.DeviceInfo;
+                if (item != null && item.Id.Length > 0 && item.Id == SelectedMicId) { pick = i; break; }
+            }
+            MicPicker.SelectedIndex = pick;
+        } catch (Exception) {
+            MicPicker.Items.Clear();
+            MicPicker.Items.Add(new QuasnoozeMicCapture.DeviceInfo { Id = "", Name = "Windows default" });
+            MicPicker.SelectedIndex = 0;
+        } finally { MicPopulating = false; }
+    }
     static void RefreshSettingsLabels() {
         if (SettingsWindow == null || SettingsWindow.IsDisposed) return;
         if (SettingsVoiceLabel != null) SettingsVoiceLabel.Text = "Mode: " + VoiceMode + " · Microphone: " + (WantWake ? "ON — wake listening" : "off");
         if (SettingsWakeLabel != null) SettingsWakeLabel.Text = "Say: \"" + WakePhrase + "\"";
+        if (SettingsMicLabel != null) SettingsMicLabel.Text = "Talk listens on: " + (SelectedMicId.Length > 0 ? SelectedMicName : "Windows default");
         if (SettingsModelLabel != null) SettingsModelLabel.Text = BrainProvider + (BrainLocal.Length > 0 ? " (" + BrainLocal + ")" : "") + " · " + BrainModel;
     }
     static void ShowChat() {
@@ -2123,12 +2509,26 @@ public static class QuasnoozeCompanion {
         if (!ValidHttps("https://example.com/") || ValidHttps("javascript:alert(1)") || ValidHttps("https://user:pass@example.com/") || ValidHttps("file:///C:/Windows")) throw new Exception("URL policy regression");
         if (!QuasnoozeWindows.ValidAppKey("spotify") || !QuasnoozeWindows.ValidAppKey("my app 2")) throw new InvalidOperationException("App-name policy rejected a plain name");
         if (QuasnoozeWindows.ValidAppKey("") || QuasnoozeWindows.ValidAppKey("note; echo x") || QuasnoozeWindows.ValidAppKey("../outside") || QuasnoozeWindows.ValidAppKey("sub\\app") || QuasnoozeWindows.ValidAppKey(new string('a', 61))) throw new InvalidOperationException("App-name policy accepted a path or shell string");
+        // Microphone conversion math (pure; no device opened): stereo PCM16 at
+        // 48 kHz decodes to mono and resamples to exactly 16 samples at 16 kHz.
+        var micRaw = new byte[48 * 4];
+        for (int i = 0; i < 48; i++) { short v = (short)(i * 100); micRaw[i * 4] = (byte)(v & 0xFF); micRaw[i * 4 + 1] = (byte)((v >> 8) & 0xFF); micRaw[i * 4 + 2] = micRaw[i * 4]; micRaw[i * 4 + 3] = micRaw[i * 4 + 1]; }
+        var micMono = QuasnoozeMicCapture.DecodeMono(micRaw, 2, 16, 1);
+        if (micMono.Length != 48 || Math.Abs(micMono[10] - 1000.0 / 32768.0) > 0.0001) throw new Exception("Microphone decode regression");
+        var micResampler = new QuasnoozeMicCapture.Pcm16Resampler();
+        if (micResampler.Convert(micMono, 48000).Length != 32) throw new Exception("Microphone resample regression");
+        var micPass = new QuasnoozeMicCapture.Pcm16Resampler();
+        byte[] micIdentity = micPass.Convert(new float[] { 0.5f, -0.5f, 0f }, 16000);
+        if (micIdentity.Length != 4) throw new Exception("Microphone passthrough regression");
+        short micFirst = (short)(micIdentity[0] | (micIdentity[1] << 8));
+        if (Math.Abs(micFirst - 16384) > 1) throw new Exception("Microphone level regression");
         return "Companion compiled; URL, asynchronous speech lifecycle, Signal Ribbon overlay, app-launch name, screen-grounding and local OCR policies passed. No microphone, UI Automation tree, screenshot, OCR engine or UI was opened.";
     }
     public static void Run() {
         Console.OutputEncoding = new UTF8Encoding(false); Console.InputEncoding = new UTF8Encoding(false);
         Application.EnableVisualStyles();
         LoadVoiceMode();
+        LoadMicSelection();
         Window = new QuasnoozeWindow { Text = "Quasnooze - resident assistant", Width = 470, Height = 478, FormBorderStyle = FormBorderStyle.FixedToolWindow, TopMost = true, BackColor = Color.FromArgb(9, 13, 27), ForeColor = Color.White, StartPosition = FormStartPosition.Manual, Font = new Font("Segoe UI", 10), ShowInTaskbar = false };
         var area = Screen.PrimaryScreen.WorkingArea; Window.Location = new Point(area.Right - Window.Width - 20, area.Bottom - Window.Height - 20);
         Brand = new Label { Text = "QUASNOOZE  /  VOICE ENGINE", Left = 20, Top = 16, Width = 264, ForeColor = Cyan, Font = new Font("Segoe UI", 11, FontStyle.Bold) };
