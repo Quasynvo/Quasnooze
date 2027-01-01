@@ -541,7 +541,6 @@ def _draw_text(img: Img, text: str, cx: float, cy: float, scale: int, rgba: byte
     units_w = len(text) * 6 - 1
     x0 = round(cx - units_w * scale / 2)
     y0 = round(cy - 7 * scale / 2)
-    block = rgba * scale
     for ci, ch in enumerate(text):
         glyph = FONT_5X7.get(ch, FONT_5X7["?"])
         gx0 = x0 + ci * 6 * scale
