@@ -31,16 +31,6 @@ const WORD_TO_NUM = new Map([
   ["nineteen", 19], ["ninety", 90],
 ]);
 
-/**
- * Words that mark the number following them as rejected. A clarification must
- * never treat "not fifteen" as fifteen, so negation is resolved *before* any
- * candidate is matched (issue: natural corrections like ChatGPT/Gemini handle).
- */
-const NEGATION_WORDS = new Set([
-  "not", "no", "never", "n't", "isnt", "dont", "doesnt", "arent",
-  "wasnt", "werent", "rather", "instead", "nor", "without",
-]);
-
 const NUM_TO_WORD = new Map([...WORD_TO_NUM.entries()].map(([w, n]) => [n, w]));
 
 export const DEFAULT_DISAMBIGUATION_CONFIDENCE = 0.88;
@@ -76,17 +66,22 @@ export function analyzeVoiceAmbiguity(text, confidence) {
         const unit = numMatch[2];
         const first = Math.min(value, alt);
         const second = Math.max(value, alt);
-        const re = new RegExp(`\\b${numMatch[1]}(\\s*${unit})\\b`, "i");
         const w1 = NUM_TO_WORD.get(first) || String(first);
         const w2 = NUM_TO_WORD.get(second) || String(second);
+        // Splice by match index instead of building a RegExp from captured
+        // text: identical result (only the number span changes), and no
+        // pattern is ever constructed from runtime strings.
+        const numStart = numMatch.index;
+        const numEnd = numStart + numMatch[1].length;
+        const withNumber = (n) => clean.slice(0, numStart) + String(n) + clean.slice(numEnd);
         return {
           ambiguous: true,
           reason: "confusable_teen_ty",
           originalText: clean,
           prompt: `Did you mean ${w1} (${first}) ${unit} or ${w2} (${second}) ${unit}?`,
           candidates: [
-            { value: String(first), label: `${w1} (${first}) ${unit}`, resolvedText: clean.replace(re, `${first}$1`) },
-            { value: String(second), label: `${w2} (${second}) ${unit}`, resolvedText: clean.replace(re, `${second}$1`) },
+            { value: String(first), label: `${w1} (${first}) ${unit}`, resolvedText: withNumber(first) },
+            { value: String(second), label: `${w2} (${second}) ${unit}`, resolvedText: withNumber(second) },
           ],
         };
       }
@@ -103,15 +98,17 @@ export function analyzeVoiceAmbiguity(text, confidence) {
         const second = Math.max(value, alt);
         const w1 = NUM_TO_WORD.get(first) || String(first);
         const w2 = NUM_TO_WORD.get(second) || String(second);
-        const re = new RegExp(`\\b${wordMatch[1]}(\\s*${unit})\\b`, "i");
+        const wordStart = wordMatch.index;
+        const wordEnd = wordStart + wordMatch[1].length;
+        const withNumber = (n) => clean.slice(0, wordStart) + String(n) + clean.slice(wordEnd);
         return {
           ambiguous: true,
           reason: "confusable_teen_ty",
           originalText: clean,
           prompt: `Did you mean ${w1} (${first}) ${unit} or ${w2} (${second}) ${unit}?`,
           candidates: [
-            { value: String(first), label: `${w1} (${first}) ${unit}`, resolvedText: clean.replace(re, `${first}$1`) },
-            { value: String(second), label: `${w2} (${second}) ${unit}`, resolvedText: clean.replace(re, `${second}$1`) },
+            { value: String(first), label: `${w1} (${first}) ${unit}`, resolvedText: withNumber(first) },
+            { value: String(second), label: `${w2} (${second}) ${unit}`, resolvedText: withNumber(second) },
           ],
         };
       }

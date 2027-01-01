@@ -37,7 +37,10 @@ export function parseComputerCommand(raw) {
   // lands on the results page, which is what typing X into Google would do.
   const googleSearch = /^open google and search(?: for)? (.+)$/i.exec(clean);
   if (googleSearch && googleSearch[1].trim().length <= 160 && /^[\p{L}\p{M}\d ,'+#-]+$/u.test(googleSearch[1].trim())) return { action: "search", value: googleSearch[1].trim() };
-  if (/^(?:open|launch|start) (?:google|google chrome)$/i.test(clean)) return { action: "open_url", value: "https://www.google.com/" };
+  // Exact-phrase comparison, not a regex: "google" here is an app name to
+  // match verbatim.
+  const googleOpen = ["open google", "launch google", "start google", "open google chrome", "launch google chrome", "start google chrome"];
+  if (googleOpen.includes(clean.toLowerCase())) return { action: "open_url", value: "https://www.google.com/" };
   // Two operations in one breath ("open Notepad and type hello") exceed the
   // single-shot native lane, whose typing target is captured before any app
   // launches. Escalate verbatim to the agent lane, where launch_app then

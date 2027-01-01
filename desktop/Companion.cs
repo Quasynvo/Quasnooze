@@ -407,10 +407,11 @@ public static class QuasnoozeMicCapture {
 
     // Pure decode: interleaved device samples -> mono floats in [-1, 1].
     public static float[] DecodeMono(byte[] raw, int channels, int bits, int formatTag) {
+        if (raw == null) return new float[0];
         if (channels < 1) channels = 1;
         int bytesPerSample = Math.Max(1, (bits + 7) / 8);
         int frameSize = channels * bytesPerSample;
-        int frames = raw == null || frameSize == 0 ? 0 : raw.Length / frameSize;
+        int frames = frameSize == 0 ? 0 : raw.Length / frameSize;
         var mono = new float[frames];
         for (int f = 0; f < frames; f++) {
             double sum = 0;
@@ -420,7 +421,11 @@ public static class QuasnoozeMicCapture {
                 else if (formatTag == 3 && bits == 64) sum += (float)BitConverter.ToDouble(raw, o);
                 else if (bits == 8) sum += (raw[o] - 128) / 128.0;
                 else if (bits == 16) sum += BitConverter.ToInt16(raw, o) / 32768.0;
-                else if (bits == 24) { int v = raw[o] | (raw[o + 1] << 8) | (raw[o + 2] << 16); if ((v & 0x800000) != 0) v -= 0x1000000; sum += v / 8388608.0; }
+                else if (bits == 24) {
+                    int v = raw[o] | (raw[o + 1] << 8) | (raw[o + 2] << 16);
+                    if ((v & 0x800000) != 0) v -= 0x1000000;
+                    sum += v / 8388608.0;
+                }
                 else if (bits == 32) sum += BitConverter.ToInt32(raw, o) / 2147483648.0;
             }
             mono[f] = (float)(sum / channels);
@@ -504,7 +509,7 @@ public static class QuasnoozeMicCapture {
     public sealed class Session : IDisposable {
         public readonly Stream Stream;
         readonly QueueStream _queue = new QueueStream();
-        Thread _thread;
+        readonly Thread _thread;
         volatile bool _stop;
         object _client, _capture, _device;
         public Session(string deviceId) {
@@ -1249,6 +1254,7 @@ public static class QuasnoozeCompanion {
     static void Post(Action action) { if (Window != null && !Window.IsDisposed && Window.IsHandleCreated) Window.BeginInvoke(action); }
     static string Value(Dictionary<string, object> m, string key) { object v; return m.TryGetValue(key, out v) && v != null ? Convert.ToString(v) : ""; }
     static void Phase(string phase, string detail) {
+        if (phase == null) phase = "";
         SyncAi();
         VoiceDown = phase != null && phase.IndexOf("voice unavailable", StringComparison.OrdinalIgnoreCase) >= 0;
         State.Text = phase.ToUpperInvariant(); Detail.Text = detail;
@@ -1555,7 +1561,6 @@ public static class QuasnoozeCompanion {
                     usedSelectedMic = true;
                 } catch (Exception) {
                     try { if (micSession != null) micSession.Dispose(); } catch (Exception) { }
-                    micSession = null;
                 }
             }
             if (!usedSelectedMic) rec.SetInputToDefaultAudioDevice();
@@ -2390,7 +2395,10 @@ public static class QuasnoozeCompanion {
                     }
                     break;
                 case "working": CancelLocal(); EndComputer(); Working = true; StopRecognition(); StopSpeech(); Phase("working", "Local request in progress. Microphone paused."); break;
-                case "state": if (Value(m, "text").Length > 0) Detail.Text = Value(m, "text"); if (Value(m, "draft").Length > 0) SetChatDraft(Value(m, "draft")); break;
+                case "state":
+                    if (Value(m, "text").Length > 0) Detail.Text = Value(m, "text");
+                    if (Value(m, "draft").Length > 0) SetChatDraft(Value(m, "draft"));
+                    break;
                 case "approval": CancelLocal(); EndComputer(); Approval = Value(m, "id"); ApprovalText = Value(m, "text"); Allow.Visible = ApprovalText.Length <= 1000; Deny.Visible = true; Phase("permission required", ApprovalText); if (ApprovalText.Length > 1000) Detail.Text = "Long action: review the full description and approve in the command deck. " + ApprovalText; Window.Show(); break;
                 case "reply": CancelLocal(); EndComputer(); Reply(Value(m, "text"), Value(m, "speak").ToLowerInvariant() == "true"); break;
                 case "action": NativeAction(m); break;
@@ -2435,10 +2443,7 @@ public static class QuasnoozeCompanion {
         try {
             string p = HistoryPath();
             if (!File.Exists(p)) return;
-            foreach (string raw in File.ReadAllLines(p)) {
-                string saved = raw.Trim();
-                if (saved.Length > 0) HistoryLines.Add(saved);
-            }
+            foreach (string saved in File.ReadAllLines(p).Select(raw => raw.Trim()).Where(line => line.Length > 0)) HistoryLines.Add(saved);
             while (HistoryLines.Count > 200) HistoryLines.RemoveAt(0);
         } catch (Exception) { }
     }
@@ -2537,7 +2542,9 @@ public static class QuasnoozeCompanion {
         Input = new TextBox { Left = 20, Top = 262, Width = 330, MaxLength = 2000, BackColor = Color.FromArgb(18, 28, 46), ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
         Input.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; Submit(); } };
         History = new ListBox { Left = 20, Top = 144, Width = 415, Height = 110, BackColor = Color.FromArgb(18, 28, 46), ForeColor = Color.FromArgb(220, 231, 247), BorderStyle = BorderStyle.FixedSingle };
-        LoadHistoryFile(); foreach (string savedLine in HistoryLines) History.Items.Add(savedLine); if (History.Items.Count > 0) History.TopIndex = History.Items.Count - 1;
+        LoadHistoryFile();
+        foreach (string savedLine in HistoryLines) History.Items.Add(savedLine);
+        if (History.Items.Count > 0) History.TopIndex = History.Items.Count - 1;
         CompanionArt = new PictureBox { Left = 367, Top = 53, Width = 68, Height = 68, SizeMode = PictureBoxSizeMode.Zoom, BackColor = Window.BackColor, AccessibleName = "Quasnooze Fluid Motion voice mark", TabStop = false };
         ComputerOnly = new CheckBox { Text = "Computer only", AccessibleName = "Computer commands only, no AI chat", Left = 287, Top = 11, Width = 153, Height = 31, ForeColor = Cyan, BackColor = Window.BackColor };
         ComputerOnly.CheckedChanged += (s, e) => {
