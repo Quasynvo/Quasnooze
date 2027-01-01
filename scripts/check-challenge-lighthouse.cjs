@@ -26,7 +26,7 @@ try { ({ chromium } = require('playwright')); }
 catch { ({ chromium } = require('playwright-core')); }
 
 const SITE_ROOT = path.resolve(__dirname, '../site');
-const SHOT_DIR = process.env.QUASNOOZE_CHALLENGE_SCREENSHOT_DIR || path.join(os.tmpdir(), 'quasnooze-challenge-screenshots');
+let SHOT_DIR = process.env.QUASNOOZE_CHALLENGE_SCREENSHOT_DIR;
 const BASE = '/Quasnooze';
 const CATEGORIES = ['performance', 'accessibility', 'best-practices', 'seo'];
 const MIN_SCORE = 0.5;
@@ -122,6 +122,8 @@ function stopProcess(child) {
     let chromeLog = '';
     chrome.stderr.on('data', (chunk) => { chromeLog = (chromeLog + chunk).slice(-2000); });
     await waitForDevTools(debugPort);
+
+    if (!SHOT_DIR) SHOT_DIR = await fs.mkdtemp(path.join(os.tmpdir(), 'quasnooze-challenge-screenshots-'));
 
     // ESM import by file URL: resolves the pinned ci-tools copy regardless of
     // NODE_PATH (ESM ignores NODE_PATH) or a stray local node_modules.
