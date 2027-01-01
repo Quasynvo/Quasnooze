@@ -442,3 +442,41 @@ test("printHelp is exported for the help text and carries no report", () => {
   assert.ok(lines.length > 0);
   assert.match(lines.join("\n"), /Usage: npm run speech:hardware/);
 });
+
+/* ─────────────────────── #462: acceptance-criteria gaps ──────────────────── */
+
+test("the mute/release sweep includes the page-hide release", async () => {
+  assert.ok(
+    MUTE_RELEASE_CHECKS.includes("page hidden releases the microphone"),
+    "issue #462 names page hide alongside mute/release; the evaluator must carry the check",
+  );
+  const markdown = renderVoiceHardware(report);
+  assert.match(markdown, /\| page hidden releases the microphone \| not-run \|/);
+  const full = await evaluateVoiceHardware({ results: performedFixture() });
+  assert.match(renderVoiceHardware(full), /\| page hidden releases the microphone \| pass \|/);
+  // The Windows capture seeds the same check names into results.json; the two
+  // lists must not drift apart.
+  const capture = readFileSync(new URL("../desktop/VoiceHardware.cs", import.meta.url), "utf8");
+  assert.ok(capture.includes('"page hidden releases the microphone"'), "VoiceHardware.cs seed list must match MUTE_RELEASE_CHECKS");
+});
+
+test("the committed hardware fixture is sanitized: text only, no audio, no local paths", async () => {
+  const raw = await readFile(new URL("../test-fixtures/voice-hardware/v1/results.json", import.meta.url), "utf8");
+  assert.doesNotMatch(raw, /\.wav|\.mp3|\.ogg|base64|data:audio/i, "raw audio must never enter the fixture");
+  assert.doesNotMatch(raw, /\/home\/|[A-Za-z]:\\Users\\/, "no absolute user paths in the sanitized fixture");
+  const allowedTop = new Set(["kind", "schemaVersion", "corpusVersion", "performed", "status", "note", "device", "trials", "wakeWord", "muteRelease", "accessibility"]);
+  for (const key of Object.keys(fixture)) assert.ok(allowedTop.has(key), `unexpected fixture key ${key} — keep the fixture minimal and sanitized`);
+  for (const trial of fixture.trials) {
+    assert.deepEqual(Object.keys(trial).sort(), ["heard", "id", "room"], "a trial carries recognized text only");
+  }
+});
+
+test("docs/VOICE.md carries the physical-run protocol from issue #462", async () => {
+  const doc = await readFile(new URL("../docs/VOICE.md", import.meta.url), "utf8");
+  const section = doc.slice(doc.indexOf("## How accurate is it"));
+  assert.match(section, /--room kitchen-noise\s+--wake 60/);
+  assert.match(section, /all 48 prompts\s+in each room/i);
+  assert.match(section, /at least eight trials per condition/i);
+  assert.match(section, /page hidden releases the microphone/);
+  assert.match(section, /false accepts per hour/i);
+});

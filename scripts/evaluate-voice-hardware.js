@@ -33,7 +33,7 @@
  *   node scripts/evaluate-voice-hardware.js --json    # machine-readable
  *   node scripts/evaluate-voice-hardware.js --help    # usage, no report
  */
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import {
   wordErrorRate,
   scoreCommand,
@@ -56,6 +56,7 @@ export const MUTE_RELEASE_CHECKS = Object.freeze([
   "restart starts muted",
   "no recognition during work or speech",
   "quit releases the microphone",
+  "page hidden releases the microphone",
 ]);
 export const ACCESSIBILITY_RESULTS = Object.freeze(["pass", "fail", "not-run"]);
 
@@ -542,7 +543,15 @@ if (invokedDirectly) {
     }
     const json = CLI_FLAGS.includes("--json") && argv.includes("--json");
     const report = await evaluateVoiceHardware();
-    console.log(json ? JSON.stringify(report, null, 2) : renderVoiceHardware(report));
+    if (json) {
+      console.log(JSON.stringify(report, null, 2));
+    } else {
+      // A plain run regenerates the committed report (#462): the command the
+      // docs name must leave docs/VOICE-HARDWARE-V1.md fresh, not just print.
+      const rendered = renderVoiceHardware(report);
+      await writeFile(BASELINE_DOC, rendered.endsWith("\n") ? rendered : `${rendered}\n`);
+      console.log(rendered);
+    }
     process.exit(report.corpusErrors.length ? 1 : 0);
   } catch (err) {
     console.error(`evaluate-voice-hardware: ${err.message}`);

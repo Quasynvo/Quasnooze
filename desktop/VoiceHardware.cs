@@ -32,7 +32,8 @@ public static class QuasnoozeVoiceHardware {
         "mute releases recognition",
         "restart starts muted",
         "no recognition during work or speech",
-        "quit releases the microphone"
+        "quit releases the microphone",
+        "page hidden releases the microphone"
     };
     const string WakePhrase = "hey quasnooze";
     const float WakeConfidence = 0.78f;

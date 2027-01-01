@@ -30,6 +30,7 @@ import {
   checkCrossDoc,
   diffBaseline,
   countTestFiles,
+  voiceHardwareDrift,
 } from "../scripts/bench.js";
 import { BENCHMARK_SVG_PATHS, renderBenchmarksSvg } from "../scripts/benchmarks-svg.js";
 
@@ -51,6 +52,13 @@ test("the committed baseline is fresh — the shipped evaluators still measure i
 test("README.md and docs/RESULTS.md cannot disagree on a shared claim", () => {
   const drift = checkCrossDoc(readDocs());
   assert.deepEqual(drift, [], `the two documents disagree:\n  ${drift.join("\n  ")}`);
+});
+
+test("bench:check drift covers the voice-hardware report (#462)", () => {
+  assert.deepEqual(voiceHardwareDrift({ baseline: "current" }), []);
+  assert.match(voiceHardwareDrift({ baseline: "stale" }).join("\n"), /VOICE-HARDWARE-V1\.md/);
+  assert.match(voiceHardwareDrift({ baseline: "missing" }).join("\n"), /VOICE-HARDWARE-V1\.md/);
+  assert.match(voiceHardwareDrift(null).join("\n"), /voice-hardware/i);
 });
 
 test("the bench baseline describes a suite that exists", () => {
