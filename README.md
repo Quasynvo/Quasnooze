@@ -250,7 +250,7 @@ You do not need to star the repository or follow anyone to contribute.
 
 ## FAQ
 
-**Do I need a model to try Quasnooze?** No. The [browser preview](https://quasynvo.github.io/Quasnooze/demo/) and source-checkout `npm run demo` use scripted responses. Real answers require a configured model; local Ollama is the default path.
+**Do I need a model to try Quasnooze?** No. The [browser preview](https://quasynvo.github.io/Quasnooze/demo/) and source-checkout `npm run demo` use scripted responses. Real answers require a configured model; local Ollama is the default path. If the model does not respond, see [Ollama troubleshooting](docs/PROVIDERS.md#troubleshooting).
 
 **Are the GIFs live demos?** No. Both animations are explicitly labelled scripted previews. The verification GIF renders real `quasnooze verify` output with injected faults; it is not a recording of a model or physical microphone.
 
