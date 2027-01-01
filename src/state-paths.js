@@ -23,6 +23,27 @@ export function resolveStatePaths({ root, env = process.env, platform = process.
     dataDir: env.PINCH_DATA || (stateHome === root ? join : path.join)(stateHome, 'data') });
 }
 
+/**
+ * How this install was obtained, in the only terms user-facing hints need:
+ * a source checkout (state lives in the repo root, `npm run …` works from
+ * there) versus a package install (state lives in the OS state home and the
+ * `quasnooze` binary is the entry point). Hints that name the wrong one send
+ * a global-install user looking for an `npm` project that does not exist.
+ */
+export function isSourceCheckout(paths, root) {
+  return Boolean(paths?.stateHome) && paths.stateHome === root;
+}
+
+/** The setup command that is valid for this install shape. */
+export function setupCommandHint(paths, root) {
+  return isSourceCheckout(paths, root) ? 'npm run setup' : 'quasnooze setup';
+}
+
+/** The start command that is valid for this install shape. */
+export function startCommandHint(paths, root) {
+  return isSourceCheckout(paths, root) ? 'npm start' : 'quasnooze';
+}
+
 export function assertNoLegacyState(root, paths) {
   if (existsSync(join(paths.stateHome, '.migration-in-progress'))) {
     throw new Error('State migration incomplete; originals preserved. Stop all instances and inspect the destination.');

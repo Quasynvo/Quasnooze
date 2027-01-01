@@ -442,6 +442,19 @@ test("transcripts are cleaned, bounded and never HTML", () => {
   assert.equal(cleanTranscript(42), "");
 });
 
+test("recogniser non-speech annotations are stripped; genuine bracketed words survive", () => {
+  assert.equal(cleanTranscript("[inaudible] set a timer"), "set a timer");
+  assert.equal(cleanTranscript("(music playing) hello there"), "hello there");
+  assert.equal(cleanTranscript("BLANK_AUDIO"), "", "a bare blank-audio marker is silence, not a command");
+  assert.equal(cleanTranscript("[Applause]"), "");
+  assert.equal(cleanTranscript("hey quasnooze [noise] what time is it"), "hey quasnooze what time is it");
+  // Only known annotation wordings are removed, and only inside brackets:
+  // the user may dictate bracketed text on purpose.
+  assert.equal(cleanTranscript("[skip intro] play the thing"), "[skip intro] play the thing");
+  assert.equal(cleanTranscript("the word inaudible is what I said"), "the word inaudible is what I said",
+    "the bare word without brackets is the user's speech, not an annotation");
+});
+
 test("the stream module writes no audio and no transcript to disk", async () => {
   const { readFileSync } = await import("node:fs");
   const source = readFileSync(new URL("../src/voice/stream.js", import.meta.url), "utf8");

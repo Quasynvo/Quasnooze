@@ -485,7 +485,7 @@ test('no request is made while the frames are silent, and no audio is dropped', 
 
 import {
   WAKE_STATES, WAKE_DEFAULTS, normalizeWakeText, parseWakePhrase,
-  createWakeGate, startWakeListening, wakePhraseAuthenticates,
+  createWakeGate, startWakeListening, wakePhraseAuthenticates, cleanHeardTranscript, isBareWakeCommand,
 } from '../public/audio-input.js';
 
 test('the wake gate is off until a surface arms it, and arming notifies', () => {
@@ -542,6 +542,67 @@ test('the phrase matches whole words only, and flattens the mess a recogniser ad
   assert.equal(matcher.match('hey quasnooze').command, '');
   assert.equal(normalizeWakeText('  Hey,  Quasnooze!!  '), 'hey quasnooze');
   assert.throws(() => parseWakePhrase('   '), /at least one word/);
+});
+
+test('a blocked gate hears nothing while an approval is pending, and the phrase still works once it clears', () => {
+  let approvalPending = true;
+  const gate = createWakeGate({ armed: true, blocked: () => approvalPending });
+
+  // The phrase is not matched at all while blocked: no state change, no
+  // command captured, and the turn the user still owes a decision on is
+  // never competed with by a new wake command.
+  const blocked = gate.hear('hey quasnooze, delete everything', 50_000);
+  assert.equal(blocked.heard, false);
+  assert.equal(blocked.reason, 'blocked');
+  assert.equal(gate.state, WAKE_STATES.IDLE);
+  assert.equal(gate.lastCommand, '');
+
+  // The blocked attempt must not consume the cooldown: the same phrase at
+  // (nearly) the same instant fires as soon as the block clears.
+  approvalPending = false;
+  const heard = gate.hear('hey quasnooze, delete everything', 50_100);
+  assert.equal(heard.heard, true);
+  assert.equal(heard.command, 'delete everything');
+
+  // A non-function block is a programming error, never silently ignored.
+  assert.throws(() => createWakeGate({ blocked: true }), /must be a function or null/);
+});
+
+test('recogniser non-speech annotations never enter a wake command', () => {
+  assert.equal(cleanHeardTranscript('[inaudible]'), '');
+  assert.equal(cleanHeardTranscript('(music playing) hey quasnooze, set a timer'), 'hey quasnooze, set a timer');
+  assert.equal(cleanHeardTranscript('hey quasnooze [BLANK_AUDIO] what time is it'), 'hey quasnooze what time is it');
+  // Genuine bracketed dictation is not an annotation and survives untouched.
+  assert.equal(cleanHeardTranscript('note: [skip intro] then play'), 'note: [skip intro] then play');
+  assert.equal(cleanHeardTranscript(undefined), '');
+  assert.equal(cleanHeardTranscript(42), '');
+
+  // End to end at the gate: an annotations-only result is silence, and an
+  // annotation before the phrase cannot smuggle words into the command tail.
+  const gate = createWakeGate({ armed: true });
+  assert.equal(gate.hear(cleanHeardTranscript('(applause)'), 60_000).heard, false);
+  const heard = gate.hear(cleanHeardTranscript('[music] hey quasnooze, what time is it'), 61_000);
+  assert.equal(heard.heard, true);
+  assert.equal(heard.command, 'what time is it');
+});
+
+test('the panel hard-blocks the wake gate while an approval card is unanswered', async () => {
+  const { readFileSync } = await import('node:fs');
+  const html = readFileSync('public/index.html', 'utf8');
+  assert.match(html, /blocked:\s*\(\).*pendingApprovals\s*>\s*0/, 'the gate is not blocked while an approval is pending');
+  assert.match(html, /pendingApprovals \+= 1/, 'showing an approval does not raise the block');
+  assert.match(html, /pendingApprovals = Math\.max\(0, pendingApprovals - 1\)/, 'answering an approval does not lower the block');
+  assert.match(html, /cleanHeardTranscript\(event\.results\[i\]\[0\]\.transcript\)/, 'gate transcripts are not annotation-cleaned before matching');
+  assert.match(html, /!lib\.isBareWakeCommand\(heard\.command\)/, 'a filler-only wake tail is not treated as an inline command');
+});
+
+test('a filler-only wake tail is bare, so capture opens instead of sending the filler', () => {
+  for (const bare of ['', 'thanks', 'thank you', 'please', 'um thanks', 'okay please']) {
+    assert.equal(isBareWakeCommand(bare), true, `should be bare: ${JSON.stringify(bare)}`);
+  }
+  for (const command of ['set a timer', 'set a timer please', 'thanks and set a timer', 'what time is it']) {
+    assert.equal(isBareWakeCommand(command), false, `should be a command: ${JSON.stringify(command)}`);
+  }
 });
 
 test('a repeated recognition result does not fire the gate twice', () => {

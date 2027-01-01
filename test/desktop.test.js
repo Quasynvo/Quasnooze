@@ -15,6 +15,7 @@ process.env.LLM_PROVIDER = "mock";
 const { DesktopRuntime, desktopIntent, findDesktopFiles } = await import("../src/desktop.js");
 const { resolveModelChoice } = await import("../src/model-choice.js");
 const { companionEnv } = await import("../src/windows-companion.js");
+const { parseSummonKey } = await import("../src/config.js");
 const { ensureData, pendingReminders } = await import("../src/store.js");
 const { createApproval } = await import("../src/agent.js");
 ensureData();
@@ -247,6 +248,11 @@ test("native recognizer reports rejection, default-input problems and completion
   assert.ok(ribbon.includes('RibbonLogic.SelfTest()') || source.includes('Quasnooze.RibbonLogic.SelfTest()'));
   assert.ok(source.includes('Quasnooze.RibbonLogic.SelfTest()'));
   assert.ok(source.includes('PulseRibbon.SetState(') && source.includes('PulseRibbon.SetAudioLevel('));
+  // Connectivity: the ribbon must be discoverable at launch — muted rests as a visible compact pill (click = Talk), not collapsed hidden.
+  assert.ok(ribbon.includes('PaintCompactMuted'), 'muted mode needs its own compact paint at pill height');
+  assert.ok(ribbon.includes('Muted ribbon must show its resting pill'));
+  assert.ok(ribbon.includes('new Size(CompactWidth, CompactHeight)'), 'muted target size must be the compact pill, not height 0');
+  assert.ok(source.includes('PulseRibbon.SetState("muted"'), 'companion must show the resting pill at launch');
   assert.ok(source.includes('Phase("speaking", spoken)'));
   // Security invariant: Allow.Visible must be set before Phase() updates the floating approval ribbon.
   const approvalCase = source.slice(source.indexOf('case "approval":'), source.indexOf('case "reply":'));
@@ -468,4 +474,120 @@ test("signal ribbon is placed on the monitor under the pointer, not PrimaryScree
   assert.ok(ribbonSrc.includes("RibbonLogic.PlaceOnArea(area, clampedW, clampedH)"), "ApplyBounds must position the ribbon with the pure RibbonLogic.PlaceOnArea helper");
   assert.match(ribbonSrc, /public static Point PlaceOnArea\(Rectangle area, int w, int h\)[\s\S]*?x = Math\.Max\(area\.Left, Math\.Min\(x, area\.Right - clampedW\)\);/, "PlaceOnArea must clamp x inside the working area");
   assert.match(ribbonSrc, /y = Math\.Max\(area\.Top, Math\.Min\(y, area\.Bottom - clampedH\)\);/, "PlaceOnArea must also clamp y inside the working area");
+});
+
+test("desktop install is one command and the ribbon falls back to silent typing when voice is down", () => {
+  const bin = readFileSync(new URL("../bin/quasnooze.js", import.meta.url), "utf8");
+  assert.ok(bin.includes('case "install":'), "CLI must expose `quasnooze install`");
+  assert.ok(bin.includes('run("scripts/install-desktop.js", rest)'), "install must dispatch to scripts/install-desktop.js");
+  const installer = readFileSync(new URL("../scripts/install-desktop.js", import.meta.url), "utf8");
+  assert.match(installer, /"-ShortcutDir", "Desktop"/);
+  assert.match(installer, /"-ShortcutDir", "StartMenu"/);
+  assert.match(installer, /"-Stable", "-CheckOnly"/, "install must warm the stable compile cache at install time");
+  const windowsPs1 = readFileSync(new URL("../desktop/windows.ps1", import.meta.url), "utf8");
+  assert.match(windowsPs1, /\[switch\]\$Stable/, "windows.ps1 must accept -Stable for the cached compile");
+  assert.match(windowsPs1, /QuasnoozeCompanion\.dll/, "stable compile must target a fixed cache path");
+  assert.match(windowsPs1, /\$useCache/, "stable compile must skip csc when the source stamp matches");
+  const startupPs1 = readFileSync(new URL("../desktop/startup.ps1", import.meta.url), "utf8");
+  assert.match(startupPs1, /\[string\]\$ShortcutDir/, "startup.ps1 must accept a shortcut directory");
+  assert.match(startupPs1, /GetFolderPath\('DesktopDirectory'\)/);
+  const ribbon = readFileSync(new URL("../desktop/PulseBar.cs", import.meta.url), "utf8");
+  assert.ok(ribbon.includes('MapPhase("voice unavailable") != RibbonMode.Muted'), "voice-down must rest as the silent pill, not a loud alert");
+  assert.ok(ribbon.includes("TYPE A COMMAND"), "resting pill must invite typing when voice is down");
+  assert.ok(ribbon.includes("hoverPulse"), "voice-down pill pulses gently on hover only");
+  const companion = readFileSync(new URL("../desktop/Companion.cs", import.meta.url), "utf8");
+  assert.ok(companion.includes("static void Summon()"), "native summon-to-type must exist");
+  assert.ok(companion.includes("Window.Hotkey = () => ShowChat();"), "Ctrl+Alt+P must open native chat");
+  assert.ok(companion.includes("pulseRibbon.OnPrimaryClick = () => ShowChat();"), "pill click must open native chat");
+});
+
+test("phase 22 slice: one tray owner, native history, configurable summon, precompiled companion", () => {
+  assert.deepEqual(parseSummonKey(""), { modifiers: 0x0003, key: "P", label: "Ctrl+Alt+P" });
+  assert.deepEqual(parseSummonKey("ctrl+alt+k"), { modifiers: 0x0003, key: "K", label: "Ctrl+Alt+K" });
+  assert.deepEqual(parseSummonKey("Win+Shift+F5"), { modifiers: 0x000c, key: "F5", label: "Win+Shift+F5" });
+  assert.deepEqual(parseSummonKey("bogus++"), { modifiers: 0x0003, key: "P", label: "Ctrl+Alt+P" });
+  assert.deepEqual(parseSummonKey("Ctrl+Alt+P+K"), { modifiers: 0x0003, key: "P", label: "Ctrl+Alt+P" });
+  const companion = readFileSync(new URL("../desktop/Companion.cs", import.meta.url), "utf8");
+  assert.ok(companion.includes("launcherOwnsTray"), "companion must defer its tray icon to the launcher when packaged");
+  assert.ok(companion.includes("static ListBox History"), "native widget must carry conversation history");
+  assert.ok(companion.includes("static Keys SummonVk()"), "summon shortcut must be configurable");
+  assert.ok(companion.includes('case "summon": Summon(); break;'), "summon op must open the native conversation");
+  const launcher = readFileSync(new URL("../desktop/QuasnoozeLauncher.cs", import.meta.url), "utf8");
+  assert.ok(launcher.includes("SummonAssistant"), "launcher must summon the native assistant on tray/second launch instead of opening a browser");
+  assert.ok(launcher.includes("x-quasnooze-key"), "launcher summon must authenticate with the desktop key");
+  const windowsPs1 = readFileSync(new URL("../desktop/windows.ps1", import.meta.url), "utf8");
+  assert.match(windowsPs1, /\$prebuiltDll/, "stable launch must prefer the precompiled companion shipped in the stage");
+  const desktopJs = readFileSync(new URL("../src/desktop.js", import.meta.url), "utf8");
+  assert.ok(desktopJs.includes('"summon"'), "desktop control must allow summon");
+});
+
+test("deck opens the compact native chat window; browser dashboard stays an explicit tray choice", () => {
+  const companion = readFileSync(new URL("../desktop/Companion.cs", import.meta.url), "utf8");
+  assert.ok(companion.includes("static void ShowChat()"), "native chat window must exist");
+  assert.ok(companion.includes('ButtonAt("Deck", 367, 296, 68, ShowChat)'), "widget Deck must open native chat, not the browser");
+  assert.ok(companion.includes("pulseRibbon.OnDeckClick = () => ShowChat();"), "ribbon deck chip must open native chat");
+  assert.ok(companion.includes('"Full dashboard (browser)"'), "browser dashboard must remain an explicit tray choice");
+  assert.ok(companion.includes("static bool SendCommand(string raw)"), "native chat must reuse the shared command path");
+  assert.ok(companion.includes("HistoryLines"), "widget and chat must share one history");
+  const ribbon = readFileSync(new URL("../desktop/PulseBar.cs", import.meta.url), "utf8");
+  assert.ok(!ribbon.includes("w - 62") && !ribbon.includes("rightEdge - 34"), "pill text must get the wider rect (no truncation)");
+});
+
+test("manual stop cancels speech and settles the ribbon instead of leaving it stuck in SPEAKING", () => {
+  const companion = readFileSync(new URL("../desktop/Companion.cs", import.meta.url), "utf8");
+  assert.ok(companion.includes("static void StopSpeaking()"), "UI-settling stop must exist");
+  assert.ok(companion.includes("Action stopVoice = () => StopSpeaking();"), "widget/ribbon stop must settle UI state");
+  assert.ok(companion.includes('case "stop-voice": StopSpeaking(); break;'), "backend stop-voice must settle UI state");
+  assert.ok(companion.includes("stop.Click += (s, e) => StopSpeaking();"), "chat Stop must settle UI state");
+});
+
+test("phase 22.1: click opens chat (never mic), native settings + voice modes, launcher tray is native-first", () => {
+  const companion = readFileSync(new URL("../desktop/Companion.cs", import.meta.url), "utf8");
+  assert.ok(!companion.includes("SummonOrListen"), "click/hotkey must never implicitly start listening");
+  assert.ok(companion.includes("pulseRibbon.OnPrimaryClick = () => ShowChat();"), "pill click opens native chat");
+  assert.ok(companion.includes("Window.Hotkey = () => ShowChat();"), "summon shortcut opens native chat");
+  assert.ok(companion.includes("static void ShowSettings()"), "native settings window must exist");
+  assert.ok(companion.includes('SetVoiceMode("hands-free")'), "hands-free opt-in must be a settings choice");
+  assert.ok(companion.includes("voice-mode.txt"), "voice mode must persist");
+  assert.ok(companion.includes('case "chat": ShowChat(); break;'), "chat op must open native chat");
+  assert.ok(companion.includes("static void ClearHistory()"), "new conversation must clear native history");
+  assert.ok(companion.includes("chat-history.log"), "history must persist across restarts");
+  assert.ok(companion.includes("AttachFileToChat"), "chat must offer native file attachment");
+  assert.ok(companion.includes("SetChatDraft"), "streaming drafts must surface in native chat");
+  const launcher = readFileSync(new URL("../desktop/QuasnoozeLauncher.cs", import.meta.url), "utf8");
+  assert.ok(launcher.includes('SendControl("chat")'), "launcher tray must route to native chat");
+  assert.ok(launcher.includes('"Advanced dashboard (browser)"'), "browser must be one explicit advanced tray entry");
+  assert.ok(!launcher.includes("Voice Calibration"), "launcher must not open browser voice pages");
+  assert.ok(!launcher.includes("if (!noBrowser) OpenBrowser(startUrl)"), "first launch must not auto-open a browser");
+  const installer = readFileSync(new URL("../scripts/install-desktop.js", import.meta.url), "utf8");
+  assert.ok(installer.includes('!args.includes("--autostart")'), "autostart must be explicit opt-in like the packaged installer");
+});
+
+test("desktop control ops for chat/settings/new-chat reach the native companion", () => {
+  const runtime = new DesktopRuntime();
+  const native = bridge();
+  runtime.attach(native);
+  for (const op of ["chat", "settings", "new-chat"]) {
+    runtime.control(op);
+    assert.ok(native.messages.some((m) => m.op === op), `control ${op} must be sent to the companion`);
+  }
+});
+
+test("hands-free computer-only mode is local, approval-gated and single-use", () => {
+  const companion = readFileSync(new URL("../desktop/Companion.cs", import.meta.url), "utf8");
+  assert.ok(companion.includes('"Computer only"'), "native window must expose the Computer only mode");
+  assert.ok(companion.includes("static bool BeginComputer(string input, bool spoken, float confidence)"), "computer route must be a dedicated gate inside the companion");
+  assert.ok(companion.includes('case "local_command":'), "bounded local_command op must exist");
+  assert.ok(companion.includes("ComputerUsed = true;"), "each nonce must be single-use");
+  assert.ok(companion.includes("MessageBoxDefaultButton.Button2"), "approvals must default to No");
+  const bridge = readFileSync(new URL("../src/windows-companion.js", import.meta.url), "utf8");
+  assert.ok(bridge.includes('event.type === "computer"'), "bridge must route computer events to the local handler");
+  assert.ok(bridge.includes("handlingComputerCommand"), "bridge must suppress concurrent duplicates");
+  assert.ok(companion.includes('"Use local AI"'), "resident window must expose the Local AI toggle");
+  assert.ok(companion.includes("static bool BeginAnswer(string input, bool voice, float confidence)"), "AI questions must route through a dedicated gate");
+  assert.ok(companion.includes('case "ask_local"') === false && companion.includes('"ask_local"'), "companion must emit ask_local to the bridge");
+  assert.ok(companion.includes("CancelLocal()"), "reply/working/approval paths must cancel pending local answers");
+  assert.ok(bridge.includes("local-answers.js"), "bridge must load the local answer engine");
+  assert.ok(bridge.includes('event.type === "ask_local"'), "bridge must route ask_local events to Ollama");
+  assert.ok(bridge.includes("AbortSignal.timeout(240000)"), "local answers must carry the four-minute overall timeout");
 });

@@ -273,10 +273,40 @@ export function createStablePrefixTracker({ window = 3 } = {}) {
   });
 }
 
+/**
+ * Non-speech annotations local recognisers splice into transcripts —
+ * whisper.cpp writes `[inaudible]`, `(music playing)`, `[BLANK_AUDIO]` and
+ * friends when the audio contains no words. Left in, they get dictated into
+ * the composer, matched as wake commands, or sent to the model as if the
+ * user had said them. Only known annotation wordings are stripped, and only
+ * inside brackets/parentheses (or as a bare `BLANK_AUDIO` marker): a user
+ * dictating genuine bracketed text keeps it.
+ */
+const NOISE_ANNOTATION_WORDS = new Set([
+  'inaudible', 'music', 'music playing', 'musik', 'applause', 'laughter',
+  'laughing', 'cough', 'coughing', 'sigh', 'sighing', 'silence', 'noise',
+  'background noise', 'background music', 'blank audio', 'no speech',
+  'radio playing', 'tv playing', 'television playing', 'phone ringing',
+  'doorbell', 'thunder', 'rain', 'wind', 'static', 'beep', 'tone',
+]);
+
+const normalizeAnnotation = (inner) => inner.toLowerCase().replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim();
+
+/** Remove bracketed/parenthesised non-speech annotations from a transcript. */
+export function stripNoiseAnnotations(value) {
+  if (typeof value !== 'string') return '';
+  return value
+    .replace(/\[([^\]]*)\]|\(([^)]*)\)/g, (whole, bracketed, parenthesised) => {
+      const inner = normalizeAnnotation(bracketed ?? parenthesised ?? '');
+      return NOISE_ANNOTATION_WORDS.has(inner) ? ' ' : whole;
+    })
+    .replace(/\bblank[_ ]audio\b/gi, ' ');
+}
+
 /** Transcript text from an upstream payload — bounded, one line, never trusted as HTML. */
 export function cleanTranscript(value) {
   if (typeof value !== 'string') return '';
-  const text = value
+  const text = stripNoiseAnnotations(value)
     .replace(/[\u0000-\u001f\u007f]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();

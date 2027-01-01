@@ -102,3 +102,29 @@ export function nodeSupport(version = process.version, { now = new Date(), min =
 
   return { major, tier: "supported", eol: row.eol, message: null };
 }
+
+/**
+ * Turn a raw listen/boot failure into the sentence a person can act on.
+ * `EADDRINUSE` is the common first-run failure (a second Quasnooze, or any
+ * other app, already holds the panel port); the raw Node message names an
+ * address and a syscall, neither of which tells the user what to do next.
+ * Unknown errors pass through untouched — inventing advice for errors we do
+ * not understand would be worse than the raw message.
+ */
+export function friendlyStartupError(err, { port, host } = {}) {
+  if (err?.code === "EADDRINUSE") {
+    const where = host ? `${host}:${port}` : `port ${port}`;
+    return [
+      `Port ${port} is already in use (${where}).`,
+      `Another Quasnooze is probably already running — open http://localhost:${port} to check.`,
+      `To stop it, close that terminal/window. To use a different port here, restart with PORT=${Number(port) + 1} (or any free port).`,
+    ].join("\n");
+  }
+  if (err?.code === "EACCES") {
+    return [
+      `Cannot listen on port ${port}: permission denied.`,
+      `Ports below 1024 need elevation on most systems — pick a higher one, e.g. PORT=${Number(port) + 8000}.`,
+    ].join("\n");
+  }
+  return err?.message || String(err);
+}

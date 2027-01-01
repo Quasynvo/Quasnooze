@@ -38,7 +38,7 @@ The repository also keeps a 2026-10-30 corpus in [market-snapshot.json](market-s
 
 - `assets/quasnooze-logo.svg` and `.png` are the selected **Speech Bubble** repository lockup. The SVG wordmark is converted to vector paths, and `assets/quasnooze-speech-mark.svg` / `.png` provide the icon-only assistant mark. The Fluid Motion ribbons remain the voice-engine visualizer identity; the organization mark remains separate.
 - `assets/banner.svg` is vector artwork; `assets/banner.png` is its static raster counterpart. The banner is 1200×500 with larger type and stronger contrast.
-- `assets/quasnooze-showcase.gif` and `assets/demo.gif` remain byte-identical, silent, scripted five-state previews. They are not live AI, audio, or tool recordings.
+- `assets/quasnooze-showcase.gif` and `assets/demo.gif` remain byte-identical, silent, scripted five-state previews, kept for the demo URL and no longer embedded in the README. They are not live AI, audio, or tool recordings.
 - `assets/verify-demo.gif` is rendered from real `quasnooze verify` output with scripted faults. `assets/verify-demo.png` is the same final frame for reduced-motion/fallback use.
 - The README keeps the engineering-preview status, withheld physical-microphone numbers, synthetic-speech qualification, mock-model conversation qualification, and tools-are-not-a-sandbox warning.
 - No full request → approval → Verified screen recording is claimed. [DEMO-SHOTLIST.md](DEMO-SHOTLIST.md) remains the recording plan.

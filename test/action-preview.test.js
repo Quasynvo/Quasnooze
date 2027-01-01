@@ -142,7 +142,9 @@ test('browser formatters render hostile fields as bounded plain text', () => {
   const el = makeNode('div');
   let firstDiv = true;
   const document = { createElement: (type) => { if (type === 'div' && firstDiv) { firstDiv = false; return el; } return makeNode(type); } };
-  const body = html.slice(html.indexOf('function addApproval('), html.indexOf('\nfunction scrollDown'));
+  // Start at the pending-approval counter: addApproval raises it and the
+  // settle closure lowers it, so the extracted body must carry the binding.
+  const body = html.slice(html.indexOf('let pendingApprovals = 0;'), html.indexOf('\nfunction scrollDown'));
   runInNewContext(body + ';addApproval("id", hostile, ()=>{}, {target:hostile});', { document, hostile, approvalPreviewText: context.approvalPreviewText, $: () => ({ appendChild() {} }), scrollDown() {} });
   assert.equal(el.getAttribute('role'), 'alertdialog');
   assert.equal(created.find((n) => n.tag === 'code').textContent, hostile);

@@ -124,7 +124,7 @@ Split the headline numbers the way the café case splits sales. Don't average aw
 | Conversation bench | **60/60 (100%)** | 60 turns | `node scripts/evaluate-conversation.js` | Pipeline gating; live tier is a mock brain — not model IQ |
 | Verified execution | **20/20 · 0 silent wrong-success** | 20 faults | `node --test test/verify.test.js` | Read-back works; cost p95 0.69 ms vs 50 ms budget |
 | Retrieval Recall@1/@5 · MRR | **0.93 / 1.00 · 1.00** | 7+3 queries | `node scripts/evaluate-retrieval.js` | Tiny corpus; coverage gate fixed 1/3 false positives → 3/3 empty |
-| Speech accuracy | **100% clean / 75% accented / 66.7% noisy / 70% numbers** | 48 synthetic | `npm run speech` | **Weakest cell is numbers-and-names** — a substituted digit = wrong reminder |
+| Speech accuracy | **100% clean / 75% accented / 75% noisy / 70% numbers** | 48 synthetic | `npm run speech` | **Weakest cell is numbers-and-names** — a substituted digit = wrong reminder |
 | Full suite | **1,014/1,014 passed** (README: 1,003) | 79 files, ~28 s | `node --test --test-concurrency=4` | **Drift found:** README badge is stale by 11 tests — a baseline-freshness test should catch this |
 | Audit probes | **21/21 passed** | 21 probes | `node scripts/audit.js` | Security regressions hold |
 | Traction | **14★ · 5 forks · 26 open issues** | — | `gh repo view` | Distribution, not quality, is the constraint |

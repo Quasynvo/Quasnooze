@@ -251,7 +251,7 @@ test("duplicate triggers that differ only by whitespace normalise to one phrase"
   // that differ only in spacing produce the same key.
   const doc = validateInstructionManifest({
     ...manifest(),
-    when: { task: "review", triggers: ["re view", "re  view", "re view"] },
+    when: { task: "review", triggers: ["re view", "re  view", "re\tview", "re\u00A0view"] },
   });
   assert.deepEqual(doc.when.triggers, ["re view"]);
 });
@@ -309,9 +309,10 @@ test("a phrase of exactly the character limit is accepted", () => {
   const constraintAtLimit = "c".repeat(LIMITS.maxConstraintChars);
   const constraints = validateInstructionManifest({
     ...manifest(),
-    constraints: { require: [constraintAtLimit], forbid: [] },
+    constraints: { require: [constraintAtLimit], forbid: [constraintAtLimit] },
   });
   assert.equal(constraints.constraints.require[0], constraintAtLimit);
+  assert.equal(constraints.constraints.forbid[0], constraintAtLimit);
 });
 
 test("a phrase one character past each limit is refused", () => {
