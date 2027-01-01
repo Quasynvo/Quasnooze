@@ -93,6 +93,9 @@ function attachDiagnostics(page, origin, label) {
 }
 
 const answerBtn = (page, verdict) => page.locator(`.challenge-answer[data-verdict="${verdict}"]`);
+// The verdict badge is CSS-uppercased; innerText returns rendered text, so
+// read textContent for the label contract ('Contradicted', not 'CONTRADICTED').
+const badgeText = (page) => page.locator('#feedbackBadge').evaluate((el) => (el.textContent || '').trim());
 const feedbackVisible = (page) => page.locator('#feedback').waitFor({ state: 'visible' });
 const liveText = (page) => page.locator('#liveAnnounce').evaluate((el) => el.textContent || '');
 // announce() clears then sets the live region after a 30 ms tick (assistive-tech
@@ -112,7 +115,7 @@ async function playDeck(page, picker, { total }) {
     seen.claims.push(await page.locator('#claimText').innerText());
     await answerBtn(page, picker(i)).click();
     await feedbackVisible(page);
-    seen.badges.push(await page.locator('#feedbackBadge').innerText());
+    seen.badges.push(await badgeText(page));
     const you = await page.locator('#feedbackYou').innerText();
     if (/— correct\./.test(you)) seen.correct += 1;
     assert.equal(await answerBtn(page, 'verified').isDisabled(), true, 'answer buttons disabled after answering');
@@ -271,7 +274,7 @@ function section(name) { currentSection = name; }
     assert.equal(await page4.locator('#cardHeading').innerText(), 'Single scenario');
     await answerBtn(page4, 'verified').click(); // F01 is contradicted — wrong on purpose
     await feedbackVisible(page4);
-    assert.equal(await page4.locator('#feedbackBadge').innerText(), 'Contradicted');
+    assert.equal(await badgeText(page4), 'Contradicted');
     assert.match(await page4.locator('#feedbackYou').innerText(), /engine says Contradicted/);
     assert.equal(await answerBtn(page4, 'verified').getAttribute('aria-checked'), 'true', 'picked answer is aria-checked');
     assert.ok((await answerBtn(page4, 'contradicted').getAttribute('class')).includes('is-correct'), 'true verdict highlighted');
@@ -289,7 +292,7 @@ function section(name) { currentSection = name; }
     await page4.locator('#playPanel').waitFor({ state: 'visible' });
     await answerBtn(page4, 'unverified').click();
     await feedbackVisible(page4);
-    assert.equal(await page4.locator('#feedbackBadge').innerText(), 'Unverified');
+    assert.equal(await badgeText(page4), 'Unverified');
     assert.match(await page4.locator('#feedbackYou').innerText(), /— correct\./);
     sectionPassed('#case=F18 judged Unverified live by the engine');
 
@@ -297,7 +300,7 @@ function section(name) { currentSection = name; }
     await page4.locator('#playPanel').waitFor({ state: 'visible' });
     await answerBtn(page4, 'verified').click();
     await feedbackVisible(page4);
-    assert.equal(await page4.locator('#feedbackBadge').innerText(), 'Verified');
+    assert.equal(await badgeText(page4), 'Verified');
     assert.match(await page4.locator('#feedbackYou').innerText(), /— correct\./);
     sectionPassed('#case=C01 judged Verified live by the engine');
     await page4.close();
