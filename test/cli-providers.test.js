@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
-  CLI_PRESETS, resolveCliPreset, promptFromMessages, detectCli, runCliTurn,
+  resolveCliPreset, promptFromMessages, detectCli, runCliTurn,
 } from "../src/cli-provider.js";
 import { resolveProvider, providerCatalogue, providerPreset } from "../src/providers.js";
 
