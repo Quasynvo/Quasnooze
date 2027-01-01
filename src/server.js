@@ -59,6 +59,7 @@ import {
   loadReminders, pendingReminders, addReminder, updateReminder, removeReminder,
   loadVoiceCalibration, saveVoiceCalibration,
   loadOnboardingState, saveOnboardingState,
+  loadSettings, saveSettings,
   loadDocumentLibrary, saveDocumentLibrary,
   loadOrganizeState, saveOrganizeState,
   loadWorkflowsState, saveWorkflowsState,
@@ -2309,6 +2310,29 @@ async function handleApi(req, res, url) {
     } catch (err) {
       return json(res, 400, { error: err.message });
     }
+  }
+
+  if (path === "/api/settings") {
+    const UI_LOCALES = ["en", "hi-IN", "ta-IN"];
+    if (req.method === "GET") {
+      const saved = loadSettings();
+      const uiLocale = UI_LOCALES.includes(saved?.uiLocale) ? saved.uiLocale : "en";
+      return json(res, 200, { uiLocale, supportedLocales: UI_LOCALES });
+    }
+    if (req.method === "POST") {
+      const body = await readBody(req, 8_000);
+      if (!body || typeof body !== "object" || Array.isArray(body)) {
+        return json(res, 400, { error: "Send a JSON settings object." });
+      }
+      const uiLocale = typeof body.uiLocale === "string" ? body.uiLocale.trim() : "";
+      if (!UI_LOCALES.includes(uiLocale)) {
+        return json(res, 400, { error: `uiLocale must be one of: ${UI_LOCALES.join(", ")}.` });
+      }
+      const next = { ...loadSettings(), uiLocale };
+      saveSettings(next);
+      return json(res, 200, { uiLocale: next.uiLocale, supportedLocales: UI_LOCALES });
+    }
+    return json(res, 405, { error: "Use GET or POST." });
   }
 
   if (path === "/api/locale/check" && req.method === "POST") {
