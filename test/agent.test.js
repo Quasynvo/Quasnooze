@@ -261,7 +261,9 @@ test("real-model greetings use a small no-tools request, not a canned bypass", a
     assert.equal(modelRequests.length,count+1);
     assert.equal(out.text,replyOverride.content);
     assert.equal(modelRequests.at(-1).body.tools,undefined);
-    assert.equal(modelRequests.at(-1).body.options.num_predict,128);
+    // 256, not 128: a greeting whose reply rambled past a 128 cap surfaced
+    // only "Model unavailable" (see test/ollama-truncation.test.js).
+    assert.equal(modelRequests.at(-1).body.options.num_predict,256);
     assert.ok(!modelRequests.at(-1).body.messages[0].content.includes("## How you work on development tasks"));
     assert.ok(out.firstTextMs >= 0);
     assert.equal(events.filter(e=>e.type==="delta").map(e=>e.text).join(''),out.text);

@@ -1357,7 +1357,7 @@ async function runAgentTurn({
             return pruned.schemas;
           })(),
           ...(pinnedSkillMessage ? { mustKeep: [pinnedSkillMessage] } : {}),
-          ...(talkOnly ? { maxTokens: social ? 128 : 256, think: false } : {}),
+          ...(talkOnly ? { maxTokens: 256, think: false } : {}),
           ...(activeHarness
             ? {
                 onBeforeContextTrim: (trimInfo) =>
@@ -2531,7 +2531,7 @@ export async function previewPreparedSpeculativeTurn(prepared, { signal } = {}) 
       // cloud fallback. The ordinary final turn keeps its normal routing.
       allowFallback: false,
       tools: [],
-      maxTokens: preview.social ? 128 : 256,
+      maxTokens: 256,
       think: false,
       onDelta: () => {},
       ...(signal ? { signal } : {}),

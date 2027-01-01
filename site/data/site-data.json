@@ -21,10 +21,10 @@
   },
   "benchmarks": {
     "suite": {
-      "tests": 1948,
-      "pass": 1944,
-      "fail": 1,
-      "files": 201
+      "tests": 1955,
+      "pass": 1952,
+      "fail": 0,
+      "files": 202
     },
     "fastPath": {
       "corpus": 59,
