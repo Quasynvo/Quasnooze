@@ -161,7 +161,7 @@ export const CAPABILITIES = Object.freeze([
     module: "src/tracker/remote.js",
     hardwareValidated: false,
     cloudEgress: false,
-    note: "GitHub/GitLab adapters disabled by default; HTTPS, closure token & minted-approval writes.",
+    note: "GitHub/GitLab adapters require explicit host/repo setup, HTTPS, bounded responses, and single-use origin/session/preview approvals; local tools remain offline.",
   }),
   Object.freeze({
     id: "draft-triage",

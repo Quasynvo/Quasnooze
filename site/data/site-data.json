@@ -301,7 +301,7 @@
         "name": "Keeps per-repository tickets as local Markdown files",
         "status": "have",
         "policy": "in-scope",
-        "note": "Off by default and offline only: it reads and drafts Markdown in one owner-approved directory per repository and contacts no remote tracker. Every draft is approval-gated and never overwrites. Remote GitHub/GitLab adapters are a separate roadmap item."
+        "note": "Off by default and offline only for the model tools: they read and draft Markdown in one owner-approved directory per repository and contact no remote tracker. Every draft is approval-gated and never overwrites. GitHub/GitLab adapters are separately opt-in with explicit remote selection and origin/session/preview approvals."
       },
       {
         "id": "owner-kill-switch",

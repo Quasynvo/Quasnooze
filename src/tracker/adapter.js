@@ -1,10 +1,11 @@
 /**
  * tracker/adapter.js — the narrow interface a ticket tracker has to satisfy.
  *
- * Four operations, no more: `list`, `read`, `draft`, `describe`. Everything a
- * caller is allowed to know about a tracker is decided here, so the local
- * Markdown implementation and any future remote one cannot drift into
- * different behaviour or different validation.
+ * The common operations are `list`, `read`, `draft`, and `describe`. Remote
+ * adapters may add only the explicitly gated `comment` and `setLabels`
+ * operations; everything a caller is allowed to know about a tracker is
+ * decided here, so local and remote implementations cannot drift into
+ * different validation.
  *
  * Two rules shape the whole module:
  *
@@ -80,7 +81,7 @@ export function hasUnsafeChars(value) {
   for (const ch of String(value)) {
     const code = ch.codePointAt(0);
     if (code === 9 || code === 10) continue;
-    if (code < 32 || code === 127) return true;
+    if (code < 32 || (code >= 127 && code <= 159)) return true;
     if (code >= 0x202a && code <= 0x202e) return true;
     if (code >= 0x2066 && code <= 0x2069) return true;
   }
@@ -242,6 +243,7 @@ export function summarizeTicket(ticket, { source } = {}) {
 /* ───────────────────────────── approvals ───────────────────────────────── */
 
 const minted = new WeakSet();
+const consumed = new WeakSet();
 
 /**
  * Mint a write approval.
@@ -251,33 +253,99 @@ const minted = new WeakSet();
  * its identity, so a model cannot approve its own write by setting
  * `approved: true` in tool arguments — arguments are JSON, and JSON cannot
  * carry object identity.
+ *
+ * Remote adapters additionally use `origin`, `repo`, `target`, `operation` and
+ * `previewSha256` to bind the approval to the exact destination and request.
+ * These are metadata on an unforgeable object, not a boolean that tool JSON can
+ * supply. Local adapters intentionally retain their original two-argument
+ * approval contract.
  */
-export function mintWriteApproval({ tool, sessionId, turnId } = {}) {
+export function mintWriteApproval({
+  tool,
+  sessionId,
+  turnId,
+  origin,
+  repo,
+  operation,
+  previewSha256,
+  target,
+} = {}) {
   const token = Object.freeze({
     kind: 'tracker-write-approval',
     tool: String(tool ?? ''),
     sessionId: String(sessionId ?? ''),
     turnId: String(turnId ?? ''),
+    ...(origin === undefined ? {} : { origin: String(origin) }),
+    ...(repo === undefined ? {} : { repo: String(repo) }),
+    ...(operation === undefined ? {} : { operation: String(operation) }),
+    ...(previewSha256 === undefined ? {} : { previewSha256: String(previewSha256) }),
+    ...(target === undefined ? {} : { target: String(target) }),
     at: new Date().toISOString(),
   });
   minted.add(token);
   return token;
 }
 
-/** Throws unless `token` came from `mintWriteApproval` and matches the tool. */
-export function assertWriteApproval(token, tool) {
+function noApproval(message) {
+  throw new TrackerError(TRACKER_CODES.NO_APPROVAL, message);
+}
+
+/**
+ * Throws unless `token` came from `mintWriteApproval` and matches the tool.
+ *
+ * The optional scope checks are used by remote adapters. Omitting them keeps
+ * the original local/setup/triage behavior unchanged.
+ */
+export function assertWriteApproval(token, tool, {
+  sessionId,
+  origin,
+  repo,
+  operation,
+  previewSha256,
+  target,
+} = {}) {
   if (!token || typeof token !== 'object' || !minted.has(token)) {
-    throw new TrackerError(
-      TRACKER_CODES.NO_APPROVAL,
-      'Writing a ticket needs an explicit approval from the owner. Nothing was written.',
-    );
+    noApproval('Writing a ticket needs an explicit approval from the owner. Nothing was written.');
+  }
+  if (consumed.has(token)) {
+    noApproval('That approval was already used. A fresh approval is required.');
   }
   if (tool && token.tool !== tool) {
-    throw new TrackerError(
-      TRACKER_CODES.NO_APPROVAL,
-      `That approval was granted for "${token.tool}", not "${tool}". Nothing was written.`,
-    );
+    noApproval(`That approval was granted for "${token.tool}", not "${tool}". Nothing was written.`);
   }
+  if (sessionId !== undefined && token.sessionId !== String(sessionId)) {
+    noApproval('That approval belongs to a different session. A fresh approval is required.');
+  }
+  if (origin !== undefined && token.origin !== String(origin)) {
+    noApproval('That approval belongs to a different tracker origin. A fresh approval is required.');
+  }
+  if (repo !== undefined && token.repo !== String(repo)) {
+    noApproval('That approval belongs to a different tracker repository. A fresh approval is required.');
+  }
+  if (target !== undefined && token.target !== String(target ?? '')) {
+    noApproval('That approval belongs to a different ticket. A fresh approval is required.');
+  }
+  if (operation && token.operation && token.operation !== operation) {
+    noApproval(`That approval was granted for "${token.operation}", not "${operation}". Nothing was written.`);
+  }
+  if (previewSha256 && token.previewSha256 !== previewSha256) {
+    noApproval('That approval does not cover this exact request. Preview and approve it again.');
+  }
+  return token;
+}
+
+/**
+ * Consume one remote-write approval. Consumption is deliberately separate
+ * from `assertWriteApproval`: local Markdown drafting and setup retain their
+ * existing semantics, while every remote create/comment/label write is
+ * single-use and cannot be replayed by a model or a retry loop.
+ */
+export function consumeWriteApproval(token, tool, options = {}) {
+  assertWriteApproval(token, tool, options);
+  if (consumed.has(token)) {
+    noApproval('That approval was already used. A fresh approval is required for every remote write.');
+  }
+  consumed.add(token);
   return token;
 }
 
@@ -304,6 +372,9 @@ export function defineAdapter(spec = {}) {
     list: spec.list,
     read: spec.read,
     draft: spec.draft,
+    ...(typeof spec.comment === 'function' ? { comment: spec.comment } : {}),
+    ...(typeof spec.setLabels === 'function' ? { setLabels: spec.setLabels } : {}),
+    ...(typeof spec.updateLabels === 'function' ? { updateLabels: spec.updateLabels } : {}),
   });
 }
 
