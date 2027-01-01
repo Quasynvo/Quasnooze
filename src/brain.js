@@ -21,6 +21,7 @@ import { spendState } from "./cost.js";
 import { ResilientRouter } from "./router.js";
 import { sortToolsForStablePrefix } from "./prompt-cache.js";
 import { openRouterAttributionHeaders } from "./providers.js";
+import { keepAliveForTier } from "./model-routing.js";
 
 
 /* ── Adaptive concurrency gate (#365) ────────────────────────────────────── */
@@ -293,6 +294,9 @@ const ollama = {
       think,
       messages: toOllamaMessages(fitted),
       stream: Boolean(onDelta),
+      // Memory-pressure adaptation (#452): keep the active model resident
+      // per hardware tier instead of paying a reload between turns.
+      keep_alive: keepAliveForTier(adaptive.tier, config.llm.keepAlive),
       options: { temperature: 0.4, num_ctx: effectiveNumCtx, num_predict: effectiveMaxTokens },
     };
     if (!think && /(?:^|\/)qwen3(?=[:.\-]|$)/i.test(body.model)) {
@@ -901,6 +905,20 @@ export const brain = {
     return reportsVision(details);
   },
 
+  /**
+   * Installed local model names for per-turn routing (#452), or null when
+   * the list cannot be probed — callers must treat null as "health unknown"
+   * and keep the configured model, never guessing a swap.
+   */
+  async installedOllamaModels() {
+    try {
+      const { models } = await ollama.probe();
+      return Array.isArray(models) ? models : null;
+    } catch {
+      return null;
+    }
+  },
+
   async setModel(selection) {
     if (!selection || typeof selection !== "object" || Array.isArray(selection)) throw modelError("Expected { provider, model }.");
     if (Object.keys(selection).some((key) => !["provider", "model"].includes(key))) throw modelError("Only provider and model can be changed at runtime.");
@@ -932,7 +950,24 @@ export const brain = {
     if (rest.maxTokens !== undefined) rest.maxTokens = Math.max(1, Math.min(ctx.numPredict, Number.isFinite(rest.maxTokens) ? Math.floor(rest.maxTokens) : ctx.numPredict));
     const stream = onDelta ? new AssistantTextStream(onDelta) : null;
     const selected = { provider: selection.provider, model: rest.model || selection.model };
-    const chain = allowFallback ? this.plan(selected) : [{ ...selected, role: "primary" }];
+    let chain;
+    if (Array.isArray(rest.modelCandidates) && rest.modelCandidates.length > 0) {
+      // Per-turn routing (#452): the planner's ordered candidates lead; the
+      // opt-in provider fallback (planFor tail) still applies unless the
+      // caller disabled fallback for this turn (local-only tasks).
+      chain = rest.modelCandidates.map((candidate) => ({ provider: candidate.provider, model: candidate.model, role: "primary" }));
+      if (allowFallback) chain.push(...this.plan(selected).slice(1));
+      const seen = new Set();
+      chain = chain.filter((candidate) => {
+        const key = `${candidate.provider}:${candidate.model}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+      delete rest.modelCandidates;
+    } else {
+      chain = allowFallback ? this.plan(selected) : [{ ...selected, role: "primary" }];
+    }
     const names = chain.map((candidate) => candidate.provider);
 
     const router = new ResilientRouter(
@@ -949,6 +984,12 @@ export const brain = {
       const out = routed.result;
       const cleaned = stream ? stream.finish(out.content) : assistantText(out.content);
       lastRoute = { ok: true, provider: routed.provider, plan: names, attempts: routed.attempts, degraded: routed.degraded, at: Date.now() };
+      const answering = chain[Math.max(0, routed.attempts.length - 1)] || null;
+      let routeNotice = null;
+      if (routed.degraded && answering && chain[0]) {
+        const firstFailure = routed.attempts.find((attempt) => !attempt.ok);
+        routeNotice = `${chain[0].provider}/${chain[0].model} did not answer${firstFailure?.code ? ` (${firstFailure.code})` : ""}; ${answering.provider}/${answering.model} answered instead.`;
+      }
       return {
         ...out,
         content: cleaned.text,
@@ -956,6 +997,8 @@ export const brain = {
         provider: routed.provider,
         attempts: routed.attempts,
         degraded: routed.degraded,
+        answeredBy: answering ? { provider: answering.provider, model: answering.model } : null,
+        routeNotice,
       };
     } catch (err) {
       lastRoute = {

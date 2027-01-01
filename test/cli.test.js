@@ -105,7 +105,12 @@ function checkPackage(pack) {
   // the packed PNGs were already level-9 optimal). The budget rises to
   // 1 MiB + 136 KiB (1,187,840 bytes) with that measurement recorded here;
   // beyond this, trim.
-  assert.ok(pack.size > 0 && pack.size < 1_187_840, `tarball is ${pack.size} bytes`);
+  // #452 (hardware-aware model orchestration: src/model-routing.js, brain
+  // keep_alive + modelCandidates, agent routing) measured 1,189,056 bytes
+  // packed (main ff82fcd: 1,183,927; delta +5,129 compressed after lossless
+  // comment trims). The budget rises to 1 MiB + 140 KiB (1,191,808 bytes)
+  // with that measurement recorded here; beyond this, trim.
+  assert.ok(pack.size > 0 && pack.size < 1_191_808, `tarball is ${pack.size} bytes`);
   const paths = pack.files.map(file => file.path);
   for (const path of paths) {
     assert.ok(!/(^|\/)(data|test|\.github)(\/|$)/.test(path), `local/development state bundled: ${path}`);

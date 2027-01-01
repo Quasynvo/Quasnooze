@@ -37,6 +37,7 @@ import { parseCompileCommand, compileFromSession, compileOfferLine, offerForTurn
 import { addressFor } from "./outbound.js";
 import { normalizeStages, record } from "./telemetry.js";
 import { matchFastIntent, composeFastReply, FAST_TOOLS } from "./fast-path.js";
+import { classifyTask, planModelCandidates } from "./model-routing.js";
 import { CASCADE_ROUTES, planTurnCascade } from "./cascade.js";
 import { prepareNumericTurn, recordNumericConfirmation } from "./numeric-confirmation.js";
 import { classifyMacroStep, expandMacroName, macroCalls, matchMacroPhrase } from "./macros.js";
@@ -570,6 +571,9 @@ async function runAgentTurn({
   const imageTurn = attachments.some((attachment) => Array.isArray(attachment?.images) && attachment.images.length > 0);
   let localImageTurn = false;
   let imageRouteNotice = "";
+  let routeCandidates = null; // #452 per-turn model chain, when routing swaps the model.
+  let routeLocalOnly = false; // #452 sensitive/document turns never fall back to cloud.
+  let turnRouteNotice = ""; // #452 outcome notice from a degraded route, shown in the reply.
   const refuseImageTurn = (detail) => {
     const reply = `I couldn't analyze the attached image locally: ${detail} ` +
       "Set VISION_MODEL to an installed, vision-capable Ollama model, reattach the image, and retry. " +
@@ -613,6 +617,28 @@ async function runAgentTurn({
       type: "status",
       message: `Using your selected ${activeModel.provider}/${activeModel.model} endpoint for this image turn; the image will be sent to that endpoint.`,
     });
+  }
+
+  // Hardware-aware model routing (#452): pick this turn's engine from the
+  // task kind and the installed local models. Vision turns already swapped
+  // activeModel above and keep it. Routing never downloads and never breaks
+  // a turn — any failure here leaves the selected model standing.
+  if (config.llm.modelRouting && !localImageTurn && !imageTurn) {
+    try {
+      const classification = classifyTask({ text, hasAttachments: attachments.length > 0 });
+      const needsInstalled = selectedModel.provider === "ollama"
+        || ((classification.kind === "sensitive" || classification.kind === "document") && selectedModel.provider === "openai");
+      const installedModels = needsInstalled ? await brain.installedOllamaModels() : null;
+      const plan = planModelCandidates({ classification, configured: selectedModel, installedModels });
+      const first = plan.candidates[0];
+      const swapped = first && (first.provider !== selectedModel.provider || first.model !== selectedModel.model);
+      if (swapped || plan.candidates.length > 1) {
+        routeCandidates = plan.candidates;
+        if (first) activeModel = first;
+      }
+      if (plan.localOnly) routeLocalOnly = true;
+      if (plan.planNotice) onEvent({ type: "status", message: plan.planNotice });
+    } catch { /* routing is best-effort; the selected model stands */ }
   }
 
   // Explicit human slash command only; model/tool output cannot select a repo
@@ -1315,7 +1341,8 @@ async function runAgentTurn({
         // usually produce no text, so this costs nothing when it does not apply.
         out = await brain.chat(messages, {
           selection: activeModel,
-          allowFallback: !localImageTurn,
+          allowFallback: !localImageTurn && !routeLocalOnly,
+          ...(routeCandidates ? { modelCandidates: routeCandidates } : {}),
           // The interrupt rides with the request: aborting the turn stops the
           // provider stream itself, not just our reading of it (issue #169).
           ...(signal ? { signal } : {}),
@@ -1440,6 +1467,7 @@ async function runAgentTurn({
       break;
     }
     if (!out.toolCalls?.length) {
+      if (out?.routeNotice) turnRouteNotice = out.routeNotice;
       modelOutputFailed = Boolean(out.reasoningFiltered && !out.content?.trim());
       finalText = (out.content || "").trim() || (modelOutputFailed ? "The model returned internal reasoning without a final answer. Check its non-thinking mode or select a conversational model." : "(The model returned an empty reply.)");
       break;
@@ -2289,6 +2317,13 @@ async function runAgentTurn({
     finalText +=
       `\n\n⚠︎ ${contradicted.length === 1 ? "One action" : `${contradicted.length} actions`} could not be ` +
       `confirmed by an independent read-back: ${contradicted.map((t) => describeVerification(t.verification)).join("; ")}`;
+  }
+
+  // #452: a turn answered by a fallback model says so in the reply itself,
+  // not just in telemetry — the swap is the user's business.
+  if (turnRouteNotice && !finalText.includes(turnRouteNotice)) {
+    finalText += `\n\n∿ ${turnRouteNotice}`;
+    onEvent({ type: "status", message: turnRouteNotice });
   }
 
   // The receipt footer: per-step truth, in code, from the tools' own counts.
