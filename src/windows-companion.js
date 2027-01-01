@@ -1,5 +1,5 @@
 import { installed, answer } from "./local-answers.js";
-import { handleComputerCommand } from "./hands-free.js";
+import { handleComputerCommand, parseComputerCommand, agentTaskUtterance } from "./hands-free.js";
 import { StringDecoder } from "node:string_decoder";
 import { spawn } from "node:child_process";
 import { join } from "node:path";
@@ -190,6 +190,12 @@ export function startWindowsCompanion({ onQuit = () => process.emit("SIGINT"), l
     child.stderr.on("error", fail);
     child.stderr.on("data", () => { if (live()) log.warn?.("Windows companion diagnostic; see docs/DESKTOP.md. No transcript or credentials logged."); });
     let handlingComputerCommand = null;
+    // Multi-step voice tasks run on the agent lane (tools + approval gate in
+    // the deck), exactly like a typed command; failures surface there, never
+    // as a silent success here.
+    const escalateTask = (text) => {
+      runtime.request(text).catch(() => { if (live()) send({ op: "reply", text: "Request failed; inspect the command deck. Nothing was replayed.", speak: false }); });
+    };
     child.stdout.on("data", chunk => {
       if (!live()) return;
       buffer += decoder.write(chunk);
@@ -219,11 +225,19 @@ export function startWindowsCompanion({ onQuit = () => process.emit("SIGINT"), l
           context.localJob?.abort();
         } else if (event.type === "ask_local" && /^[a-f0-9]{32}$/.test(event.nonce)) {
           context.localJob?.abort();
-          const job = context.localJob = new AbortController();
-          const signal = AbortSignal.any([job.signal, AbortSignal.timeout(240000)]);
-          answer(event.text,event.model,signal).catch(() => "Local AI unavailable or timed out. Check Ollama and refresh.").then(text=>{
-            if (live() && !job.signal.aborted) send({op:"answer_local",nonce:event.nonce,text});
-          });
+          const task = agentTaskUtterance(event.text);
+          if (task && !runtime.busy && !runtime.approval) {
+            escalateTask(task);
+            if (live()) send({ op: "answer_local", nonce: event.nonce, text: "On it in the command deck. Approve each step there." });
+          } else if (task) {
+            if (live()) send({ op: "answer_local", nonce: event.nonce, text: "Finish the current request first, then ask again." });
+          } else {
+            const job = context.localJob = new AbortController();
+            const signal = AbortSignal.any([job.signal, AbortSignal.timeout(240000)]);
+            answer(event.text,event.model,signal).catch(() => "Local AI unavailable or timed out. Check Ollama and refresh.").then(text=>{
+              if (live() && !job.signal.aborted) send({op:"answer_local",nonce:event.nonce,text});
+            });
+          }
         } else if (event.type === "computer") {
           if (typeof event.nonce !== "string" || !/^[a-f0-9]{32}$/.test(event.nonce)) continue;
           if (handlingComputerCommand) {
@@ -235,7 +249,12 @@ export function startWindowsCompanion({ onQuit = () => process.emit("SIGINT"), l
             handlingComputerCommand = null;
             if (live()) send({ op: "computer_reply", nonce: event.nonce, text });
           };
-          if (runtime.busy || runtime.approval) finish("Finish the current request first.");
+          const parsed = parseComputerCommand(event.text);
+          if (parsed.action === "agent") {
+            if (runtime.busy || runtime.approval) finish("Finish the current request first.");
+            else { escalateTask(parsed.value); finish("On it in the command deck. Approve each step there."); }
+          }
+          else if (runtime.busy || runtime.approval) finish("Finish the current request first.");
           else handleComputerCommand(event, bridge).then(finish, () => finish("Check the app before retrying."));
         }
         else if (event.type === "command" && typeof event.text === "string" && event.text.length <= 2000) {
