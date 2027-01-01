@@ -36,7 +36,6 @@ export function hostOf(url) {
   try { return new URL(url).host; } catch { return "(invalid URL)"; }
 }
 
-const always = (when) => when;
 const whenConfigured = (condition) => condition;
 
 /**
