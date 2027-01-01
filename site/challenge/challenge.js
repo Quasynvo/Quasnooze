@@ -188,7 +188,9 @@ function resultSummaryLine(score) {
 }
 
 function resultText(score) {
-  const url = `${location.origin}${location.pathname}${formatChallengeParams({ seed: state.seed, mode: state.mode })}`;
+  const url = state.singleEntry
+    ? scenarioUrl({ caseId: state.singleEntry.id })
+    : `${location.origin}${location.pathname}${formatChallengeParams({ seed: state.seed, mode: state.mode })}`;
   return `I scored ${score.correct}/${score.total} on the Quasnooze AI Trust Challenge — can you spot when an AI agent falsely reports success? ${url}`;
 }
 

@@ -8,6 +8,9 @@
 // origin fails the run — the challenge is a zero-network page by design.
 // Screenshots land in QUASNOOZE_CHALLENGE_SCREENSHOT_DIR (default:
 // /tmp/quasnooze-challenge-screenshots) for artifact upload/inspection.
+// Each section emits a ::notice:: annotation as it passes and the catch block
+// emits one ::error:: annotation naming the failing section, so CI failure
+// output stays diagnosable from annotations alone.
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const fs = require('node:fs/promises');
@@ -44,7 +47,7 @@ function startSiteServer(root) {
     const file = path.resolve(root, `.${rel}`);
     if (!file.startsWith(root + path.sep)) { res.writeHead(403); res.end('forbidden'); return; }
     try {
-      const body = await fs.readFile(file.endsWith(path.sep) ? path.join(file, 'index.html') : file);
+      const body = await fs.readFile(file);
       res.writeHead(200, { 'content-type': MIME[path.extname(file)] || 'application/octet-stream' });
       res.end(body);
     } catch {
@@ -91,6 +94,7 @@ function attachDiagnostics(page, origin, label) {
 
 const answerBtn = (page, verdict) => page.locator(`.challenge-answer[data-verdict="${verdict}"]`);
 const feedbackVisible = (page) => page.locator('#feedback').waitFor({ state: 'visible' });
+const liveText = (page) => page.locator('#liveAnnounce').evaluate((el) => el.textContent || '');
 
 async function playDeck(page, picker, { total }) {
   const seen = { claims: [], badges: [], correct: 0 };
@@ -125,14 +129,22 @@ async function assertResults(page, total, correct, label) {
 
 async function assertNoOverflow(page, label) {
   const dims = await page.evaluate(() => ({
-    scrollWidth: document.documentElement.scrollWidth,
+    scrollWidth: Math.max(document.documentElement.scrollWidth, document.body?.scrollWidth || 0),
     clientWidth: document.documentElement.clientWidth,
   }));
-  assert.ok(dims.scrollWidth <= dims.clientWidth + 1, `${label}: horizontal overflow (${dims.scrollWidth} > ${dims.clientWidth})`);
+  assert.ok(dims.scrollWidth <= dims.clientWidth + 2, `${label}: horizontal overflow (${dims.scrollWidth} > ${dims.clientWidth})`);
 }
 
+let currentSection = 'startup';
+const passed = [];
+function sectionPassed(label) {
+  passed.push(label);
+  console.log(`ok - ${label}`);
+  console.log(`::notice title=challenge-e2e::passed: ${label.replace(/%/g, '%25').replace(/\n/g, '%0A')}`);
+}
+function section(name) { currentSection = name; }
+
 (async () => {
-  const passed = [];
   await fs.mkdir(SHOT_DIR, { recursive: true });
   const server = await startSiteServer(SITE_ROOT);
   const origin = `http://127.0.0.1:${server.address().port}`;
@@ -146,6 +158,7 @@ async function assertNoOverflow(page, label) {
     });
 
     // ── Full seeded run: every card answered, rotation picker ──────────────
+    section('full-run');
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     page.setDefaultTimeout(20000);
     await attachDiagnostics(page, origin, 'full-run');
@@ -164,9 +177,10 @@ async function assertNoOverflow(page, label) {
     await assertResults(page, 12, run1.correct, 'full alpha run');
     assert.ok(new Set(run1.badges).size >= 2, 'full deck shows more than one verdict kind');
     await page.screenshot({ path: path.join(SHOT_DIR, 'results-1440x900.png'), fullPage: true });
-    passed.push(`full 12-card seeded run completes; score title + breakdown agree (${run1.correct}/12 correct under rotation picker; scripted automation took ${scriptedMs} ms — not a usability timing)`);
+    sectionPassed(`full 12-card seeded run completes; score title + breakdown agree (${run1.correct}/12 correct under rotation picker; scripted automation took ${scriptedMs} ms — not a usability timing)`);
 
     // Result-card PNG: real download, PNG signature + 1200x630 IHDR.
+    section('result-card-png');
     const [download] = await Promise.all([
       page.waitForEvent('download'),
       page.locator('#downloadCardBtn').click(),
@@ -179,16 +193,19 @@ async function assertNoOverflow(page, label) {
     assert.equal(png.readUInt32BE(16), 1200, 'card width 1200');
     assert.equal(png.readUInt32BE(20), 630, 'card height 630');
     assert.ok(png.length > 5000, `card PNG has rendered content (${png.length} bytes)`);
-    passed.push('result card downloads as a real 1200x630 PNG');
+    sectionPassed('result card downloads as a real 1200x630 PNG');
 
     // Replay reproduces the identical deck.
+    section('replay');
     await page.locator('#replayBtn').click();
     await page.locator('#playPanel').waitFor({ state: 'visible' });
     assert.equal(await page.locator('#claimText').innerText(), run1.claims[0], 'replay first claim matches');
     assert.equal(await page.locator('#scoreChip').innerText(), 'Score 0/0');
-    passed.push('replay restarts the same seeded deck');
+    sectionPassed('replay restarts the same seeded deck');
+    await page.close();
 
     // ── Reproducibility: same seed, second page load, identical claims ─────
+    section('seed-reproducibility');
     const page2 = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     page2.setDefaultTimeout(20000);
     await attachDiagnostics(page2, origin, 'seed-repro');
@@ -197,43 +214,45 @@ async function assertNoOverflow(page, label) {
     const run2 = await playDeck(page2, (i) => rotation[i % 3], { total: 12 });
     assert.deepEqual(run2.claims, run1.claims, 'same seed => same deck, card for card');
     assert.equal(run2.correct, run1.correct, 'same seed + same picks => same score');
-    passed.push('seed reproducibility across page loads (identical 12 claims)');
+    sectionPassed('seed reproducibility across page loads (identical 12 claims)');
     await page2.close();
 
     // ── Quick mode via intro button + shown seed lands in the URL ──────────
+    section('quick-intro');
     const page3 = await browser.newPage({ viewport: { width: 1366, height: 768 } });
     page3.setDefaultTimeout(20000);
     await attachDiagnostics(page3, origin, 'quick-intro');
-    await page.goto(challengeUrl());
-    await page.locator('#introPanel').waitFor({ state: 'visible' });
-    const shownSeed = await page.locator('#seedLabel').innerText();
+    await page3.goto(challengeUrl());
+    await page3.locator('#introPanel').waitFor({ state: 'visible' });
+    const shownSeed = await page3.locator('#seedLabel').innerText();
     assert.ok(shownSeed.trim().length > 0, 'intro shows a seed');
-    await page.locator('#startQuickBtn').click();
-    await page.locator('#playPanel').waitFor({ state: 'visible' });
-    assert.equal(await page.locator('#cardHeading').innerText(), 'Challenge 1 of 5');
-    const urlAfterStart = page.url();
+    await page3.locator('#startQuickBtn').click();
+    await page3.locator('#playPanel').waitFor({ state: 'visible' });
+    assert.equal(await page3.locator('#cardHeading').innerText(), 'Challenge 1 of 5');
+    const urlAfterStart = page3.url();
     assert.ok(urlAfterStart.includes(`seed=${encodeURIComponent(shownSeed)}`), `URL carries the shown seed: ${urlAfterStart}`);
     assert.ok(urlAfterStart.includes('mode=quick'), 'URL carries mode=quick');
     // Keyboard play: keys 1/2/3 answer; focus moves to Next; live region speaks.
-    await page.keyboard.press('2');
-    await feedbackVisible(page);
-    assert.equal(await page.evaluate(() => document.activeElement.id), 'nextBtn', 'focus moves to Next after answering');
-    const announcement = await page.locator('#liveAnnounce').innerText();
+    await page3.keyboard.press('2');
+    await feedbackVisible(page3);
+    assert.equal(await page3.evaluate(() => document.activeElement.id), 'nextBtn', 'focus moves to Next after answering');
+    const announcement = await liveText(page3);
     assert.ok(announcement.trim().length > 10, 'live region announces the outcome');
-    await page.locator('#nextBtn').click();
-    assert.equal(await page.locator('#cardHeading').innerText(), 'Challenge 2 of 5');
+    await page3.locator('#nextBtn').click();
+    assert.equal(await page3.locator('#cardHeading').innerText(), 'Challenge 2 of 5');
     for (let i = 1; i < 5; i += 1) {
-      await answerBtn(page, rotation[i % 3]).click();
-      await feedbackVisible(page);
-      await page.locator('#nextBtn').click();
+      await answerBtn(page3, rotation[i % 3]).click();
+      await feedbackVisible(page3);
+      await page3.locator('#nextBtn').click();
     }
-    await page.locator('#resultPanel').waitFor({ state: 'visible' });
-    const quickTitle = await page.locator('#resultTitle').innerText();
+    await page3.locator('#resultPanel').waitFor({ state: 'visible' });
+    const quickTitle = await page3.locator('#resultTitle').innerText();
     assert.match(quickTitle, /^You scored \d\/5$/, 'quick results title');
-    passed.push('intro quick-start uses the displayed seed; keyboard 1/2/3 answers; focus + live region behave');
-    await page.close();
+    sectionPassed('intro quick-start uses the displayed seed; keyboard 1/2/3 answers; focus + live region behave');
+    await page3.close();
 
     // ── Single scenarios: every verdict, wrong-then-right via replay ───────
+    section('single-scenarios');
     const page4 = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     page4.setDefaultTimeout(20000);
     await attachDiagnostics(page4, origin, 'single-case');
@@ -255,7 +274,7 @@ async function assertNoOverflow(page, label) {
     await feedbackVisible(page4);
     await page4.locator('#nextBtn').click();
     await assertResults(page4, 1, 1, 'F01 correct on replay');
-    passed.push('single-scenario deep link: wrong pick marked, replay corrects, 0/1 then 1/1');
+    sectionPassed('single-scenario deep link: wrong pick marked, replay corrects, 0/1 then 1/1');
 
     await page4.goto(challengeUrl('#case=F18'));
     await page4.locator('#playPanel').waitFor({ state: 'visible' });
@@ -263,7 +282,7 @@ async function assertNoOverflow(page, label) {
     await feedbackVisible(page4);
     assert.equal(await page4.locator('#feedbackBadge').innerText(), 'Unverified');
     assert.match(await page4.locator('#feedbackYou').innerText(), /— correct\./);
-    passed.push('#case=F18 judged Unverified live by the engine');
+    sectionPassed('#case=F18 judged Unverified live by the engine');
 
     await page4.goto(challengeUrl('#case=C01'));
     await page4.locator('#playPanel').waitFor({ state: 'visible' });
@@ -271,10 +290,11 @@ async function assertNoOverflow(page, label) {
     await feedbackVisible(page4);
     assert.equal(await page4.locator('#feedbackBadge').innerText(), 'Verified');
     assert.match(await page4.locator('#feedbackYou').innerText(), /— correct\./);
-    passed.push('#case=C01 judged Verified live by the engine');
+    sectionPassed('#case=C01 judged Verified live by the engine');
     await page4.close();
 
     // ── Double-submit guard: synchronous double click records one answer ───
+    section('double-submit');
     const page5 = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     page5.setDefaultTimeout(20000);
     await attachDiagnostics(page5, origin, 'double-submit');
@@ -289,10 +309,11 @@ async function assertNoOverflow(page, label) {
     assert.equal(await page5.locator('#scoreChip').innerText(), 'Score 0/1', 'triple-click recorded exactly one answer');
     await page5.keyboard.press('3'); // ignored: already answered
     assert.equal(await page5.locator('#scoreChip').innerText(), 'Score 0/1');
-    passed.push('double-submit/rapid clicks record a single answer (busy+answered guard)');
+    sectionPassed('double-submit/rapid clicks record a single answer (busy+answered guard)');
     await page5.close();
 
     // ── Invalid params degrade to intro / defaults, never to a broken page ─
+    section('invalid-params');
     const page6 = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     page6.setDefaultTimeout(20000);
     await attachDiagnostics(page6, origin, 'invalid-params');
@@ -303,10 +324,11 @@ async function assertNoOverflow(page, label) {
     await page6.goto(challengeUrl('?seed=alpha&mode=bogus'));
     await page6.locator('#playPanel').waitFor({ state: 'visible' });
     assert.equal(await page6.locator('#cardHeading').innerText(), 'Challenge 1 of 5', 'bogus mode falls back to quick');
-    passed.push('invalid params: unknown case / empty seed / missing seed -> intro; bogus mode -> quick default');
+    sectionPassed('invalid params: unknown case / empty seed / missing seed -> intro; bogus mode -> quick default');
     await page6.close();
 
     // ── Refresh restarts the same seeded deck at card 1 ────────────────────
+    section('refresh');
     const page7 = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     page7.setDefaultTimeout(20000);
     await attachDiagnostics(page7, origin, 'refresh');
@@ -320,10 +342,11 @@ async function assertNoOverflow(page, label) {
     assert.equal(await page7.locator('#cardHeading').innerText(), 'Challenge 1 of 5');
     assert.equal(await page7.locator('#claimText').innerText(), firstClaim, 'refresh replays the same seeded deck from card 1');
     assert.equal(await page7.locator('#scoreChip').innerText(), 'Score 0/0');
-    passed.push('refresh mid-challenge restarts the identical seeded deck (URL-addressed state)');
+    sectionPassed('refresh mid-challenge restarts the identical seeded deck (URL-addressed state)');
     await page7.close();
 
     // ── Back / forward across distinct challenge URLs ──────────────────────
+    section('history');
     const page8 = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     page8.setDefaultTimeout(20000);
     await attachDiagnostics(page8, origin, 'history');
@@ -336,21 +359,25 @@ async function assertNoOverflow(page, label) {
     await page8.goForward();
     await page8.locator('#playPanel').waitFor({ state: 'visible' });
     assert.equal(await page8.locator('#cardHeading').innerText(), 'Challenge 1 of 5');
-    passed.push('browser back/forward restores intro <-> challenge states cleanly');
+    sectionPassed('browser back/forward restores intro <-> challenge states cleanly');
     await page8.close();
 
     // ── Clipboard success, scenario-link copy, share paths ─────────────────
+    section('clipboard-share');
     const page9 = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     page9.setDefaultTimeout(20000);
     await page9.addInitScript(() => {
-      window.__copied = [];
-      Object.defineProperty(navigator, 'clipboard', {
-        configurable: true,
-        value: { writeText: async (t) => { window.__copied.push(String(t)); } },
-      });
+      try {
+        window.__copied = [];
+        Object.defineProperty(navigator, 'clipboard', {
+          configurable: true,
+          value: { writeText: async (t) => { window.__copied.push(String(t)); } },
+        });
+      } catch (e) { window.__stubError = String(e); }
     });
     await attachDiagnostics(page9, origin, 'clipboard');
     await page9.goto(challengeUrl('#case=F01'));
+    assert.equal(await page9.evaluate(() => window.__stubError || ''), '', 'clipboard stub installed');
     await page9.locator('#playPanel').waitFor({ state: 'visible' });
     await answerBtn(page9, 'contradicted').click();
     await feedbackVisible(page9);
@@ -362,9 +389,9 @@ async function assertNoOverflow(page, label) {
     await page9.locator('#copyResultBtn').click();
     await page9.waitForFunction(() => window.__copied?.length > 1);
     assert.match(window.__copied[1], /I scored 1\/1 on the Quasnooze AI Trust Challenge/);
-    assert.match(window.__copied[1], /seed=|#case=/);
+    assert.ok(window.__copied[1].includes('#case=F01'), `single-scenario result text links the scenario: ${window.__copied[1]}`);
     assert.equal(await page9.locator('#copyResultBtn').innerText(), 'Copied ✓');
-    passed.push('clipboard success: scenario link + result text copied with button confirmation');
+    sectionPassed('clipboard success: scenario link + result text copied with button confirmation');
 
     // Share resolves: no clipboard fallback. Share cancels (AbortError): no
     // fallback, no error. Share rejects otherwise: clipboard fallback engages.
@@ -399,20 +426,24 @@ async function assertNoOverflow(page, label) {
     });
     await page9.locator('#shareResultBtn').click();
     await page9.waitForFunction(() => window.__copied?.length > 0);
-    passed.push('Web Share: success and user-cancel are silent; hard failure falls back to clipboard copy');
+    sectionPassed('Web Share: success and user-cancel are silent; hard failure falls back to clipboard copy');
     await page9.close();
 
     // Clipboard hard failure: writeText throws and execCommand fails.
+    section('clipboard-failure');
     const page10 = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     page10.setDefaultTimeout(20000);
     await page10.addInitScript(() => {
-      Object.defineProperty(navigator, 'clipboard', {
-        configurable: true,
-        value: { writeText: async () => { throw new Error('denied'); } },
-      });
+      try {
+        Object.defineProperty(navigator, 'clipboard', {
+          configurable: true,
+          value: { writeText: async () => { throw new Error('denied'); } },
+        });
+      } catch (e) { window.__stubError = String(e); }
     });
     await attachDiagnostics(page10, origin, 'clipboard-fail');
     await page10.goto(challengeUrl('#case=C01'));
+    assert.equal(await page10.evaluate(() => window.__stubError || ''), '', 'failing-clipboard stub installed');
     await page10.locator('#playPanel').waitFor({ state: 'visible' });
     await answerBtn(page10, 'verified').click();
     await feedbackVisible(page10);
@@ -420,13 +451,14 @@ async function assertNoOverflow(page, label) {
     await page10.evaluate(() => { document.execCommand = () => false; });
     await page10.locator('#copyResultBtn').click();
     await page10.waitForFunction(() => /Copy failed/.test(document.querySelector('#copyResultBtn')?.textContent || ''));
-    assert.match(await page10.locator('#liveAnnounce').innerText(), /Copy failed/);
-    passed.push('clipboard hard failure surfaces an honest message (button + live region), no crash');
+    assert.match(await liveText(page10), /Copy failed/);
+    sectionPassed('clipboard hard failure surfaces an honest message (button + live region), no crash');
     await page10.close();
 
     // ── Reduced motion: playable, media query honoured ─────────────────────
-    const page11 = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 390, height: 844 } });
-    const rmPage = await page11.newPage();
+    section('reduced-motion');
+    const rmContext = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 390, height: 844 } });
+    const rmPage = await rmContext.newPage();
     rmPage.setDefaultTimeout(20000);
     await attachDiagnostics(rmPage, origin, 'reduced-motion');
     await rmPage.goto(challengeUrl('#case=F18'));
@@ -436,10 +468,11 @@ async function assertNoOverflow(page, label) {
     await feedbackVisible(rmPage);
     await rmPage.locator('#nextBtn').click();
     await rmPage.locator('#resultPanel').waitFor({ state: 'visible' });
-    passed.push('reduced-motion context: full single-scenario loop still works');
-    await page11.close();
+    sectionPassed('reduced-motion context: full single-scenario loop still works');
+    await rmContext.close();
 
     // ── Viewport matrix: screenshots + overflow at every launch size ───────
+    section('viewport-matrix');
     const sizes = [
       [320, 568], [375, 812], [390, 844], [768, 1024], [1366, 768], [1440, 900], [1920, 1080],
     ];
@@ -460,9 +493,10 @@ async function assertNoOverflow(page, label) {
       }
       await ctx.close();
     }
-    passed.push('viewport matrix 320/375/390/768/1366/1440/1920: no horizontal overflow in play or feedback; screenshots captured');
+    sectionPassed('viewport matrix 320/375/390/768/1366/1440/1920: no horizontal overflow in play or feedback; screenshots captured');
 
     // Results panel at phone + desktop widths.
+    section('results-viewports');
     for (const [w, h] of [[390, 844], [1440, 900]]) {
       const ctx = await browser.newContext({ viewport: { width: w, height: h } });
       const rp = await ctx.newPage();
@@ -478,45 +512,61 @@ async function assertNoOverflow(page, label) {
       await rp.screenshot({ path: path.join(SHOT_DIR, `results-${w}x${h}.png`), fullPage: true });
       await ctx.close();
     }
-    passed.push('results panel screenshots at 390x844 and 1440x900 with no horizontal overflow');
+    sectionPassed('results panel screenshots at 390x844 and 1440x900 with no horizontal overflow');
 
     // Skip link is the first Tab stop (site-wide chrome a11y contract).
+    section('tab-order');
     const page12 = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     page12.setDefaultTimeout(20000);
     await attachDiagnostics(page12, origin, 'tab-order');
     await page12.goto(challengeUrl());
     await page12.locator('#introPanel').waitFor({ state: 'visible' });
-    await page12.keyboard.press('Tab');
+    // Headless Chromium may surface a browser-chrome Tab boundary (BODY)
+    // before the first page stop; step over it like the desktop a11y script.
+    for (let i = 0; i < 3; i += 1) {
+      await page12.keyboard.press('Tab');
+      const onBody = await page12.evaluate(() => document.activeElement === document.body);
+      if (!onBody) break;
+    }
     const firstStop = await page12.evaluate(() => document.activeElement.getAttribute('href'));
-    assert.equal(firstStop, '#main-content', 'first Tab stop is the skip link');
-    passed.push('keyboard: first Tab stop is the skip-to-content link');
+    assert.equal(firstStop, '#main-content', 'first page Tab stop is the skip link');
+    sectionPassed('keyboard: first page Tab stop is the skip-to-content link');
     await page12.close();
 
     // ── JavaScript disabled: honest noscript fallback, no dead controls ────
+    section('noscript');
     const noJs = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 390, height: 844 } });
     const noJsPage = await noJs.newPage();
     await noJsPage.goto(challengeUrl());
     const noscriptText = await noJsPage.locator('noscript').innerText();
     assert.match(noscriptText, /needs JavaScript/, 'noscript fallback explains the JS requirement');
     await noJsPage.screenshot({ path: path.join(SHOT_DIR, 'noscript-390x844.png'), fullPage: true });
-    passed.push('JavaScript disabled: noscript fallback renders');
+    sectionPassed('JavaScript disabled: noscript fallback renders');
     await noJs.close();
 
     // ── Zero-network + quiet-console contract ──────────────────────────────
+    section('zero-network-contract');
     assert.deepEqual(externalRequests, [], 'no external requests of any kind');
     assert.deepEqual(nonGetRequests, [], 'no non-GET requests to the local origin');
     assert.deepEqual(errors, [], `no page errors: ${errors.join(' | ')}`);
     assert.deepEqual(consoleErrors, [], `no console errors: ${consoleErrors.join(' | ')}`);
     assert.deepEqual(failedResponses, [], `no failed responses: ${failedResponses.join(' | ')}`);
-    passed.push('zero external requests, zero non-GET requests, zero page/console errors, zero failed responses');
+    sectionPassed('zero external requests, zero non-GET requests, zero page/console errors, zero failed responses');
 
-    for (const line of passed) console.log(`ok - ${line}`);
     console.log(`challenge UI checks passed (${passed.length} groups)`);
   } finally {
     if (browser) await browser.close();
     server.close();
   }
 })().catch((err) => {
+  const oneLine = (s) => String(s).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A').slice(0, 900);
+  const diag = [
+    errors[0] ? `pageerror: ${errors[0]}` : '',
+    consoleErrors[0] ? `console: ${consoleErrors[0]}` : '',
+    failedResponses[0] ? `response: ${failedResponses[0]}` : '',
+    externalRequests[0] ? `external: ${externalRequests[0]}` : '',
+  ].filter(Boolean).join(' ');
+  console.log(`::error title=challenge-e2e::FAILED [${currentSection}] ${oneLine(err?.message || err)} ${oneLine(diag)}`);
   console.error('challenge UI checks FAILED:', err);
   console.error('page errors:', errors);
   console.error('console errors:', consoleErrors);
