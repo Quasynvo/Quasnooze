@@ -1205,3 +1205,130 @@ export async function startWakeListening({
 export function wakePhraseAuthenticates() {
   return false;
 }
+
+/* ── hold-to-talk (#532) ─────────────────────────────────────────────────── */
+
+/**
+ * createHoldToTalk — press-and-hold dictation on ONE button.
+ *
+ * Coucou and nus-desktop both lead with this: press and hold the mic,
+ * speak, release — the transcript lands in the composer ready to edit
+ * or send. Quasnooze already had click-to-toggle local dictation; this
+ * adds the hold gesture on top of the same engine:
+ *
+ *   - pointerdown (or Space/Enter on a focused button) begins the turn;
+ *   - pointerup/pointerleave, or releasing the key, ends it;
+ *   - a quick tap (< holdMs) is treated as a toggle click by the caller —
+ *     accessibility parity: keyboard-only and motor-noisy users keep the
+ *     click path, hold users get the gesture. Both call the same
+ *     start/stop pair, so behaviour cannot diverge.
+ *
+ * Pure state machine over injected callbacks; the DOM binding helper is
+ * below. No audio is touched here.
+ */
+export const HOLD_TO_TALK_DEFAULTS = Object.freeze({ holdMs: 250 });
+
+export function createHoldToTalk({ onStart = () => {}, onStop = () => {}, holdMs = HOLD_TO_TALK_DEFAULTS.holdMs, now = () => Date.now() } = {}) {
+  let held = false;
+  let pressedAt = 0;
+  let active = false;
+  return Object.freeze({
+    get held() { return held; },
+    get active() { return active; },
+    /** Returns true when a hold-turn started (false for a plain tap). */
+    press() {
+      if (held) return false;
+      held = true;
+      pressedAt = now();
+      return false; // start is deferred until the hold threshold passes
+    },
+    /** Poll-free check the caller runs on a timer: promote tap → hold. */
+    poll() {
+      if (held && !active && now() - pressedAt >= holdMs) {
+        active = true;
+        onStart();
+        return true;
+      }
+      return active;
+    },
+    /** Release. Returns "hold" | "tap" | "none". */
+    release() {
+      if (!held) return "none";
+      held = false;
+      if (active) {
+        active = false;
+        onStop();
+        return "hold";
+      }
+      return "tap";
+    },
+    /** Hard reset (e.g. pointercancel): stop audio, forget the gesture. */
+    cancel() {
+      const was = active;
+      held = false;
+      active = false;
+      if (was) onStop();
+      return was ? "hold" : "none";
+    },
+  });
+}
+
+/**
+ * Bind the gesture to a button element. Click still fires for taps
+ * (pointerup before holdMs promotes nothing), so existing toggle
+ * handlers keep working untouched; hold turns call onStart/onStop.
+ * Keyboard: Space/Enter keydown starts the hold (with repeat guard),
+ * keyup ends it.
+ */
+export function bindHoldToTalk(el, { onStart, onStop, holdMs, pollMs = 50 } = {}) {
+  if (!el || typeof el.addEventListener !== "function") return () => {};
+  const gesture = createHoldToTalk({ onStart, onStop, holdMs });
+  let timer = null;
+  // Set when a hold was promoted: the click that follows release (pointerup
+  // or Space keyup) must be swallowed, or the panel's click-toggle would
+  // immediately restart what the hold just stopped. A tap never sets this,
+  // so native button activation (including keyboard taps) is untouched.
+  let swallowNextClick = false;
+  const startPolling = () => {
+    stopPolling();
+    timer = setInterval(() => gesture.poll(), pollMs);
+    timer?.unref?.();
+  };
+  const stopPolling = () => { if (timer) { clearInterval(timer); timer = null; } };
+  const down = (e) => { gesture.press(); startPolling(); el.setPointerCapture?.(e?.pointerId); };
+  const up = () => { stopPolling(); if (gesture.release() === "hold") swallowNextClick = true; };
+  const cancel = () => { stopPolling(); if (gesture.cancel() === "hold") swallowNextClick = true; };
+  el.addEventListener("pointerdown", down);
+  el.addEventListener("pointerup", up);
+  el.addEventListener("pointercancel", cancel);
+  el.addEventListener("pointerleave", up);
+  // Keyboard: Space only. Enter activates on keydown natively, so Enter is
+  // left as a plain tap-click; Space activates on keyup, which lets a held
+  // Space promote to a hold-turn and the follow-up click be swallowed.
+  const keyDown = (e) => {
+    if (e.key === " " && !e.repeat) down(e);
+  };
+  const keyUp = (e) => {
+    if (e.key === " ") up();
+  };
+  el.addEventListener("keydown", keyDown);
+  el.addEventListener("keyup", keyUp);
+  const swallowClick = (e) => {
+    if (!swallowNextClick) return;
+    swallowNextClick = false;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  };
+  el.addEventListener("click", swallowClick, true);
+  return () => {
+    stopPolling();
+    el.removeEventListener("pointerdown", down);
+    el.removeEventListener("pointerup", up);
+    el.removeEventListener("pointercancel", cancel);
+    el.removeEventListener("pointerleave", up);
+    el.removeEventListener("keydown", keyDown);
+    el.removeEventListener("keyup", keyUp);
+    el.removeEventListener("click", swallowClick, true);
+    gesture.cancel();
+  };
+}

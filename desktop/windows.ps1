@@ -1,5 +1,29 @@
-param([switch]$CheckOnly, [switch]$Doctor, [switch]$MicTest, [switch]$AudioSelfTest, [switch]$VoiceHardware, [switch]$StateKeyGet, [switch]$StateKeySet, [string]$StateKeyPath, [string]$Corpus, [string]$Out, [string]$Room, [int]$WakeMinutes = 0, [int]$Limit = 0, [string]$NodeVersion, [switch]$Stable)
+param([switch]$CheckOnly, [switch]$Doctor, [switch]$MicTest, [switch]$AudioSelfTest, [switch]$VoiceHardware, [switch]$StateKeyGet, [switch]$StateKeySet, [string]$StateKeyPath, [switch]$SecretGet, [switch]$SecretSet, [string]$SecretPath, [string]$Corpus, [string]$Out, [string]$Room, [int]$WakeMinutes = 0, [int]$Limit = 0, [string]$NodeVersion, [switch]$Stable)
 $ErrorActionPreference = 'Stop'
+if ($SecretGet -or $SecretSet) {
+    # Owner secrets at rest (#535): DPAPI-protected file in the data dir,
+    # secret on stdin/stdout only — never argv. Same posture as StateKey.
+    if ([string]::IsNullOrWhiteSpace($SecretPath)) { throw 'SecretPath is required.' }
+    Add-Type -AssemblyName System.Security
+    $entropy = [System.Text.Encoding]::UTF8.GetBytes('quasnooze-secret-v1')
+    if ($SecretSet) {
+        $raw = [Console]::In.ReadToEnd().Trim()
+        if ([string]::IsNullOrWhiteSpace($raw)) { throw 'Empty secret supplied on stdin.' }
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes($raw)
+        $protected = [System.Security.Cryptography.ProtectedData]::Protect($bytes, $entropy, [System.Security.Cryptography.DataProtectionScope]::CurrentUser)
+        $dir = Split-Path -Parent $SecretPath
+        if ($dir -and -not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+        $tmp = "$SecretPath.$PID.tmp"
+        [System.IO.File]::WriteAllBytes($tmp, $protected)
+        Move-Item -Path $tmp -Destination $SecretPath -Force
+        exit 0
+    }
+    if (-not (Test-Path $SecretPath)) { exit 2 }
+    $protected = [System.IO.File]::ReadAllBytes($SecretPath)
+    $plain = [System.Security.Cryptography.ProtectedData]::Unprotect($protected, $entropy, [System.Security.Cryptography.DataProtectionScope]::CurrentUser)
+    [Console]::Out.WriteLine([System.Text.Encoding]::UTF8.GetString($plain))
+    exit 0
+}
 if ($StateKeyGet -or $StateKeySet) {
     if ([string]::IsNullOrWhiteSpace($StateKeyPath)) { throw 'StateKeyPath is required.' }
     Add-Type -AssemblyName System.Security

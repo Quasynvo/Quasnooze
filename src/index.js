@@ -19,6 +19,8 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startScheduler, registerWorkflowRunner } from "./scheduler.js";
 import { nodeSupport, friendlyStartupError, NODE_MIN } from "./runtime.js";
+import { checkForUpdate } from "./update-check.js";
+import { maybeUpdateNotice } from "./update-notice.js";
 import { resolveStatePaths, setupCommandHint } from "./state-paths.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -66,6 +68,12 @@ async function main() {
     process.exit(1);
   }
   banner();
+  // Opt-in update notice (#541): default-off, consent-gated, at most weekly,
+  // and fire-and-forget — boot never waits on the registry, and a dead
+  // registry records the attempt so the next boot doesn't pay again.
+  void maybeUpdateNotice({ dataDir: config.dataDir, checkForUpdate: () => checkForUpdate() })
+    .then((hit) => { if (hit) log.warn(hit.line); })
+    .catch(() => {});
   ensureData();
 
   // ── brain ──────────────────────────────────────────────────────────────

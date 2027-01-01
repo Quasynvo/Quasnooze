@@ -2,111 +2,57 @@
 /**
  * update-check.js — "quasnooze update": is a newer Quasnooze published?
  *
- * Deliberately manual. Quasnooze's privacy posture is no telemetry and no
- * automatic update check (docs/GUIDE.md), so nothing here runs at boot and
- * nothing here installs anything. Running this command asks the npm
- * registry — the same place `npm install -g` came from — for the latest
- * published version, compares it with the installed one, and prints the
- * exact upgrade command for how this copy was obtained (git pull for a
- * source checkout, npm install -g for a package install).
+ * Deliberately manual. Nothing here runs at boot unless the user has
+ * opted in to the weekly notice (see src/update-notice.js), and nothing
+ * here installs anything.
  *
  *   node scripts/update-check.js            human report
- *   node scripts/update-check.js --json     machine-readable
+ *   node scripts/update-check.js --json     machine-readable verdict
+ *   node scripts/update-check.js --notice on|off|status
+ *                                           manage the opt-in boot notice
  *
- * Exit codes: 0 = check completed (either verdict), 1 = could not check
- * (offline, registry error, malformed response). A script that wants to
- * gate on "update available" reads the JSON `status` field.
+ * Exit codes: 0 = check completed (either verdict) / notice flag handled,
+ * 1 = could not check (offline, registry error, malformed response).
  */
-import { readFileSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { resolveStatePaths } from "../src/state-paths.js";
+import {
+  checkForUpdate, compareVersions, upgradeCommandFor, installedVersion, REGISTRY_LATEST_URL,
+} from "../src/update-check.js";
+import {
+  loadNoticeState, saveNoticeState, setConsent, snoozeVersion,
+} from "../src/update-notice.js";
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-export const REGISTRY_LATEST_URL = "https://registry.npmjs.org/%40quasynvo%2Fquasnooze/latest";
+export { checkForUpdate, compareVersions, upgradeCommandFor, installedVersion, REGISTRY_LATEST_URL };
 
-/** Numeric core compare: "1.10.0" > "1.9.9". Non-numeric tails are ignored conservatively. */
-export function compareVersions(a, b) {
-  const parts = (v) => String(v ?? "").replace(/^v/, "").split(".").map((p) => {
-    const n = Number.parseInt(p, 10);
-    return Number.isFinite(n) ? n : 0;
-  });
-  const pa = parts(a);
-  const pb = parts(b);
-  for (let i = 0; i < Math.max(pa.length, pb.length); i += 1) {
-    const diff = (pa[i] ?? 0) - (pb[i] ?? 0);
-    if (diff !== 0) return diff > 0 ? 1 : -1;
-  }
-  return 0;
-}
-
-export function upgradeCommandFor({ root = ROOT, gitPresent = existsSync(join(ROOT, ".git")) } = {}) {
-  void root;
-  return gitPresent
-    ? "git pull && npm install"
-    : "npm install -g @quasynvo/quasnooze@latest";
-}
-
-export function installedVersion(root = ROOT) {
-  try {
-    return JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version || null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * One check. `fetchImpl` is injectable so tests never touch the network;
- * redirects are not followed silently — a registry that redirects the
- * latest-tag lookup is a response we should look at, not obey blind.
- */
-export async function checkForUpdate({
-  fetchImpl = globalThis.fetch,
-  current = installedVersion(),
-  timeoutMs = 8_000,
-  gitPresent,
-} = {}) {
-  const upgradeCommand = upgradeCommandFor({ gitPresent });
-  if (!current) {
-    return { status: "unknown-install", installed: null, latest: null, upgradeCommand, reason: "could not read the installed version from package.json" };
-  }
-  if (typeof fetchImpl !== "function") {
-    return { status: "unreachable", installed: current, latest: null, upgradeCommand, reason: "no fetch implementation available" };
-  }
-  try {
-    const response = await fetchImpl(REGISTRY_LATEST_URL, {
-      signal: AbortSignal.timeout(timeoutMs),
-      headers: { accept: "application/json" },
-    });
-    if (!response?.ok) {
-      return { status: "unreachable", installed: current, latest: null, upgradeCommand, reason: `registry answered HTTP ${response?.status ?? "?"}` };
-    }
-    const body = await response.json().catch(() => null);
-    const latest = typeof body?.version === "string" ? body.version : null;
-    if (!latest) {
-      return { status: "bad-response", installed: current, latest: null, upgradeCommand, reason: "registry response carried no version field" };
-    }
-    const cmp = compareVersions(latest, current);
-    return {
-      status: cmp > 0 ? "update-available" : "up-to-date",
-      installed: current,
-      latest,
-      upgradeCommand,
-      reason: cmp > 0 ? `${latest} is newer than the installed ${current}` : `installed ${current} is the latest published version`,
-    };
-  } catch (err) {
-    return {
-      status: "unreachable",
-      installed: current,
-      latest: null,
-      upgradeCommand,
-      reason: err?.name === "TimeoutError" ? `registry did not answer within ${timeoutMs} ms` : (err?.message || "network error"),
-    };
-  }
-}
+const DATA_DIR = resolveStatePaths({ root: join(dirname(fileURLToPath(import.meta.url)), "..") }).dataDir;
 
 const invokedDirectly = process.argv[1] && process.argv[1].endsWith("update-check.js");
 if (invokedDirectly) {
   const args = process.argv.slice(2);
+  const noticeAt = args.indexOf("--notice");
+  if (noticeAt >= 0) {
+    const mode = args[noticeAt + 1];
+    const state = loadNoticeState(DATA_DIR);
+    if (mode === "on" || mode === "off") {
+      saveNoticeState(DATA_DIR, setConsent(state, mode === "on"));
+      console.log(mode === "on"
+        ? "\n  ✓ Update notices on: Quasnooze will check npm at most once a week at boot and show one line when a newer version exists. `quasnooze update --notice off` turns it off.\n"
+        : "\n  ✓ Update notices off. `quasnooze update` still works manually whenever you run it.\n");
+      process.exit(0);
+    }
+    if (mode === "snooze") {
+      const latest = installedVersion();
+      saveNoticeState(DATA_DIR, snoozeVersion(state, latest));
+      console.log(`\n  ✓ Snoozed update notices about the installed version (${latest}).\n`);
+      process.exit(0);
+    }
+    console.log(`\n  Update notices: ${state.consent === true ? "on" : state.consent === false ? "off (declined)" : "off (never asked — manual only)"}`
+      + `${state.lastCheckAt ? ` · last checked ${state.lastCheckAt}` : ""}`
+      + `${state.snoozedVersion ? ` · snoozed for ${state.snoozedVersion}` : ""}\n`);
+    process.exit(0);
+  }
   const result = await checkForUpdate();
   if (args.includes("--json")) {
     console.log(JSON.stringify(result, null, 2));

@@ -11,8 +11,9 @@ test("every preset resolves to a known transport with an endpoint", () => {
   for (const [id, preset] of Object.entries(PROVIDER_PRESETS)) {
     const resolved = resolveProvider(id, {});
     assert.equal(resolved.preset, id);
-    assert.ok(["ollama", "openai", "mock"].includes(resolved.transport), id);
+    assert.ok(["ollama", "openai", "mock", "cli"].includes(resolved.transport), id);
     if (preset.transport === "openai") assert.match(resolved.baseUrl, /^https?:\/\//, id);
+    if (preset.transport === "cli") { assert.equal(resolved.baseUrl, "", id); assert.ok(resolved.cliPreset?.binary, id); }
   }
 });
 

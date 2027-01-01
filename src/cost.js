@@ -264,3 +264,121 @@ export function spendState({ limitUsd = 5, now = new Date() } = {}) {
     priceTableDate: PRICE_TABLE_DATE,
   };
 }
+
+/* ───────────────────────────── plan usage (#534) ────────────────────────── */
+
+/**
+ * The user's own plan, declared by them — never fetched from a provider.
+ *
+ * A subscription's allowance lives in the vendor's account portal, and
+ * scraping it (or calling a private usage API with the user's key) would
+ * be exactly the kind of surprise network call Quasnooze refuses to make.
+ * Instead the owner declares their plan once — name, token/request limits,
+ * USD budget, reset day — and this module compares the SAME local
+ * telemetry ledger the cost views already read against those limits.
+ * Zero network bytes; the numbers are only as honest as the declaration,
+ * and the report says so.
+ *
+ * Env: PLAN_NAME, PLAN_TOKEN_LIMIT, PLAN_REQUEST_LIMIT, PLAN_BUDGET_USD,
+ * PLAN_RESET_DAY (1–28, the day of month the allowance renews; default 1).
+ * A limit of 0/empty means "not declared" and reports as unknown, never 0%.
+ */
+export function parsePlan(env = process.env) {
+  const num = (v) => {
+    const n = Number(v);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  };
+  const resetDayRaw = Number(env.PLAN_RESET_DAY);
+  const resetDay = Number.isInteger(resetDayRaw) && resetDayRaw >= 1 && resetDayRaw <= 28 ? resetDayRaw : 1;
+  return Object.freeze({
+    name: String(env.PLAN_NAME || "").trim() || null,
+    tokenLimit: num(env.PLAN_TOKEN_LIMIT),
+    requestLimit: num(env.PLAN_REQUEST_LIMIT),
+    budgetUsd: num(env.PLAN_BUDGET_USD || env.SPEND_CAP_USD),
+    resetDay,
+  });
+}
+
+/**
+ * The current plan period [start, end) for a reset day. Pure and testable:
+ * the period containing `now` starts on the most recent resetDay.
+ */
+export function planPeriodFor(resetDay, now = new Date()) {
+  const day = Number.isInteger(resetDay) && resetDay >= 1 && resetDay <= 28 ? resetDay : 1;
+  const start = new Date(now.getFullYear(), now.getMonth(), day);
+  if (now < start) start.setMonth(start.getMonth() - 1);
+  const end = new Date(start.getFullYear(), start.getMonth() + 1, day);
+  return { start, end };
+}
+
+function pctOf(used, limit) {
+  if (limit == null) return null;
+  return Math.min(999.9, Math.round((used / limit) * 1000) / 10);
+}
+
+/**
+ * Usage vs. the declared plan, computed entirely from the local ledger.
+ * `spend` uses the all-output ceiling (the conservative number), matching
+ * spendState. Undeclared limits report null usage — never a fake 0%.
+ */
+export function planUsage({ env = process.env, now = new Date(), turns = null } = {}) {
+  const plan = parsePlan(env);
+  const period = planPeriodFor(plan.resetDay, now);
+  const all = turns ?? readTurns();
+  const inPeriod = all.filter((t) => {
+    const ts = Date.parse(t.ts || t.at || "");
+    return Number.isFinite(ts) ? ts >= period.start.getTime() && ts < period.end.getTime() : String(t.ts || t.at || "").slice(0, 10) >= period.start.toISOString().slice(0, 10);
+  });
+  let tokens = 0;
+  let requests = 0;
+  let spendLow = 0;
+  let spendHigh = 0;
+  for (const t of inPeriod) {
+    const c = costOfTurn(t);
+    tokens += c.tokens;
+    requests += 1;
+    if (c.state === "priced") { spendLow += c.low; spendHigh += c.high; }
+  }
+  const declared = plan.tokenLimit != null || plan.requestLimit != null || plan.budgetUsd != null;
+  return {
+    plan: plan.name,
+    configured: declared,
+    period: { start: period.start.toISOString(), end: period.end.toISOString(), resetDay: plan.resetDay },
+    requests,
+    tokens,
+    spendUsd: { low: Number(spendLow.toFixed(4)), high: Number(spendHigh.toFixed(4)) },
+    limits: { tokens: plan.tokenLimit, requests: plan.requestLimit, budgetUsd: plan.budgetUsd },
+    usage: {
+      tokensPct: pctOf(tokens, plan.tokenLimit),
+      requestsPct: pctOf(requests, plan.requestLimit),
+      budgetPct: pctOf(spendHigh, plan.budgetUsd),
+    },
+    priceTableDate: PRICE_TABLE_DATE,
+    note: declared
+      ? "Compared against the plan you declared locally; Quasnooze never asks the provider for your allowance."
+      : "No plan limits declared — set PLAN_TOKEN_LIMIT / PLAN_REQUEST_LIMIT / PLAN_BUDGET_USD in .env to track against your subscription. Nothing is fetched from the provider.",
+  };
+}
+
+/** The text `quasnooze usage` prints. */
+export function usageReport({ env = process.env, now = new Date(), json = false } = {}) {
+  const u = planUsage({ env, now });
+  if (json) return JSON.stringify(u, null, 2);
+  const lines = [
+    "",
+    `  plan        ${u.plan || "(not declared)"}`,
+    `  period      ${u.period.start.slice(0, 10)} → ${u.period.end.slice(0, 10)} (resets on day ${u.period.resetDay})`,
+    `  turns       ${u.requests} · ${u.tokens.toLocaleString()} tokens · $${u.spendUsd.low.toFixed(2)}–$${u.spendUsd.high.toFixed(2)} (priced locally)`,
+    "",
+  ];
+  const row = (label, used, limit, pct) => {
+    lines.push(limit == null
+      ? `  ${label.padEnd(10)} ${used} used · no limit declared`
+      : `  ${label.padEnd(10)} ${used} / ${limit.toLocaleString()} (${pct.toFixed(1)}%)`);
+  };
+  row("tokens", u.tokens.toLocaleString(), u.limits.tokens, u.usage.tokensPct);
+  row("requests", u.requests, u.limits.requests, u.usage.requestsPct);
+  row("budget", `$${u.spendUsd.high.toFixed(2)} (ceiling)`, u.limits.budgetUsd, u.usage.budgetPct);
+  lines.push("", `  ${u.note}`, `  Priced as  ${u.priceTableDate} — see src/cost.js.`, "");
+  return lines.join("\n");
+}
