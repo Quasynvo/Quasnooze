@@ -5,11 +5,27 @@ let key = queryKey || sessionStorage.getItem('pinch.desktop.key') || localStorag
 if (queryKey) { sessionStorage.setItem('pinch.desktop.key', queryKey); history.replaceState(null, '', location.pathname); }
 let current = {}, approvalId = '', approvalSubmitting = false, permissionFocusRequest = '', lastModel = '', refreshing = false;
 const headers = () => ({'content-type':'application/json', ...(key ? {'x-quasnooze-key':key} : {})});
+function showDeckDialog(id) {
+ const dialog = $(id);
+ const trigger = document.activeElement;
+ const restoreFocus = () => {
+  if (document.activeElement !== document.body && !dialog.contains(document.activeElement)) return;
+  const target = trigger?.getClientRects().length ? trigger : $('deckMenu');
+  target.focus();
+ };
+ dialog.onclose = restoreFocus;
+ dialog.oncancel = event => {
+  event.preventDefault();
+  dialog.close();
+  restoreFocus();
+ };
+ dialog.showModal();
+}
 async function api(path, body) {
  let response;
  try { response = await fetch(path, {method:body === undefined ? 'GET':'POST', headers:headers(), ...(body === undefined ? {signal:AbortSignal.timeout(5000)} : {}), ...(body === undefined ? {} : {body:JSON.stringify(body)})}); }
- catch (err) { throw Error((err.name === 'TimeoutError' ? 'Quasnooze did not respond in time.' : 'Cannot reach the Quasnooze service at '+location.origin+'.')+' Keep npm run desktop running and reopen Deck from the native Windows widget.'); }
- if (response.status === 401) { if (!$('keyDialog').open) $('keyDialog').showModal(); throw Error('Enter this instance’s key to connect.'); }
+ catch (err) { throw Error((err.name === 'TimeoutError' ? 'Quasnooze did not respond in time.' : 'Cannot reach the Quasnooze service at '+location.origin+'.')+' Keep Quasnooze running. In the Windows tray, open Settings and choose Full dashboard (browser).'); }
+ if (response.status === 401) { if (!$('keyDialog').open) showDeckDialog('keyDialog'); throw Error('Enter this instance’s key to connect.'); }
  const data = await response.json(); if (!response.ok) throw Error(data.error || 'The request was refused.'); return data;
 }
 function setText(id, text) { if ($(id).textContent !== text) $(id).textContent = text; }
@@ -82,7 +98,7 @@ $('reviewHeard').onclick=()=>{$('command').value=current.speech?.text || '';$('c
 $('commandForm').onsubmit=e=>{e.preventDefault(); const text=$('command').value; $('command').value=''; run(text);};
 for(const button of document.querySelectorAll('[data-command]')) button.onclick=()=>run(button.dataset.command);
 for(const button of document.querySelectorAll('[data-close]')) button.onclick=()=>$(button.dataset.close).close();
-$('nativeHelp').onclick=()=>$('nativeDialog').showModal();
+$('nativeHelp').onclick=()=>showDeckDialog('nativeDialog');
 for(const [id,control] of [['retryButton','retry'],['listenButton','listen'],['muteButton','mute'],['stopButton','stop-voice']]) $(id).onclick=()=>api('/api/desktop',{control}).then(refresh).catch(e=>{toast(e.message);$('notice').hidden=false;$('notice').textContent=e.message;refresh();});
 async function approve(allowed) {
  if (!approvalId || approvalSubmitting || $('deny').disabled) return;
@@ -102,7 +118,7 @@ async function loadModels() {
   $('modelStatus').textContent=data.active?.provider==='ollama' ? (models.includes(data.active.model) ? 'Selected model is listed as installed. Inference speed not benchmarked.' : 'Selected model is not listed as installed. Choose a real model.') : 'Not a local Ollama selection. Desktop requests never silently use a cloud provider.';
  }catch(e){$('modelFeedback').textContent=e.message;}
 }
-function modelDialog(){ $('modelDialog').showModal(); loadModels(); }
+function modelDialog(){ showDeckDialog('modelDialog'); loadModels(); }
 $('modelButton').onclick=modelDialog; $('settingsNav').onclick=modelDialog; $('refreshModels').onclick=loadModels;
 $('saveModel').onclick=async()=>{try{await api('/api/models',{provider:'ollama',model:$('modelSelect').value}); $('modelDialog').close(); toast('Local model selected for subsequent turns.'); await refresh();}catch(e){$('modelFeedback').textContent=e.message;}};
 $('saveKey').onclick=()=>{key=$('keyInput').value.trim();sessionStorage.setItem('pinch.desktop.key',key);$('keyInput').value='';$('keyDialog').close();refresh();};

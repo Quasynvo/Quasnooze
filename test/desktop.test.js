@@ -532,7 +532,7 @@ test("phase 22 slice: one tray owner, native history, configurable summon, preco
 test("deck opens the compact native chat window; browser dashboard stays an explicit tray choice", () => {
   const companion = readFileSync(new URL("../desktop/Companion.cs", import.meta.url), "utf8");
   assert.ok(companion.includes("static void ShowChat()"), "native chat window must exist");
-  assert.ok(companion.includes('ButtonAt("Deck", 367, 296, 68, ShowChat)'), "widget Deck must open native chat, not the browser");
+  assert.ok(companion.includes('ButtonAt("Chat", 367, 296, 68, ShowChat)'), "widget Chat must open native chat, not the browser");
   assert.ok(companion.includes("pulseRibbon.OnDeckClick = () => ShowChat();"), "ribbon deck chip must open native chat");
   assert.ok(companion.includes('"Full dashboard (browser)"'), "browser dashboard must remain an explicit tray choice");
   assert.ok(companion.includes("static bool SendCommand(string raw)"), "native chat must reuse the shared command path");

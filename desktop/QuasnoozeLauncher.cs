@@ -433,7 +433,7 @@ namespace QuasnoozeLauncher
             menu.Items.Add("Open conversation", null, (s, e) => SendControl("chat"));
             menu.Items.Add("Talk", null, (s, e) => SendControl("listen"));
             menu.Items.Add("Mute microphone", null, (s, e) => SendControl("mute"));
-            menu.Items.Add("New conversation", null, (s, e) => SendControl("new-chat"));
+            menu.Items.Add("Clear chat history…", null, (s, e) => SendControl("new-chat"));
             menu.Items.Add("Settings", null, (s, e) => SendControl("settings"));
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Open User Data Folder", null, (s, e) => OpenShell(_dataDir));

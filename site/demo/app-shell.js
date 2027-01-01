@@ -1,13 +1,4 @@
-/* Quasnooze Shared App Shell — Phase 7.5
- * Zero external deps, zero innerHTML (strict createElement + textContent).
- * Provides:
- *   - Local-only Dark / Light theme toggle (persisted in localStorage)
- *   - Local-only Reduce Motion toggle + automatic hidden-tab animation pause
- *   - Reliable skip-to-main-content link (never selects unrelated first-child)
- *   - Coherent shared navigation landmark (reusing real functional views)
- *   - Collapsible narrow-viewport nav menu
- *   - Full keyboard-operable Ctrl+K / Cmd+K Command Palette dialog
- */
+/* Local theme, navigation, command palette and resumable streams. */
 (function () {
   "use strict";
 
@@ -516,6 +507,25 @@
     return btn;
   }
 
+  function mountDeckMenu() {
+    const deckMenu = document.getElementById("deckMenu");
+    if (!deckMenu) return;
+    function setDeckMenu(open) {
+      deckMenu.setAttribute('aria-expanded', String(open));
+    }
+    deckMenu.addEventListener('click', () => setDeckMenu(deckMenu.getAttribute('aria-expanded') !== 'true'));
+    document.addEventListener('click', event => {
+      if (!deckMenu.contains(event.target)) setDeckMenu(false);
+    });
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && deckMenu.getAttribute('aria-expanded') === 'true' && !document.querySelector('dialog[open]')) {
+        setDeckMenu(false);
+        deckMenu.focus();
+      }
+    });
+    window.matchMedia?.('(max-width:850px)').addEventListener('change', () => setDeckMenu(false));
+  }
+
   function mountShellBar() {
     var path = currentPath();
     var pageSlug = (path.split("/").pop() || "desktop").replace(/\.html$/i, "");
@@ -526,6 +536,7 @@
 
     // Preserve Command Deck's dedicated sidebar & natural Tab order tested by check-desktop-accessibility.cjs.
     if (path === "/desktop.html") {
+      mountDeckMenu();
       ensureSkipLink();
       var footer = document.querySelector("footer");
       if (footer && !document.getElementById("qzDeckTools")) {
@@ -551,6 +562,7 @@
     bar.setAttribute("aria-label", "Application bar");
 
     var menuToggle = createToolButton("qzNavToggle", "Menu", function () {
+      more.open = false;
       var open = bar.classList.toggle("is-nav-open");
       menuToggle.setAttribute("aria-expanded", String(open));
     }, "qz-shell-btn qz-nav-toggle");
@@ -591,6 +603,27 @@
     });
     more.append(moreSum, moreMenu);
     nav.appendChild(more);
+
+    function dismissNavigation() {
+      more.open = false;
+      bar.classList.remove("is-nav-open");
+      menuToggle.setAttribute("aria-expanded", "false");
+    }
+    document.addEventListener("click", function (event) {
+      if (!bar.contains(event.target) || event.target.closest("a")) dismissNavigation();
+      else if (!more.contains(event.target)) more.open = false;
+    });
+    document.addEventListener("keydown", function (event) {
+      if (event.key !== "Escape" || event.defaultPrevented || document.querySelector("dialog[open]")) return;
+      if (more.open) {
+        more.open = false;
+        moreSum.focus();
+      } else if (bar.classList.contains("is-nav-open")) {
+        dismissNavigation();
+        menuToggle.focus();
+      }
+    });
+    window.matchMedia?.("(max-width: 1020px)").addEventListener("change", dismissNavigation);
 
     var controls = document.createElement("div");
     controls.className = "qz-shell-tools";
