@@ -1,4 +1,9 @@
 // Native Q&A only. No tools, prior messages, provider keys or endpoint overrides.
+// The host clock line is the one piece of local context every ask carries, so
+// date and time questions answer from the machine itself rather than from a
+// small model's stale training prior ("today's date is July 28, 2023").
+import { config } from "./config.js";
+import { localDateTimeLine } from "./clock-line.js";
 const roles = ["Give the clearest direct answer.", "Reason independently and check assumptions.",
   "Give a practical answer with a concrete example.", "Check common mistakes and give a concise answer."];
 
@@ -39,7 +44,7 @@ export async function answer(question, choice, signal, request = api) {
   async function ask(model, instruction, content, limit) {
     signal.throwIfAborted();
     const out = await request("chat",{model, stream:false,
-      messages:[{role:"system",content:"Answer only. You cannot perform actions. Never claim to operate the computer. "+instruction},
+      messages:[{role:"system",content:"Answer only. You cannot perform actions. Never claim to operate the computer. "+localDateTimeLine(new Date(), config.timezone)+" "+instruction},
         {role:"user",content}],options:{num_predict:limit}},signal);
     signal.throwIfAborted();
     if (out.done !== true || out.done_reason === "length" || out.message?.tool_calls?.length ||
