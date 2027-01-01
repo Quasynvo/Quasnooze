@@ -1578,6 +1578,21 @@ export function saveOnboardingState(state) {
   return state;
 }
 
+/* ───────────────────────────── UI settings ──────────────────────────────── */
+
+const SETTINGS_FILE = join(DATA, "settings.json");
+
+export function loadSettings() {
+  const raw = readJson(SETTINGS_FILE, null);
+  return raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+}
+
+export function saveSettings(settings) {
+  const next = settings && typeof settings === "object" && !Array.isArray(settings) ? settings : {};
+  atomicWrite(SETTINGS_FILE, JSON.stringify(next, null, 2));
+  return next;
+}
+
 /* ───────────────────────── document library state ───────────────────────── */
 
 const DOCUMENT_LIBRARY_FILE = join(DATA, "documents-library.json");

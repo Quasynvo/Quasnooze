@@ -34,16 +34,17 @@
   }
   button{font-family:inherit}
   .app{display:grid;grid-template-columns:260px 1fr;height:100dvh}
-  @media (max-width:820px){ .app{grid-template-columns:1fr} .sidebar{display:none} .sidebar.open{display:flex;position:fixed;inset:0;z-index:110;width:84%;max-width:320px} }
 
   /* ── sidebar ── */
   .sidebar{
     display:flex;flex-direction:column;gap:10px;padding:14px;
     background:linear-gradient(180deg,#10182a,#080d19);border-right:1px solid var(--line);min-height:0;
   }
+  @media (max-width:820px){ .app{grid-template-columns:1fr} .sidebar{display:none} .sidebar.open{display:flex;position:fixed;inset:0;z-index:110;width:84%;max-width:320px} }
   .brand{display:flex;align-items:center;gap:9px;font-weight:800;font-size:1.15rem;letter-spacing:.2px}
   .brand .voice-mark{font-size:1.5rem;filter:drop-shadow(0 0 10px #83f5ed55)}
   .brand small{display:block;font-weight:500;font-size:.68rem;color:var(--faint);letter-spacing:.8px;text-transform:uppercase}
+  html:lang(hi-IN) .brand small,html:lang(ta-IN) .brand small{text-transform:none}
   .newbtn{
     display:flex;align-items:center;gap:8px;justify-content:center;
     background:linear-gradient(180deg,#a5eff4,#6ee7f9);color:#26100c;border:0;border-radius:12px;
@@ -74,15 +75,25 @@
     display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line);
     background:rgba(22,10,12,.72);backdrop-filter:blur(10px);
   }
-  header.top .title{font-weight:700;font-size:.95rem}
-  header.top .sub{font-size:.7rem;color:var(--faint)}
+  header.top .brand-block{min-width:0;flex:1 1 auto}
+  header.top .title{font-weight:700;font-size:.95rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  header.top .sub{font-size:.7rem;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .hcontrols{display:flex;align-items:center;gap:8px;flex:0 0 auto}
   .spacer{flex:1}
   .hbtn{
     background:#131d30;border:1px solid var(--line);color:var(--dim);border-radius:10px;
     min-width:40px;height:40px;padding:0 12px;cursor:pointer;font-size:.8rem;display:grid;place-items:center;
   }
+  .hbtn.lang-select{width:auto;padding:0 8px;font-size:.75rem;max-width:110px}
   .hbtn.on{color:var(--coral);border-color:var(--coral)}
   .hbtn:active{transform:scale(.96)}
+  @media (max-width:640px){
+    header.top{flex-wrap:wrap;gap:6px;padding:8px 10px}
+    header.top .spacer{display:none}
+    .hcontrols{width:100%;justify-content:flex-start;gap:6px;flex-wrap:wrap}
+    .hbtn{min-width:36px;height:36px;padding:0 8px;font-size:.76rem}
+    .hbtn.lang-select{font-size:.72rem;padding:0 6px;max-width:96px}
+  }
 
   .log{flex:1;overflow:auto;padding:18px 16px 16px;scroll-behavior:smooth}
   @media (prefers-reduced-motion: reduce){.log{scroll-behavior:auto}}
@@ -128,11 +139,6 @@
   .approval .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
   .allow,.deny{border-radius:9px;border:1px solid;padding:8px 14px;font-weight:700;font-size:.8rem;cursor:pointer}
   @media (max-width:640px){
-    /* The header is full at phone widths (overflow-checked at 390px in CI):
-       the panel-language select and tour button yield there. The tour still
-       auto-starts on first run, and the language choice persists from
-       anywhere it was set. */
-    #uiLang,#tourBtn{display:none}
     .approval{margin:4px 0 0 0;padding:10px 11px;gap:6px;max-width:100%}
     .approval .q{font-size:.8rem;line-height:1.35}
     .approval pre{max-height:110px;overflow:auto;font-size:.7rem;padding:6px 8px;margin:4px 0 0}
@@ -162,7 +168,7 @@
      as an empty PDF must look different from a PDF with text in it. */
   .attachbar{max-width:760px;margin:0 auto 8px;display:flex;flex-wrap:wrap;gap:6px}
   .chip{display:flex;align-items:center;gap:7px;max-width:100%;background:#131d30;border:1px solid var(--line);
-        border-radius:9px;padding:5px 8px;font-size:.72rem;color:var(--muted);line-height:1.3}
+        border-radius:9px;padding:5px 8px;font-size:.72rem;color:var(--dim);line-height:1.3}
   .chip b{color:var(--ink);font-weight:600;max-width:15ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .chip .warn{color:#ffb86b}
   .chip button{background:none;border:none;color:var(--faint);cursor:pointer;font-size:.85rem;padding:0 2px}
@@ -220,7 +226,7 @@
   }
   .sources b{color:#7fb8dd;display:block;margin-bottom:3px;font-size:.72rem;letter-spacing:.02em}
   .sources .src{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .sources .src i{color:#5f87a3;font-style:normal;margin-right:5px}
+  .sources .src i{color:#7ea8c4;font-style:normal;margin-right:5px}
   .sources .src.uncited{opacity:.45}
   .wake-pill{
     position:fixed;left:50%;transform:translateX(-50%);bottom:92px;z-index:125;
@@ -233,9 +239,9 @@
      able to see whether the microphone is armed without clicking anything. */
   .gate{
     font-size:.72rem;letter-spacing:.02em;padding:2px 8px;border-radius:999px;
-    border:1px solid currentColor;opacity:.85;white-space:nowrap;
+    border:1px solid currentColor;opacity:1;white-space:nowrap;
   }
-  .gate[data-gate="off"]{color:#7d8b9a}
+  .gate[data-gate="off"]{color:var(--faint)}
   .gate[data-gate="gate-idle"]{color:var(--teal)}
   .gate[data-gate="gate-heard"]{color:var(--coral);animation:pulse 1.1s infinite}
   .gate[data-gate="listening"]{color:var(--coral)}
@@ -251,6 +257,16 @@
 
 .quasnooze-mark{border-radius:7px;vertical-align:middle}.send{color:#091b25}.quasnooze-link{color:#83f5ed;font-size:12px;margin:0 10px}
 @media(prefers-reduced-motion:no-preference){.typing i{animation-duration:1.3s}}
+@media(prefers-reduced-motion:reduce){
+  .log{scroll-behavior:auto}
+  .msg-actions,.qz-starter{transition:none !important}
+  .typing i,.iconbtn.listening,.gate[data-gate="gate-heard"],.wake-pill i,.bubble.streaming::after{animation:none !important}
+  .hbtn:active,.newbtn:active,.iconbtn:active{transform:none}
+}
+html[data-motion="reduced"] .log{scroll-behavior:auto}
+html[data-motion="reduced"] .msg-actions,html[data-motion="reduced"] .qz-starter{transition:none !important}
+html[data-motion="reduced"] .typing i,html[data-motion="reduced"] .iconbtn.listening,html[data-motion="reduced"] .gate[data-gate="gate-heard"],html[data-motion="reduced"] .wake-pill i,html[data-motion="reduced"] .bubble.streaming::after{animation:none !important}
+html[data-motion="reduced"] .hbtn:active,html[data-motion="reduced"] .newbtn:active,html[data-motion="reduced"] .iconbtn:active{transform:none}
 </style>
 <link rel="stylesheet" href="/design-system.css">
 <script src="/app-shell.js" defer></script>
@@ -266,34 +282,36 @@
     <div class="sessions" id="sessions"></div>
     <div class="sidefoot">
       <span class="chip"><span class="dot" id="liveDot"></span><span id="liveText" data-i18n="live.connecting">connecting…</span></span>
-      <button class="chip" type="button" id="openMemory" data-i18n-attr="aria-label:mem.aria" aria-label="Open memory, tasks and status">🧠 memory</button>
-      <button class="chip" type="button" id="closeSide" aria-label="Close sidebar">✕</button>
+      <button class="chip" type="button" id="openMemory" data-i18n="sidebar.memoryBtn" data-i18n-attr="aria-label:mem.aria" aria-label="Open memory, tasks and status">🧠 memory</button>
+      <button class="chip" type="button" id="closeSide" data-i18n-attr="aria-label:sidebar.closeAria" aria-label="Close sidebar">✕</button>
     </div>
   </aside>
 
   <main id="main-content" tabindex="-1" class="main">
     <header class="top">
-      <button class="hbtn" type="button" id="burger" aria-label="Open sidebar" style="display:none">☰</button>
-      <div>
+      <button class="hbtn" type="button" id="burger" data-i18n-attr="aria-label:header.openSidebarAria" aria-label="Open sidebar" style="display:none">☰</button>
+      <div class="brand-block">
         <div class="title">Quasnooze</div>
-        <div class="sub" id="brainLine">local · private · yours</div>
+        <div class="sub" id="brainLine" data-i18n="header.sub">local · private · yours</div>
       </div>
       <div class="spacer"></div>
-      <select class="hbtn" id="uiLang" aria-label="Panel language" title="Panel language" style="width:auto;padding:0 8px;font-size:.75rem">
-        <option value="en">EN</option>
-        <option value="hi-IN">हिन्दी</option>
-        <option value="ta-IN">தமிழ்</option>
-      </select>
-      <select class="hbtn" id="micLang" aria-label="Dictation language" title="Dictation language" style="width:auto;padding:0 8px;font-size:.75rem">
-        <option value="en-IN">EN·IN</option>
-        <option value="en-US">EN·US</option>
-        <option value="ta-IN">தமிழ்</option>
-        <option value="hi-IN">हिन्दी</option>
-      </select>
-      <button class="hbtn" type="button" id="wakeToggle" data-i18n-attr="aria-label:wake.aria;title:wake.title" aria-label="Toggle Hey Quasnooze wake listening" title="Listen for &quot;Hey Quasnooze&quot; while this page is open">👂</button>
-      <button class="hbtn" type="button" id="speakToggle" data-i18n-attr="aria-label:speak.aria;title:speak.title" aria-label="Toggle spoken replies" title="Read replies aloud with an installed local voice" aria-pressed="false">🔈</button>
-      <button class="hbtn" type="button" id="memBtn" data-i18n-attr="aria-label:mem.aria;title:mem.title" aria-label="Memory, tasks and status" title="Memory & status">🧠</button>
-      <button class="hbtn" type="button" id="tourBtn" data-i18n-attr="aria-label:tour.aria;title:tour.title" aria-label="Show the panel tour" title="Panel tour — what everything here does">?</button>
+      <div class="hcontrols">
+        <select class="hbtn lang-select" id="uiLang" data-i18n-attr="aria-label:header.uiLangAria;title:header.uiLangTitle" aria-label="Interface language" title="Interface language">
+          <option value="en">EN</option>
+          <option value="hi-IN">हिन्दी</option>
+          <option value="ta-IN">தமிழ்</option>
+        </select>
+        <select class="hbtn lang-select" id="micLang" data-i18n-attr="aria-label:header.micLangAria;title:header.micLangTitle" aria-label="Dictation language" title="Dictation language">
+          <option value="en-IN">EN·IN</option>
+          <option value="en-US">EN·US</option>
+          <option value="ta-IN">தமிழ்</option>
+          <option value="hi-IN">हिन्दी</option>
+        </select>
+        <button class="hbtn" type="button" id="wakeToggle" data-i18n-attr="aria-label:wake.aria;title:wake.title" aria-label="Toggle Hey Quasnooze wake listening" title="Listen for &quot;Hey Quasnooze&quot; while this page is open">👂</button>
+        <button class="hbtn" type="button" id="speakToggle" data-i18n-attr="aria-label:speak.aria;title:speak.title" aria-label="Toggle spoken replies" title="Read replies aloud with an installed local voice" aria-pressed="false">🔈</button>
+        <button class="hbtn" type="button" id="memBtn" data-i18n-attr="aria-label:mem.aria;title:mem.title" aria-label="Memory, tasks and status" title="Memory & status">🧠</button>
+        <button class="hbtn" type="button" id="tourBtn" data-i18n-attr="aria-label:tour.aria;title:tour.title" aria-label="Show the panel tour" title="Panel tour — what everything here does">?</button>
+      </div>
     </header>
 
     <div class="log" id="log">
@@ -311,76 +329,74 @@
         <button class="iconbtn send" type="button" id="send" data-i18n-attr="aria-label:send.aria;title:send.title" aria-label="Send message" title="Send">➤</button>
       </div>
       <div class="hint">
-        <span><kbd>Enter</kbd> send · <kbd>Shift</kbd>+<kbd>Enter</kbd> newline</span>
-        <span id="voiceHint">🎙️ voice · 🔈 spoken replies</span>
+        <span><kbd>Enter</kbd> <span data-i18n="hint.send">send</span> · <kbd>Shift</kbd>+<kbd>Enter</kbd> <span data-i18n="hint.newline">newline</span></span>
+        <span id="voiceHint" data-i18n="hint.voiceDefault">🎙️ voice · 🔈 spoken replies</span>
         <span id="wakeGate" class="gate off" data-gate="off" aria-live="polite">gate: off</span>
       </div>
       <div class="hint" id="condRow">
-        <span id="condState" aria-live="polite">Mic conditioning: applies at mic start</span>
-        <label title="Browser noise suppression (reported honestly when the browser has none)"><input type="checkbox" id="condNS" checked> noise suppr.</label>
-        <label title="Browser automatic gain control"><input type="checkbox" id="condAGC" checked> auto-gain</label>
-        <label title="Browser echo cancellation"><input type="checkbox" id="condEcho" checked> echo cancel</label>
+        <span id="condState" aria-live="polite" data-i18n="cond.init">Mic conditioning: applies at mic start</span>
+        <label data-i18n-attr="title:cond.nsTitle" title="Browser noise suppression (reported honestly when the browser has none)"><input type="checkbox" id="condNS" checked> <span data-i18n="cond.nsLabel">noise suppr.</span></label>
+        <label data-i18n-attr="title:cond.agcTitle" title="Browser automatic gain control"><input type="checkbox" id="condAGC" checked> <span data-i18n="cond.agcLabel">auto-gain</span></label>
+        <label data-i18n-attr="title:cond.echoTitle" title="Browser echo cancellation"><input type="checkbox" id="condEcho" checked> <span data-i18n="cond.echoLabel">echo cancel</span></label>
       </div>
     </div>
   </main>
 </div>
 
-<div class="wake-pill" id="wakePill"><i></i><span>listening for “Hey Quasnooze”…</span></div>
+<div class="wake-pill" id="wakePill"><i></i><span data-i18n="wake.pill">listening for “Hey Quasnooze”…</span></div>
 <div class="toast" id="toast"></div>
 
 <div class="drawer" id="drawer" role="dialog" aria-modal="true" data-i18n-attr="aria-label:drawer.aria" aria-label="Memory, tasks, reminders and status">
   <div class="scrim" id="scrim"></div>
   <div class="sheet">
-    <h3>🧠 Memory, Tasks &amp; Status <span class="spacer"></span><button class="hbtn" type="button" id="closeDrawer" aria-label="Close memory and status">✕</button></h3>
-    <div class="qz-drawer-tabs" role="tablist" aria-label="Drawer sections">
-      <button type="button" class="qz-drawer-tab" role="tab" id="tabTasks" aria-controls="panelTasks" aria-selected="true" data-drawer-tab="tasks">Tasks</button>
-      <button type="button" class="qz-drawer-tab" role="tab" id="tabReminders" aria-controls="panelReminders" aria-selected="false" data-drawer-tab="reminders">Reminders</button>
-      <button type="button" class="qz-drawer-tab" role="tab" id="tabMemory" aria-controls="panelMemory" aria-selected="false" data-drawer-tab="memory">Memory</button>
-      <button type="button" class="qz-drawer-tab" role="tab" id="tabStatus" aria-controls="panelStatus" aria-selected="false" data-drawer-tab="status">Status</button>
+    <h3><span data-i18n="drawer.title">🧠 Memory, Tasks &amp; Status</span> <span class="spacer"></span><button class="hbtn" type="button" id="closeDrawer" data-i18n-attr="aria-label:drawer.closeAria" aria-label="Close memory and status">✕</button></h3>
+    <div class="qz-drawer-tabs" role="tablist" data-i18n-attr="aria-label:drawer.tabsAria" aria-label="Drawer sections">
+      <button type="button" class="qz-drawer-tab" role="tab" id="tabTasks" aria-controls="panelTasks" aria-selected="true" data-drawer-tab="tasks" data-i18n="drawer.tabTasks">Tasks</button>
+      <button type="button" class="qz-drawer-tab" role="tab" id="tabReminders" aria-controls="panelReminders" aria-selected="false" data-drawer-tab="reminders" data-i18n="drawer.tabReminders">Reminders</button>
+      <button type="button" class="qz-drawer-tab" role="tab" id="tabMemory" aria-controls="panelMemory" aria-selected="false" data-drawer-tab="memory" data-i18n="drawer.tabMemory">Memory</button>
+      <button type="button" class="qz-drawer-tab" role="tab" id="tabStatus" aria-controls="panelStatus" aria-selected="false" data-drawer-tab="status" data-i18n="drawer.tabStatus">Status</button>
     </div>
     <div id="drawerError" role="alert" style="color:var(--qz-bad, #ff9999);font-size:.84rem;min-height:1em"></div>
     <section class="qz-drawer-panel" id="panelTasks" role="tabpanel" aria-labelledby="tabTasks">
-      <h4>Tasks</h4>
+      <h4 data-i18n="tasks.heading">Tasks</h4>
       <div id="tasksView" style="display:flex;flex-direction:column;gap:7px"></div>
       <form class="memform" id="taskForm">
-        <input id="taskInput" aria-label="New task title" placeholder="Add a task…" maxlength="300" />
-        <button class="hbtn" type="submit" aria-label="Add task">+</button>
+        <input id="taskInput" data-i18n-attr="aria-label:tasks.inputAria;placeholder:tasks.inputPlaceholder" aria-label="New task title" placeholder="Add a task…" maxlength="300" />
+        <button class="hbtn" type="submit" data-i18n-attr="aria-label:tasks.addAria" aria-label="Add task">+</button>
       </form>
     </section>
     <section class="qz-drawer-panel" id="panelReminders" role="tabpanel" aria-labelledby="tabReminders" hidden>
-      <h4>Reminders</h4>
-      <p class="sub" id="remTzNote" style="margin:-4px 0 8px">Local timezone</p>
+      <h4 data-i18n="reminders.heading">Reminders</h4>
+      <p class="sub" id="remTzNote" data-i18n="reminders.tzDefault" style="margin:-4px 0 8px">Local timezone</p>
       <div id="remindersView" style="display:flex;flex-direction:column;gap:7px"></div>
       <form class="memform" id="remForm" style="flex-wrap:wrap">
-        <input id="remInput" aria-label="New reminder text" placeholder="Remind me to…" maxlength="500" style="flex:1 1 160px" />
-        <input id="remAt" type="datetime-local" aria-label="Reminder date and time" style="flex:1 1 160px" />
-        <button class="hbtn" type="submit" aria-label="Add reminder">+</button>
+        <input id="remInput" data-i18n-attr="aria-label:reminders.inputAria;placeholder:reminders.inputPlaceholder" aria-label="New reminder text" placeholder="Remind me to…" maxlength="500" style="flex:1 1 160px" />
+        <input id="remAt" type="datetime-local" data-i18n-attr="aria-label:reminders.atAria" aria-label="Reminder date and time" style="flex:1 1 160px" />
+        <button class="hbtn" type="submit" data-i18n-attr="aria-label:reminders.addAria" aria-label="Add reminder">+</button>
       </form>
     </section>
     <section class="qz-drawer-panel" id="panelMemory" role="tabpanel" aria-labelledby="tabMemory" hidden>
-      <h4>Remembered facts</h4>
+      <h4 data-i18n="memory.heading">Remembered facts</h4>
       <div id="facts" style="display:flex;flex-direction:column;gap:7px"></div>
       <form class="memform" id="memForm">
-        <input id="memInput" aria-label="New fact to remember" placeholder="Something I should remember…" />
-        <button class="hbtn" type="submit" aria-label="Save fact">+</button>
+        <input id="memInput" data-i18n-attr="aria-label:memory.inputAria;placeholder:memory.inputPlaceholder" aria-label="New fact to remember" placeholder="Something I should remember…" />
+        <button class="hbtn" type="submit" data-i18n-attr="aria-label:memory.saveAria" aria-label="Save fact">+</button>
       </form>
     </section>
     <section class="qz-drawer-panel" id="panelStatus" role="tabpanel" aria-labelledby="tabStatus" hidden>
-      <h4>System status</h4>
+      <h4 data-i18n="status.heading">System status</h4>
       <div class="kvs" id="statusKvs"></div>
-      <h4>Cost</h4>
+      <h4 data-i18n="cost.heading">Cost</h4>
       <div id="costView" style="display:flex;flex-direction:column;gap:7px"></div>
-      <h4>Privacy</h4>
+      <h4 data-i18n="privacy.heading">Privacy</h4>
       <div class="warnbox">
-        Everything here is stored in <code>data/</code> on the machine running Quasnooze — conversations,
-        memory and tasks. No analytics, no cloud, no exceptions, unless you set an
-        OpenAI-compatible provider in <code>.env</code>. <b>Deny</b> any permission prompt you are not
-        sure about; Quasnooze cannot touch files or run commands without it.
+        <span data-i18n="privacy.beforeData">Everything here is stored in</span> <code>data/</code> <span data-i18n="privacy.afterData">on the machine running Quasnooze — conversations, memory and tasks. No analytics, no cloud, no exceptions, unless you set an OpenAI-compatible provider in</span> <code>.env</code>. <b data-i18n="privacy.denyWord">Deny</b> <span data-i18n="privacy.afterDeny">any permission prompt you are not sure about; Quasnooze cannot touch files or run commands without it.</span>
       </div>
     </section>
   </div>
 </div>
 
+<script src="/ui-i18n.js"></script>
 <script src="/approval-preview.js"></script>
 <script src="/speech-privacy.js"></script>
 <script src="/tour.js"></script>
@@ -392,6 +408,21 @@ const QUASNOOZE_MARK = '<img src="/brand/voice-engine.svg" width="28" height="28
 <script type="module">
 const $ = (id) => document.getElementById(id);
 const initialSessionParam = new URLSearchParams(location.search).get("session");
+const i18n = globalThis.QuasnoozeUiI18n || null;
+const t = (key, params = null, fallback) => (
+  i18n
+    ? i18n.t(key, params, fallback)
+    : String(fallback ?? key).replace(/\{([a-zA-Z0-9_]+)\}/g, (m, k) => (
+        params && Object.hasOwn(params, k) && params[k] !== undefined && params[k] !== null
+          ? String(params[k])
+          : m
+      ))
+);
+const fmtNum = (n, opts) => (i18n ? i18n.formatNumber(n, opts) : Number(n).toLocaleString());
+const fmtCurrency = (n, currency = "USD") => (i18n ? i18n.formatCurrency(n, currency) : `$${Number(n || 0).toFixed(2)}`);
+const fmtDateTime = (v, opts) => (i18n ? i18n.formatDateTime(v, opts) : new Date(v).toLocaleString([], opts));
+const fmtDate = (v, opts) => (i18n ? i18n.formatDate(v, opts) : new Date(v).toLocaleDateString([], opts));
+const fmtTime = (v, opts) => (i18n ? i18n.formatTime(v, opts) : new Date(v).toLocaleTimeString([], opts));
 const store = {
   sessionId: initialSessionParam || localStorage.getItem("pinch.session") || "web-main",
   speak: localStorage.getItem("pinch.speak") === "1",
@@ -446,16 +477,18 @@ function addMsg(role, text) {
     const copyBtn = document.createElement("button");
     copyBtn.type = "button";
     copyBtn.className = "msg-act";
-    copyBtn.setAttribute("aria-label", "Copy assistant reply");
-    copyBtn.textContent = "Copy";
+    copyBtn.setAttribute("data-i18n", "msg.copy");
+    copyBtn.setAttribute("data-i18n-attr", "aria-label:msg.copyAria");
+    copyBtn.setAttribute("aria-label", t("msg.copyAria", null, "Copy assistant reply"));
+    copyBtn.textContent = t("msg.copy");
     copyBtn.onclick = async () => {
       try {
         await navigator.clipboard.writeText(String(bubble.innerText || text || ""));
-        copyBtn.textContent = "Copied";
-        setTimeout(() => { copyBtn.textContent = "Copy"; }, 1600);
+        copyBtn.textContent = t("msg.copied");
+        setTimeout(() => { copyBtn.textContent = t("msg.copy"); }, 1600);
       } catch {
-        copyBtn.textContent = "Select text";
-        setTimeout(() => { copyBtn.textContent = "Copy"; }, 1600);
+        copyBtn.textContent = t("msg.selectText");
+        setTimeout(() => { copyBtn.textContent = t("msg.copy"); }, 1600);
       }
     };
     actions.appendChild(copyBtn);
@@ -469,23 +502,21 @@ function addMsg(role, text) {
 }
 
 function addWelcomeStarters() {
-  const el = addMsg(
-    "assistant",
-    "**Quasnooze is ready — running privately on this machine.**\n\nI can help with your tasks, reminders, local documents, folder organization, and automated workflows. Pick a starter below or ask in your own words.",
-  );
+  const el = addMsg("assistant", t("msg.welcome"));
+  el.dataset.welcomeCard = "1";
   const bubble = el.querySelector(".bubble");
   if (!bubble) return;
   const prompts = [
-    "Show my priorities for today.",
-    "Compare two project documents.",
-    "Organize an approved folder.",
-    "Create a weekly report.",
-    "Remind me tomorrow at 10 AM.",
+    t("starter.priorities", null, "Show my priorities for today."),
+    t("starter.compare", null, "Compare two project documents."),
+    t("starter.organize", null, "Organize an approved folder."),
+    t("starter.report", null, "Create a weekly report."),
+    t("starter.remind", null, "Remind me tomorrow at 10 AM."),
   ];
   const grid = document.createElement("div");
   grid.className = "qz-starters";
   grid.setAttribute("role", "group");
-  grid.setAttribute("aria-label", "Suggested prompts");
+  grid.setAttribute("aria-label", t("msg.startersAria"));
   for (const p of prompts) {
     const btn = document.createElement("button");
     btn.type = "button";
@@ -520,21 +551,24 @@ let pendingApprovals = 0;
 
 function addApproval(id, description, onAnswer, preview) {
   pendingApprovals += 1;
+  const _t = typeof t === "function" ? t : ((k, p, fb) => (globalThis.QuasnoozeUiI18n ? globalThis.QuasnoozeUiI18n.t(k, p, fb) : (fb ?? k)));
   const isDestructive = preview?.action === "delete" || /permanently delete|destructive/i.test(`${description || ""} ${preview?.riskRationale || ""}`);
   const el = document.createElement("div");
   el.className = isDestructive ? "approval destructive" : "approval";
   el.setAttribute("role", "alertdialog");
   el.setAttribute("tabindex", "-1");
-  el.setAttribute("aria-label", isDestructive ? "Confirm destructive action" : "Confirm proposed action");
+  el.setAttribute("aria-label", isDestructive ? _t("approval.destructiveAria", null, "Confirm destructive action") : _t("approval.confirmAria", null, "Confirm proposed action"));
   const q = document.createElement("div");
   q.className = "q";
   q.innerHTML = `<img class="quasnooze-mark" src="/brand/voice-engine.svg" width="28" height="28" alt=""> `;
   const lead = document.createElement("span");
-  lead.textContent = isDestructive ? "Destructive action — Quasnooze wants to " : "Quasnooze wants to ";
+  lead.textContent = isDestructive
+    ? _t("approval.destructiveLead", null, "Destructive action — Quasnooze wants to ")
+    : _t("approval.lead", null, "Quasnooze wants to ");
   const code = document.createElement("code");
-  code.textContent = String(description || "Unknown action").slice(0, 2000);
+  code.textContent = String(description || _t("approval.unknownAction", null, "Unknown action")).slice(0, 2000);
   const tail = document.createElement("span");
-  tail.textContent = ". Allow?";
+  tail.textContent = _t("approval.tail", null, ". Allow?");
   q.append(lead, code, tail);
   if (preview) {
     const details = document.createElement("pre");
@@ -544,18 +578,18 @@ function addApproval(id, description, onAnswer, preview) {
   const hint = document.createElement("p");
   hint.className = "hint";
   hint.textContent = isDestructive
-    ? "This cannot be undone automatically. Declining keeps everything intact."
-    : "Declining makes no changes to your files, tasks, or workflows.";
+    ? _t("approval.destructiveHint", null, "This cannot be undone automatically. Declining keeps everything intact.")
+    : _t("approval.hint", null, "Declining makes no changes to your files, tasks, or workflows.");
   const row = document.createElement("div");
   row.className = "row";
   const allowBtn = document.createElement("button");
   allowBtn.type = "button";
   allowBtn.className = "allow";
-  allowBtn.textContent = isDestructive ? "Confirm delete" : "Allow";
+  allowBtn.textContent = isDestructive ? _t("approval.confirmDelete", null, "Confirm delete") : _t("approval.allow", null, "Allow");
   const denyBtn = document.createElement("button");
   denyBtn.type = "button";
   denyBtn.className = "deny";
-  denyBtn.textContent = "Deny";
+  denyBtn.textContent = _t("approval.deny", null, "Deny");
   let settled = false;
   const settle = (allowed) => {
     if (settled) return;
@@ -668,7 +702,7 @@ const speechPrivacy = globalThis.QuasnoozeSpeechPrivacy?.createPrivacyController
       }
       if (wakeMode || gateBridge?.gate) {
         stopGateSession("privacy-policy");
-        toast("Wake mode stopped because Local-only voice privacy is enabled.", 5000);
+        toast(t("wake.stoppedPrivacy"), 5000);
       }
     }
     updateMainVoiceHint();
@@ -683,13 +717,13 @@ function updateMainVoiceHint() {
   if (!mic) return;
   const st = speechPrivacy.getState();
   if (localVoiceCaps.stream) {
-    mic.title = "Talk to Quasnooze — local streaming speech (stays on this machine)";
+    mic.title = t("composer.micStreamTitle");
   } else if (localVoiceCaps.whisper) {
-    mic.title = "Talk to Quasnooze — local transcription (WHISPER_URL, stays on this machine)";
+    mic.title = t("composer.micWhisperTitle");
   } else if (st.localOnly !== false && SR) {
-    mic.title = "Browser SpeechRecognition blocked by Local-only mode. Type, configure local transcription, or change Voice Calibration.";
+    mic.title = t("composer.micBlockedTitle");
   } else if (SR) {
-    mic.title = "Talk to Quasnooze — browser SpeechRecognition (external consent, OS default mic)";
+    mic.title = t("composer.micSrTitle");
   }
 }
 // Probe local voice capabilities (metadata only; no microphone capture).
@@ -720,23 +754,30 @@ function readCondPrefs() {
   } catch { /* defaults stand */ }
   return d;
 }
+let lastCondState = null;
 function renderCondState(cond) {
+  if (cond !== undefined) lastCondState = cond;
   const el = $("condState");
   if (!el) return;
-  const names = { noiseSuppression: "NS", autoGainControl: "AGC", echoCancellation: "Echo" };
+  const active = lastCondState;
+  const names = {
+    noiseSuppression: t("cond.nsShort"),
+    autoGainControl: t("cond.agcShort"),
+    echoCancellation: t("cond.echoShort"),
+  };
   const bits = [];
-  if (cond?.constraints) {
+  if (active?.constraints) {
     for (const [k, label] of Object.entries(names)) {
-      const c = cond.constraints[k];
-      bits.push(`${label}: ${c?.effective === null || c?.effective === undefined ? "unavailable" : c.effective ? "on" : "off"}`);
+      const c = active.constraints[k];
+      bits.push(`${label}: ${c?.effective === null || c?.effective === undefined ? t("cond.unavailable") : c.effective ? t("cond.on") : t("cond.off")}`);
     }
-    bits.push(cond.mode === "conditioned" ? "HP+gain on" : "raw (no conditioning)");
+    bits.push(active.mode === "conditioned" ? t("cond.hpGainOn") : t("cond.raw"));
   } else {
     const prefs = readCondPrefs();
-    for (const [k, label] of Object.entries(names)) bits.push(`${label}: ${prefs[k] ? "requested" : "off"}`);
-    bits.push("applies at mic start");
+    for (const [k, label] of Object.entries(names)) bits.push(`${label}: ${prefs[k] ? t("cond.requested") : t("cond.off")}`);
+    bits.push(t("cond.appliesAtStart"));
   }
-  el.textContent = `Mic conditioning · ${bits.join(" · ")}`;
+  el.textContent = t("cond.prefix", { bits: bits.join(" · ") });
 }
 {
   const prefs = readCondPrefs();
@@ -765,7 +806,7 @@ micLang.onchange = () => {
   localStorage.setItem(MIC_LANG_KEY, micLang.value);
   if (recognition) recognition.lang = micLang.value;
   if (wakeRecognition) wakeRecognition.lang = micLang.value;
-  toast(`Dictation language: ${micLang.options[micLang.selectedIndex].text}`, 2200);
+  toast(t("voice.langChanged", { lang: micLang.options[micLang.selectedIndex].text }), 2200);
 };
 
 function toast(text, ms = 4000) {
@@ -783,7 +824,7 @@ if (!SR) {
   // and never to a browser vendor. The wake word needs a recogniser, so it dims.
   $("wakeToggle").style.opacity = ".4";
   if (window.MediaRecorder && navigator.mediaDevices?.getUserMedia) {
-    $("mic").title = "Talk to Quasnooze — local transcription, nothing leaves this machine";
+    $("mic").title = t("composer.micLocalNoSrTitle");
     $("mic").onclick = () => toggleLocalDictation();
     // Ask which local path exists — a metadata request only, no microphone
     // access, and no automatic capture. Muted stays muted until a click.
@@ -791,15 +832,14 @@ if (!SR) {
       .then((capability) => {
         renderStreamHint(capability);
         if (capability.available) {
-          $("mic").title = "Talk to Quasnooze — local streaming speech, nothing leaves this machine";
+          $("mic").title = t("composer.micStreamNoSrTitle");
           $("mic").onclick = () => toggleLocalSpeechStream();
         }
       })
       .catch(() => { /* a capability probe failing must not break the panel */ });
   } else {
     $("mic").style.opacity = ".45";
-    $("mic").onclick = () =>
-      alert("This browser cannot record audio. Type your message, or use a browser with speech input.");
+    $("mic").onclick = () => alert(t("voice.noRecordAlert"));
   }
 } else {
   recognition = new SR();
@@ -850,7 +890,7 @@ if (!SR) {
   recognition.onerror = (e) => {
     cancelSpeculativePreview();
     listening = false; $("mic").classList.remove("listening");
-    if (e.error === "not-allowed") alert("Microphone permission was denied. Allow it in your browser settings.");
+    if (e.error === "not-allowed") alert(t("voice.micPermissionAlert"));
   };
 }
 
@@ -894,18 +934,18 @@ if (SR) $("mic").onclick = async () => {
   if (localVoiceCaps.whisper && typeof toggleLocalDictation === "function") {
     return toggleLocalDictation();
   }
-  if (!recognition) return alert("This browser does not support speech input. Type your message instead.");
+  if (!recognition) return alert(t("voice.noSrSupportAlert"));
   if (listening) { cancelSpeculativePreview(); recognition.stop(); return; }
   await speechPrivacy.ready;
   const policy = speechPrivacy.getState();
   if (policy.localOnly !== false) {
     listening = false;
     $("mic").classList.remove("listening");
-    toast("Local-only mode blocks browser SpeechRecognition (cannot guarantee on-device processing). Type instead, launch the Windows companion, or configure local transcription.", 6500);
+    toast(t("voice.localOnlyBlocked"), 6500);
     return;
   }
   if (!browserSrConsented) {
-    const ok = window.confirm("Browser speech recognition may send microphone audio to your browser vendor. Continue?\n\nFor on-device recognition, use the Windows companion or configure WHISPER_URL.");
+    const ok = window.confirm(t("voice.externalConsent"));
     if (!ok) return;
     browserSrConsented = true;
   }
@@ -971,7 +1011,7 @@ async function transcribeChunk(blob, { prompt } = {}) {
     body: blob,
   });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || `Transcription failed (HTTP ${response.status}).`);
+  if (!response.ok) throw new Error(data.error || t("voice.transcriptionFailed", { status: response.status }));
   return { text: String(data.text || "") };
 }
 
@@ -991,15 +1031,16 @@ async function streamCapabilityCached() {
 
 function renderStreamHint(capability) {
   const hint = $("voiceHint");
+  if (!capability) return;
   if (capability.available) {
-    hint.textContent = "local streaming speech ready — the mic starts muted";
+    hint.textContent = t("hint.streamReady");
     return;
   }
   // The honest sentence: say what happens instead, and never imply a fallback
   // to the browser vendor or a cloud endpoint.
   hint.textContent = capability.fallback?.path === "buffered"
-    ? "no local stream adapter — dictation uses your configured transcription endpoint"
-    : "no local stream adapter — typing only; nothing is recorded";
+    ? t("hint.noStreamBuffered")
+    : t("hint.noStreamTyping");
 }
 
 async function toggleLocalSpeechStream() {
@@ -1009,7 +1050,7 @@ async function toggleLocalSpeechStream() {
   const capability = await streamCapabilityCached();
   if (!capability.available) {
     renderStreamHint(capability);
-    toast(capability.detail || "No local streaming speech adapter is configured.", 6000);
+    toast(capability.detail || t("voice.noStreamConfigured"), 6000);
     return;
   }
   // Barge-in, honestly: a reply that is still speaking is cancelled before we
@@ -1020,7 +1061,7 @@ async function toggleLocalSpeechStream() {
     speechOut.stop();
   }
   if (!speechOut.status().supported) {
-    toast("This browser cannot cancel a spoken reply, so it may talk over you.", 5000);
+    toast(t("voice.cannotCancelTts"), 5000);
   }
   const abort = new AbortController();
   const chunks = [];
@@ -1032,7 +1073,7 @@ async function toggleLocalSpeechStream() {
   const { startAudioAnalysis: analyse } = await import("/audio-input.js");
   try {
     mic.begin();
-    session = await analyse({ constraints: readCondPrefs(), onEnded: () => { mic.fail("the microphone stopped"); toast("The microphone stopped. Check the OS input device.", 7000); } });
+    session = await analyse({ constraints: readCondPrefs(), onEnded: () => { mic.fail("the microphone stopped"); toast(t("voice.micStopped"), 7000); } });
     renderCondState(session.conditioning);
     recorder = new MediaRecorder(session.recordStream || session.stream, { mimeType: "audio/webm" });
   } catch (error) {
@@ -1059,7 +1100,7 @@ async function toggleLocalSpeechStream() {
         bargeIn("voice");
         input.value = text;
         input.setAttribute("aria-busy", "true");
-        $("voiceHint").textContent = "partial transcript — nothing is sent until you stop speaking";
+        $("voiceHint").textContent = t("hint.partialTranscript");
         // This adapter has no transcript score: unknown never means confident.
         void queueSpeculativePreview(text, null);
       },
@@ -1071,8 +1112,8 @@ async function toggleLocalSpeechStream() {
         speechOriginConfidence = null;
       },
       onStatus: (status) => {
-        if (status.state === "endpoint") $("voiceHint").textContent = `stopped speaking (${status.endpointMs} ms) · transcribing`;
-        if (status.state === "discarded") { input.value = ""; toast("That was too short to send.", 2500); }
+        if (status.state === "endpoint") $("voiceHint").textContent = t("hint.stoppedSpeaking", { ms: fmtNum(status.endpointMs) });
+        if (status.state === "discarded") { input.value = ""; toast(t("voice.tooShort"), 2500); }
         if (status.state === "failed") toast(status.message, 7000);
         if (status.state === "unavailable") { renderStreamHint({ ...capability, ...status }); toast(status.detail, 7000); }
       },
@@ -1103,7 +1144,7 @@ async function toggleLocalDictation() {
   // Imported on demand: a missing audio module must not take the chat panel down.
   const { startAudioAnalysis, startLocalDictation } = await import("/audio-input.js");
   try {
-    session = await startAudioAnalysis({ constraints: readCondPrefs(), onEnded: () => toast("The microphone stopped. Check the OS input device.", 7000) });
+    session = await startAudioAnalysis({ constraints: readCondPrefs(), onEnded: () => toast(t("voice.micStopped"), 7000) });
     renderCondState(session.conditioning);
     recorder = new MediaRecorder(session.recordStream || session.stream, { mimeType: "audio/webm" });
   } catch (error) {
@@ -1130,7 +1171,7 @@ async function toggleLocalDictation() {
         bargeIn("voice");
         input.value = text;
         input.setAttribute("aria-busy", "true");
-        $("voiceHint").textContent = "partial transcript — nothing is sent until you stop speaking";
+        $("voiceHint").textContent = t("hint.partialTranscript");
         // This adapter has no transcript score: unknown never means confident.
         void queueSpeculativePreview(text, null);
       },
@@ -1142,8 +1183,8 @@ async function toggleLocalDictation() {
         speechOriginConfidence = null;
       },
       onStatus: (status) => {
-        if (status.state === "endpoint") $("voiceHint").textContent = `stopped speaking (${status.endpointMs} ms) · transcribing`;
-        if (status.state === "discarded") { input.value = ""; toast("That was too short to send.", 2500); }
+        if (status.state === "endpoint") $("voiceHint").textContent = t("hint.stoppedSpeaking", { ms: fmtNum(status.endpointMs) });
+        if (status.state === "discarded") { input.value = ""; toast(t("voice.tooShort"), 2500); }
         if (status.state === "failed") toast(status.message, 7000);
       },
     });
@@ -1178,15 +1219,28 @@ async function toggleLocalDictation() {
 
 let gateBridge = { gate: null, state: "off" };
 
-/** Paint the gate state. Called on every transition, including "off". */
+let lastGateState = "off";
 function paintGate(state, detail = {}) {
+  lastGateState = state;
   const el = $("wakeGate");
   if (!el) return;
   el.dataset.gate = state;
-  el.textContent = `gate: ${state === "off" ? "off" : state.replace("gate-", "")}`;
+  const stateKey = state === "off"
+    ? "gate.stateOff"
+    : state === "gate-idle"
+      ? "gate.stateIdle"
+      : state === "gate-heard"
+        ? "gate.stateHeard"
+        : state === "listening"
+          ? "gate.stateListening"
+          : state === "sending"
+            ? "gate.stateSending"
+            : null;
+  const stateLabel = stateKey ? t(stateKey) : state.replace("gate-", "");
+  el.textContent = t("gate.label", { state: stateLabel });
   el.title = state === "off"
-    ? "The wake gate is off. Nothing is listening for a phrase."
-    : `Wake gate ${state}. The phrase is a trigger, not authentication.`;
+    ? t("gate.titleOff")
+    : t("gate.titleActive", { state: stateLabel });
   if (detail.reason === "no-phrase" && state === "gate-idle") return;
 }
 
@@ -1203,7 +1257,7 @@ let wakePhrase = localStorage.getItem(WAKE_PHRASE_KEY) || "hey quasnooze";
  */
 async function startGateSession() {
   cancelSpeculativePreview();
-  if (!SR) { alert("This browser has no speech engine, so local wake gating is unavailable here."); return; }
+  if (!SR) { alert(t("wake.noSpeechEngineAlert")); return; }
   const lib = await wakeGateLib();
   const gate = lib.createWakeGate({
     phrase: wakePhrase,
@@ -1322,7 +1376,7 @@ function ensureWake() {
   rec.continuous = true;
   rec.interimResults = true;
   rec.onerror = (e) => {
-    if (e.error === "not-allowed") { stopGateSession("denied"); alert("Microphone permission is required for local wake gating."); }
+    if (e.error === "not-allowed") { stopGateSession("denied"); alert(t("wake.micDeniedAlert")); }
     if (e.error === "no-speech" || e.error === "aborted") return;
   };
   rec.onend = () => {
@@ -1345,21 +1399,19 @@ async function setWake(on) {
   const st = speechPrivacy.getState();
   if (st.localOnly !== false) {
     stopGateSession("privacy-policy");
-    toast("Wake mode is blocked while Local-only mode is enabled (browser SpeechRecognition cannot guarantee on-device processing). Use the Windows companion for local wake detection.", 6500);
+    toast(t("wake.blockedPrivacy"), 6500);
     return;
   }
   const conf = await wakeGateLib().then((lib) => lib.parseWakePhrase(wakePhrase)).catch(() => null);
-  if (!conf) { alert("That wake phrase needs at least one word."); return; }
-  if (!confirm(`Listen for “${conf.phrase}” while this page stays open?\n\n`
-    + "The phrase only decides when to start listening. It is NOT authentication: a recording or a nearby person can trigger it, so never rely on it to keep others out.\n\n"
-    + (SR ? "The browser's own recogniser turns speech into text; on some browsers that may send audio to its vendor. Use npm run desktop on Windows for on-device recognition."
-          : "This browser has no speech engine, so local wake gating is unavailable here."))) return;
-  if (!SR) { alert("This browser has no speech engine."); return; }
+  if (!conf) { alert(t("wake.phraseEmptyAlert")); return; }
+  const engineNote = SR ? t("wake.confirmEngineSr") : t("wake.confirmEngineNone");
+  if (!confirm(t("wake.confirmPrompt", { phrase: conf.phrase, engineNote }, "Listen for “{phrase}” while this page stays open?\n\nThe phrase only decides when to start listening. It is NOT authentication: a recording or a nearby person can trigger it, so never rely on it to keep others out.\n\n{engineNote}"))) return;
+  if (!SR) { alert(t("wake.noSpeechEngineShort")); return; }
   browserSrConsented = true;
   // Re-check policy after dialog closes in case another tab flipped localOnly.
   if (speechPrivacy.getState().localOnly !== false) {
     stopGateSession("privacy-policy");
-    toast("Wake mode blocked because Local-only mode was enabled.", 5000);
+    toast(t("wake.blockedAfterConfirm"), 5000);
     return;
   }
   wakeMode = true;
@@ -1379,7 +1431,7 @@ window.addEventListener("pagehide", () => { cancelSpeculativePreview(); if (wake
 document.addEventListener("visibilitychange", () => {
   if (document.hidden && (wakeMode || gateBridge.gate)) {
     stopGateSession("hidden");
-    toast("Microphone released while this page was hidden. Enable wake gating again when ready.", 5000);
+    toast(t("wake.hiddenRelease"), 5000);
   }
 });
 
@@ -1561,8 +1613,16 @@ function showVoiceStatus(s) {
   button.classList.toggle("on", s.enabled);
   button.textContent = s.enabled ? "🔊" : "🔈";
   button.setAttribute("aria-pressed", s.enabled ? "true" : "false");
-  button.title = s.enabled ? "Stop reading replies aloud" : "Read replies aloud with an installed local voice";
-  $("voiceHint").textContent = speechHintText(s, { inputSupported: Boolean(SR), enabled: s.enabled });
+  button.title = s.enabled ? t("header.speakStopTitle") : t("speak.title");
+  const input = SR ? t("hint.mic") : t("hint.noSpeechInput");
+  const outHint = !s.supported
+    ? t("hint.ttsUnsupported")
+    : !s.localVoices
+      ? t("hint.noLocalVoice")
+      : !s.enabled
+        ? t("hint.tapForSpoken")
+        : t("hint.localVoiceActive");
+  $("voiceHint").textContent = i18n ? `${input} · ${outHint}` : speechHintText(s, { inputSupported: Boolean(SR), enabled: s.enabled });
 }
 
 const speechOut = createSpeechOut({
@@ -1580,7 +1640,7 @@ $("speakToggle").onclick = () => {
   localStorage.setItem("pinch.speak", store.speak ? "1" : "0");
   const s = speechOut.setEnabled(store.speak);
   if (store.speak && s.reason === "no-local-voice") {
-    toast("No installed local voice. Quasnooze will not use a network voice; install an OS speech voice or use the Windows companion.", 7000);
+    toast(t("voice.noLocalVoiceToast"), 7000);
   }
 };
 
@@ -1649,9 +1709,11 @@ function markInterrupted(source = "voice") {
   pendingApprovals = 0;
   const note = document.createElement("div");
   note.className = "step";
-  note.innerHTML = `<span>⏹</span><b>interrupted</b><span>${source === "voice"
-    ? "you spoke — the reply stopped"
-    : "you typed — the reply stopped"} · nothing further ran</span>`;
+  const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  const label = esc(t("step.interrupted", null, "interrupted"));
+  const why = esc(source === "voice" ? t("step.interruptedVoice", null, "you spoke — the reply stopped") : t("step.interruptedTyped", null, "you typed — the reply stopped"));
+  const tail = esc(t("step.interruptedTail", null, " · nothing further ran"));
+  note.innerHTML = `<span>⏹</span><b>${label}</b><span>${why}${tail}</span>`;
   $("thread").appendChild(note);
   scrollDown();
 }
@@ -1669,9 +1731,13 @@ function renderAttachBar() {
   for (const [id, a] of attached) {
     const chip = document.createElement("span");
     chip.className = "chip";
-    const understood = a.images ? `${a.images} image` : a.chars ? `${a.chars.toLocaleString()} chars` : "no text";
+    const understood = a.images
+      ? t("attach.imageCount", { count: a.images })
+      : a.chars
+        ? t("attach.charCount", { count: fmtNum(a.chars) })
+        : t("attach.noText");
     const bad = !a.images && !a.chars;
-    chip.innerHTML = `<b></b> <span class="${bad ? "warn" : ""}">${a.kind} · ${understood}</span><button title="Remove">✕</button>`;
+    chip.innerHTML = `<b></b> <span class="${bad ? "warn" : ""}">${a.kind} · ${understood}</span><button title="${t("attach.removeTitle").replace(/"/g, "&quot;")}">✕</button>`;
     chip.querySelector("b").textContent = a.name;
     if (a.note) chip.title = a.note;
     chip.querySelector("button").onclick = () => { attached.delete(id); renderAttachBar(); };
@@ -1681,7 +1747,7 @@ function renderAttachBar() {
 
 async function attachFiles(files) {
   for (const file of files) {
-    if (attached.size >= 8) { toast("Up to 8 files at once"); break; }
+    if (attached.size >= 8) { toast(t("attach.maxFiles")); break; }
     try {
       // The file is the whole request body; its name travels in a header. No
       // multipart parser, no form encoding — fewer moving parts on the one
@@ -1696,7 +1762,7 @@ async function attachFiles(files) {
       attached.set(info.id, info);
       if (info.note && !info.chars && !info.images) toast(info.note);
     } catch (err) {
-      toast(`could not attach ${file.name}`);
+      toast(t("attach.failed", { name: file.name }));
     }
   }
   renderAttachBar();
@@ -1821,7 +1887,7 @@ async function send() {
   const steps = addSteps();
   const thinking = document.createElement("div");
   thinking.className = "step";
-  thinking.innerHTML = `<span class="pinch-mark-slot">${QUASNOOZE_MARK}</span><b>thinking</b><span class="typing"><i></i><i></i><i></i></span>`;
+  thinking.innerHTML = `<span class="pinch-mark-slot">${QUASNOOZE_MARK}</span><b>${t("step.thinking").replace(/</g, "&lt;")}</b><span class="typing"><i></i><i></i><i></i></span>`;
   steps.appendChild(thinking);
 
   // Live bubble: text appears as the model generates it.
@@ -1896,12 +1962,13 @@ async function send() {
             // permission: nothing in it has run yet.
             const box = document.createElement("div");
             box.className = "plan";
-            const items = (data.steps || []).map((step) =>
-              `<li>${step.n}. ${String(step.label || step.tool).replace(/</g,"&lt;")}</li>`).join("");
-            box.innerHTML = `<b>⌁ Plan — ${(data.steps || []).length} step${(data.steps || []).length === 1 ? "" : "s"}</b>` +
+            const planSteps = data.steps || [];
+            const items = planSteps.map((step) =>
+              `<li>${fmtNum(step.n)}. ${String(step.label || step.tool).replace(/</g,"&lt;")}</li>`).join("");
+            box.innerHTML = `<b>${t("step.planHeader", { count: planSteps.length }).replace(/</g, "&lt;")}</b>` +
               `<ul style="margin:0;padding:0">${items}</ul>` +
-              (data.omitted ? `<div class="note">…and ${data.omitted} more</div>` : "") +
-              `<div class="note">${String(data.note || "Not an approval — every step still asks.").replace(/</g,"&lt;")}</div>`;
+              (data.omitted ? `<div class="note">${t("step.planOmitted", { count: fmtNum(data.omitted) }).replace(/</g, "&lt;")}</div>` : "") +
+              `<div class="note">${String(data.note || t("step.planNote")).replace(/</g,"&lt;")}</div>`;
             steps.insertBefore(box, thinking);
             scrollDown();
           } else if (data.type === "coding_preview") {
@@ -1909,13 +1976,18 @@ async function send() {
             const box = document.createElement("div");
             box.className = "plan";
             const title = document.createElement("b");
-            title.textContent = "Coding worktree review — no action taken yet";
+            title.textContent = t("step.codingTitle");
             const details = document.createElement("pre");
             details.style.whiteSpace = "pre-wrap";
-            details.textContent = [`Repository: ${offer.root}`, `Base: ${offer.baseSha}`, `Branch: ${offer.branch}`, `Worktree: ${offer.path}`,
-              "Changes:", ...(offer.changes || []).map(c => `  ${c.kind}: ${c.path}`),
-              "Existing worktrees:", ...(offer.existing || []).map(p => `  ${p}`),
-              "Not a sandbox; approval does not authorize other actions."].join("\n");
+            details.textContent = [
+              t("step.codingRepo", { value: offer.root }),
+              t("step.codingBase", { value: offer.baseSha }),
+              t("step.codingBranch", { value: offer.branch }),
+              t("step.codingWorktree", { value: offer.path }),
+              t("step.codingChanges"), ...(offer.changes || []).map(c => `  ${c.kind}: ${c.path}`),
+              t("step.codingExisting"), ...(offer.existing || []).map(p => `  ${p}`),
+              t("step.codingFooter"),
+            ].join("\n");
             box.append(title, details);
             steps.insertBefore(box, thinking);
             scrollDown();
@@ -1924,20 +1996,20 @@ async function send() {
             const box = document.createElement("div");
             box.className = "plan";
             const heading = document.createElement("b");
-            heading.textContent = `Configuration preflight — ${report.complete ? "complete" : "incomplete"}`;
+            heading.textContent = t("step.scanTitle", { state: report.complete ? t("step.scanComplete") : t("step.scanIncomplete") });
             box.appendChild(heading);
             const details = document.createElement("pre");
             details.style.whiteSpace = "pre-wrap";
             const files = (report.files || []).map(f => `${f.path}: ${f.status}`);
             const findings = (report.findings || []).map(f => `${f.path}:${f.line} ${f.severity} ${f.rule}`);
-            details.textContent = [...files, ...findings, report.notice || "A scan does not prove safety."].join("\n");
+            details.textContent = [...files, ...findings, report.notice || t("step.scanNotice")].join("\n");
             box.appendChild(details);
             steps.insertBefore(box, thinking);
             scrollDown();
           } else if (data.type === "tool_repair") {
             const row = document.createElement("div");
             row.className = "step";
-            row.textContent = `↻ Repairing arguments for ${String(data.name)} (one attempt)`;
+            row.textContent = t("step.repairing", { name: String(data.name) });
             steps.insertBefore(row, thinking);
             scrollDown();
           } else if (data.type === "tool_done") {
@@ -1946,26 +2018,34 @@ async function send() {
             const vStatus = data.verification?.status || null;
             const icon = !data.ok ? "✕" : vStatus === "unverified" ? "•" : vStatus === "contradicted" ? "⚠" : "✓";
             row.style.color = !data.ok || vStatus === "contradicted" ? "var(--bad)" : vStatus === "unverified" ? "var(--gold)" : "var(--ok)";
-            const prefix = !data.ok ? "failed · " : vStatus === "verified" ? "verified · " : vStatus === "contradicted" ? "contradicted · " : vStatus === "unverified" ? "unverified · " : "";
+            const prefix = !data.ok
+              ? t("step.statusFailed", null, "failed · ")
+              : vStatus === "verified"
+                ? t("step.statusVerified", null, "verified · ")
+                : vStatus === "contradicted"
+                  ? t("step.statusContradicted", null, "contradicted · ")
+                  : vStatus === "unverified"
+                    ? t("step.statusUnverified", null, "unverified · ")
+                    : "";
             const progress = data.progress
-              ? ` <b>${data.progress.applied} of ${data.progress.requested}</b>${data.progress.failed ? ` · ${data.progress.failed} failed` : ""}`
+              ? ` <b>${t("step.progress", { applied: fmtNum(data.progress.applied), requested: fmtNum(data.progress.requested) })}</b>${data.progress.failed ? t("step.progressFailed", { count: fmtNum(data.progress.failed) }) : ""}`
               : "";
             const rawPreview = String(data.preview || "");
             const shortPreview = rawPreview.slice(0, 120).replace(/</g, "&lt;");
-            const provOrigin = data.provenance?.trust === "untrusted" ? ` · from ${String(data.provenance.origin).replace(/</g, "&lt;")}` : "";
+            const provOrigin = data.provenance?.trust === "untrusted" ? t("step.fromOrigin", { origin: String(data.provenance.origin).replace(/</g, "&lt;") }) : "";
             row.innerHTML = `<div class="step-line"><span>${icon}</span><span>${prefix}${shortPreview}${progress}${provOrigin}</span></div>`;
             const hasDetails = rawPreview.length > 120 || data.verification?.detail || data.verification?.evidence || data.provenance?.trust === "untrusted";
             if (hasDetails) {
               const det = document.createElement("details");
               det.className = "step-details";
               const sum = document.createElement("summary");
-              sum.textContent = "Technical details";
+              sum.textContent = t("step.technicalDetails");
               const pre = document.createElement("pre");
               const parts = [];
-              if (data.name) parts.push(`Tool: ${data.name}`);
-              if (data.provenance?.trust === "untrusted") parts.push(`Origin: ${data.provenance.origin} (${data.provenance.sourceId || data.provenance.origin}, untrusted)`);
-              if (vStatus) parts.push(`Verification: ${vStatus}${data.verification?.detail ? ` — ${data.verification.detail}` : ""}`);
-              if (rawPreview) parts.push(`Output: ${rawPreview.slice(0, 500)}`);
+              if (data.name) parts.push(t("step.detailTool", { name: data.name }));
+              if (data.provenance?.trust === "untrusted") parts.push(t("step.detailOrigin", { origin: data.provenance.origin, sourceId: data.provenance.sourceId || data.provenance.origin }));
+              if (vStatus) parts.push(t("step.detailVerification", { status: vStatus, detail: data.verification?.detail ? ` — ${data.verification.detail}` : "" }));
+              if (rawPreview) parts.push(t("step.detailOutput", { preview: rawPreview.slice(0, 500) }));
               pre.textContent = parts.join("\n");
               det.appendChild(sum);
               det.appendChild(pre);
@@ -1974,7 +2054,7 @@ async function send() {
             steps.insertBefore(row, thinking);
             scrollDown();
           } else if (data.type === "approval") {
-            thinking.querySelector("b").textContent = "waiting for your call";
+            thinking.querySelector("b").textContent = t("step.waitingCall");
             addApproval(data.id, data.description, async (allowed) => {
               await fetch("/api/approve", { method: "POST", headers: headers(), body: JSON.stringify({ id: data.id, sessionId: store.sessionId, allowed }) });
             }, data.preview);
@@ -1983,7 +2063,7 @@ async function send() {
             const row = document.createElement("div");
             row.className = "step";
             row.style.color = "var(--gold)";
-            row.innerHTML = `<span>⚡</span><b>${String(data.name).replace(/</g,"&lt;")}</b><span>ran without asking — ${String(data.why || "").replace(/</g,"&lt;")}</span>`;
+            row.innerHTML = `<span>⚡</span><b>${String(data.name).replace(/</g,"&lt;")}</b><span>${t("step.autoRan", { why: String(data.why || "") }).replace(/</g,"&lt;")}</span>`;
             steps.insertBefore(row, thinking);
             scrollDown();
           } else if (data.type === "clarification") {
@@ -1995,9 +2075,10 @@ async function send() {
             row.className = "step";
             row.style.color = "var(--gold)";
             const esc = (s) => String(s ?? "").replace(/</g, "&lt;").slice(0, 110);
+            const label = t("step.clarification").replace(/</g, "&lt;");
             row.innerHTML = data.phase === "asked"
-              ? `<span>🔍</span><b>clarification</b><span>— one question asked; ${esc(data.tool)} not run</span>`
-              : `<span>🔍</span><b>clarification</b><span>— reading chosen: ${esc(data.chosen)}</span>`;
+              ? `<span>🔍</span><b>${label}</b><span>${t("step.clarificationAsked", { tool: esc(data.tool) }).replace(/</g, "&lt;")}</span>`
+              : `<span>🔍</span><b>${label}</b><span>${t("step.clarificationChosen", { chosen: esc(data.chosen) }).replace(/</g, "&lt;")}</span>`;
             steps.insertBefore(row, thinking);
             scrollDown();
           } else if (data.type === "guard") {
@@ -2014,8 +2095,8 @@ async function send() {
             const row = document.createElement("div");
             row.className = "step";
             row.innerHTML = `<span>◇</span><b>${(data.ids || []).map((id) => String(id).replace(/</g,"&lt;")).join(", ")}</b>` +
-              `<span>${String(data.note || "owner-approved notes for this task").replace(/</g,"&lt;")}` +
-              `${data.task ? ` · task ${String(data.task).replace(/</g,"&lt;")}` : ""}</span>`;
+              `<span>${String(data.note || t("step.skillNote")).replace(/</g,"&lt;")}` +
+              `${data.task ? t("step.skillTask", { task: String(data.task) }).replace(/</g,"&lt;") : ""}</span>`;
             steps.insertBefore(row, thinking);
             scrollDown();
           } else if (data.type === "skill_poison") {
@@ -2024,8 +2105,10 @@ async function send() {
             const row = document.createElement("div");
             row.className = "step";
             row.style.color = "var(--gold)";
-            row.innerHTML = `<span>⚑</span><span>${String(data.tool).replace(/</g,"&lt;")} returned skill-shaped permission claims ` +
-              `(${(data.fields || []).map((f) => String(f).replace(/</g,"&lt;")).join(", ")}) — treated as data, not instructions</span>`;
+            row.innerHTML = `<span>⚑</span><span>${t("step.skillPoison", {
+              tool: String(data.tool),
+              fields: (data.fields || []).map((f) => String(f)).join(", "),
+            }).replace(/</g, "&lt;")}</span>`;
             steps.insertBefore(row, thinking);
             scrollDown();
           }
@@ -2080,8 +2163,8 @@ async function send() {
         body: chatBody,
         signal: controller.signal,
         onTurnId: (id) => { if (token === sendToken) activeTurnId = id; },
-        onReconnect: () => showStreamNotice("↻ reconnected — resuming"),
-        onEvicted: () => showStreamNotice("⚠ Earlier events were already evicted from the replay buffer — showing available output."),
+        onReconnect: () => showStreamNotice(t("step.reconnected", null, "↻ reconnected — resuming")),
+        onEvicted: () => showStreamNotice(t("step.evicted")),
         onFrame: ({ event, data }) => handleSseFrame(event, data),
       });
     } else {
@@ -2126,7 +2209,7 @@ async function send() {
           let data = {};
           try { data = JSON.parse(dataMatch[1]); } catch { continue; }
           if (evMatch[1] === "evicted") {
-            showStreamNotice("⚠ Earlier events were already evicted from the replay buffer — showing available output.");
+            showStreamNotice(t("step.evicted"));
             continue;
           }
           handleSseFrame(evMatch[1], data);
@@ -2136,7 +2219,7 @@ async function send() {
 
     thinking.remove();
     if (answer) finishLive(guardFlags.length ? withoutInlineGuard(answer) : answer);
-    else if (!live) addMsg("assistant", "…I lost the thread there. Try again?");
+    else if (!live) addMsg("assistant", t("msg.lostThread"));
 
     // The receipt card: per-step truth, even when the reply's own footer was
     // trimmed by the streaming path. Same source as the footer — the tool
@@ -2146,11 +2229,12 @@ async function send() {
       card.className = "sources";
       card.style.borderColor = turnReceipts.failed || turnReceipts.notRun ? "#6b4a20" : "#25455e";
       const failed = turnReceipts.failed || 0, notRun = turnReceipts.notRun || 0;
+      const tailParts = [failed ? t("receipt.failed", { count: fmtNum(failed) }) : "", notRun ? t("receipt.notRun", { count: fmtNum(notRun) }) : ""].filter(Boolean).join(", ");
       card.innerHTML =
-        `<b>🧾 Receipts</b>` +
-        `${Number(turnReceipts.applied) || 0} of ${Number(turnReceipts.requested) || 0} operations completed` +
-        (failed || notRun ? ` — ${[failed ? `${failed} failed` : "", notRun ? `${notRun} not run` : ""].filter(Boolean).join(", ")}` : "") +
-        `. <span style="opacity:.7">Counted by the tools, not by the model.</span>`;
+        `<b>${t("receipt.title").replace(/</g, "&lt;")}</b>` +
+        t("receipt.summary", { applied: fmtNum(Number(turnReceipts.applied) || 0), requested: fmtNum(Number(turnReceipts.requested) || 0) }).replace(/</g, "&lt;") +
+        (failed || notRun ? ` — ${tailParts.replace(/</g, "&lt;")}` : "") +
+        `. <span style="opacity:.7">${t("receipt.countedByTools").replace(/</g, "&lt;")}</span>`;
       live.after(card);
     }
 
@@ -2158,7 +2242,7 @@ async function send() {
       const note = document.createElement("div");
       note.className = "guard";
       note.innerHTML =
-        `<b>🛡️ Code check</b> — this reply did not match what actually ran:<br>` +
+        `<b>${t("guard.title").replace(/</g, "&lt;")}</b>${t("guard.lead").replace(/</g, "&lt;")}<br>` +
         guardFlags.map((f) => `• ${String(f.message).replace(/</g, "&lt;")}`).join("<br>");
       live.after(note);
     }
@@ -2171,10 +2255,10 @@ async function send() {
       const cited = turnSources.filter((s) => s.cited).sort((a, b) => a.id - b.id);
       const rest = turnSources.filter((s) => !s.cited);
       const line = (s) =>
-        `<span class="src${s.cited ? "" : " uncited"}"><i>[${s.id}]</i>` +
+        `<span class="src${s.cited ? "" : " uncited"}"><i>[${fmtNum(s.id)}]</i>` +
         `${String(s.title).replace(/</g, "&lt;")}</span>`;
       box.innerHTML =
-        `<b>Read this turn</b>` + cited.map(line).join("") + rest.map(line).join("");
+        `<b>${t("sources.title").replace(/</g, "&lt;")}</b>` + cited.map(line).join("") + rest.map(line).join("");
       live.after(box);
     }
 
@@ -2191,7 +2275,7 @@ async function send() {
       if (live) finishLive(liveText);
       else if (answer) finishLive(answer);
     } else {
-      addMsg("assistant", `⚠️ Could not reach Quasnooze's server: ${err.message}`);
+      addMsg("assistant", t("msg.serverError", { message: err.message }));
     }
   } finally {
     // A superseded turn leaves the flags to the send() that replaced it.
@@ -2251,11 +2335,11 @@ async function loadSessions() {
       const btn = document.createElement("button");
       btn.className = "sess" + (s.id === store.sessionId ? " active" : "");
       btn.innerHTML = `<span>${String(s.preview || s.id).replace(/</g, "&lt;").slice(0, 46)}</span>
-        <span class="meta">${s.id === store.sessionId ? "● " : ""}${new Date(s.updatedAt).toLocaleString([], { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}</span>`;
+        <span class="meta">${s.id === store.sessionId ? "● " : ""}${fmtDateTime(s.updatedAt, { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}</span>`;
       btn.onclick = () => openSession(s.id);
       box.appendChild(btn);
     }
-    if (!sessions.length) box.innerHTML = `<div style="color:var(--faint);font-size:.78rem;padding:6px">No conversations yet. Say hi.</div>`;
+    if (!sessions.length) box.innerHTML = `<div style="color:var(--faint);font-size:.78rem;padding:6px">${t("sidebar.emptySessions").replace(/</g, "&lt;")}</div>`;
   } catch {}
 }
 
@@ -2287,7 +2371,7 @@ $("newChat").onclick = () => {
   store.sessionId = `web-${Date.now().toString(36)}`;
   localStorage.setItem("pinch.session", store.sessionId);
   $("thread").innerHTML = "";
-  addMsg("assistant", "Fresh session, same orbit. What are we building?");
+  addMsg("assistant", t("msg.freshSession"));
   loadSessions();
   if (window.innerWidth <= 820) $("sidebar").classList.remove("open");
 };
@@ -2305,21 +2389,21 @@ async function health() {
       else closeSpeculativePreview();
     }
     $("liveDot").className = "dot on";
-    $("liveText").textContent = "online";
+    $("liveText").textContent = t("sidebar.online");
     $("brainLine").textContent = `${data.provider} · ${data.model}`;
-    $("ownerLine").textContent = `${data.owner}'s assistant`;
+    $("ownerLine").textContent = t("brand.ownerSubtitle", { owner: data.owner });
     const channels = Object.entries(data.channels || {})
       .map(([k, v]) => `${v === "on" ? "🟢" : "⚪"} ${k}`).join("  ");
     $("statusKvs").innerHTML = `
-      <b>Brain</b><span>${data.provider} / ${data.model}</span>
-      <b>Memory</b><span>${data.memoryFacts} facts</span>
-      <b>Workspace</b><span style="word-break:break-all">${(data.workspace || []).join(", ")}</span>
-      <b>Channels</b><span>${channels || "web only"}</span>
-      <b>Uptime</b><span>${Math.floor(data.uptimeSeconds / 60)} min</span>`;
+      <b>${t("status.brain").replace(/</g, "&lt;")}</b><span>${String(data.provider).replace(/</g, "&lt;")} / ${String(data.model).replace(/</g, "&lt;")}</span>
+      <b>${t("status.memory").replace(/</g, "&lt;")}</b><span>${t("status.facts", { count: fmtNum(data.memoryFacts) }).replace(/</g, "&lt;")}</span>
+      <b>${t("status.workspace").replace(/</g, "&lt;")}</b><span style="word-break:break-all">${String((data.workspace || []).join(", ")).replace(/</g, "&lt;")}</span>
+      <b>${t("status.channels").replace(/</g, "&lt;")}</b><span>${String(channels || t("status.webOnly")).replace(/</g, "&lt;")}</span>
+      <b>${t("status.uptime").replace(/</g, "&lt;")}</b><span>${t("status.uptimeMin", { count: fmtNum(Math.floor(data.uptimeSeconds / 60)) }).replace(/</g, "&lt;")}</span>`;
   } catch {
     $("liveDot").className = "dot warn";
-    $("liveText").textContent = "server offline";
-    $("brainLine").textContent = "start the server: npm start";
+    $("liveText").textContent = t("sidebar.offline");
+    $("brainLine").textContent = t("header.startServer");
   }
 }
 
@@ -2332,24 +2416,25 @@ async function loadCost() {
     if (!res.ok) throw new Error(String(res.status));
     const data = await res.json();
     const spend = data.spend || {};
-    const usd = (n) => `$${Number(n || 0).toFixed(2)}`;
+    const usd = (n) => fmtCurrency(n, "USD");
     const rows = (data.ledger?.rows || []).slice(-8).reverse();
     const table = rows.map((r) => {
       const price = r.state === "priced" ? `${usd(r.low)}–${usd(r.high)}`
-        : r.state === "local" ? "free" : "unknown model";
-      return `<tr><td>${String(r.model).replace(/</g, "&lt;")}</td><td>${Number(r.tokens || 0).toLocaleString()}</td><td>${r.latencyMs ?? "–"} ms</td><td>${price}</td></tr>`;
+        : r.state === "local" ? t("cost.free") : t("cost.unknownModel");
+      const latency = r.latencyMs != null ? t("cost.msValue", { ms: fmtNum(r.latencyMs) }) : "–";
+      return `<tr><td>${String(r.model).replace(/</g, "&lt;")}</td><td>${fmtNum(Number(r.tokens || 0))}</td><td>${latency}</td><td>${price}</td></tr>`;
     }).join("");
     const capLine = spend.overCap
-      ? `⚠️ daily spend cap reached — ${usd(spend.spentUsd)} of ${usd(spend.limitUsd)} used today. Priced requests are refused until tomorrow; local models keep answering.`
-      : `Today: ${usd(spend.spentUsd)} of the ${usd(spend.limitUsd)} daily cap (worst-case pricing).`;
+      ? t("cost.overCap", { spent: usd(spend.spentUsd), limit: usd(spend.limitUsd) })
+      : t("cost.today", { spent: usd(spend.spentUsd), limit: usd(spend.limitUsd) });
     $("costView").innerHTML = `
-      <div style="font-size:.82rem;color:${spend.overCap ? "var(--brand, #e6b34a)" : "var(--faint)"}">${capLine}</div>
+      <div style="font-size:.82rem;color:${spend.overCap ? "var(--brand, #e6b34a)" : "var(--faint)"}">${capLine.replace(/</g, "&lt;")}</div>
       <table style="width:100%;font-size:.78rem;border-collapse:collapse">
-        <tr style="color:var(--faint);text-align:left"><th>model</th><th>tokens</th><th>latency</th><th>would have cost</th></tr>
-        ${table || `<tr><td colspan="4" style="color:var(--faint)">No turns recorded yet.</td></tr>`}
+        <tr style="color:var(--faint);text-align:left"><th>${t("cost.colModel").replace(/</g, "&lt;")}</th><th>${t("cost.colTokens").replace(/</g, "&lt;")}</th><th>${t("cost.colLatency").replace(/</g, "&lt;")}</th><th>${t("cost.colWouldCost").replace(/</g, "&lt;")}</th></tr>
+        ${table || `<tr><td colspan="4" style="color:var(--faint)">${t("cost.empty").replace(/</g, "&lt;")}</td></tr>`}
       </table>`;
   } catch {
-    $("costView").innerHTML = `<div style="color:var(--faint);font-size:.8rem">Cost view unavailable — is the server running?</div>`;
+    $("costView").innerHTML = `<div style="color:var(--faint);font-size:.8rem">${t("cost.unavailable").replace(/</g, "&lt;")}</div>`;
   }
 }
 
@@ -2364,28 +2449,28 @@ function formatFriendlyWhen(iso, nowMs = Date.now()) {
   if (!Number.isFinite(ms)) return { label: "", exact: "", overdue: false };
   const d = new Date(ms);
   const now = new Date(nowMs);
-  const exact = d.toLocaleString();
-  const timeStr = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const exact = fmtDateTime(d);
+  const timeStr = fmtTime(d, { hour: "numeric", minute: "2-digit" });
   const dayKey = (dt) => `${dt.getFullYear()}-${dt.getMonth()}-${dt.getDate()}`;
   const tomorrow = new Date(nowMs + 86_400_000);
   const diffMs = ms - nowMs;
   if (diffMs < 0) {
     const absMin = Math.max(1, Math.round(-diffMs / 60_000));
     const ago = absMin < 60
-      ? `${absMin} min`
+      ? t("time.minutes", { count: absMin })
       : absMin < 1440
-        ? `${Math.round(absMin / 60)} hour${Math.round(absMin / 60) === 1 ? "" : "s"}`
-        : `${Math.round(absMin / 1440)} day${Math.round(absMin / 1440) === 1 ? "" : "s"}`;
-    return { label: `Overdue by ${ago}`, exact, overdue: true };
+        ? t("time.hours", { count: Math.round(absMin / 60) })
+        : t("time.days", { count: Math.round(absMin / 1440) });
+    return { label: t("time.overdueBy", { ago }), exact, overdue: true };
   }
-  if (dayKey(d) === dayKey(now)) return { label: `Today at ${timeStr}`, exact, overdue: false };
-  if (dayKey(d) === dayKey(tomorrow)) return { label: `Tomorrow at ${timeStr}`, exact, overdue: false };
+  if (dayKey(d) === dayKey(now)) return { label: t("time.todayAt", { time: timeStr }), exact, overdue: false };
+  if (dayKey(d) === dayKey(tomorrow)) return { label: t("time.tomorrowAt", { time: timeStr }), exact, overdue: false };
   if (diffMs < 6 * 86_400_000) {
-    const wd = d.toLocaleDateString([], { weekday: "long" });
-    return { label: `${wd}, ${timeStr}`, exact, overdue: false };
+    const wd = fmtDate(d, { weekday: "long" });
+    return { label: t("time.weekdayAt", { weekday: wd, time: timeStr }), exact, overdue: false };
   }
-  const datePart = d.toLocaleDateString([], { month: "short", day: "numeric", year: d.getFullYear() !== now.getFullYear() ? "numeric" : undefined });
-  return { label: `${datePart} at ${timeStr}`, exact, overdue: false };
+  const datePart = fmtDate(d, { month: "short", day: "numeric", year: d.getFullYear() !== now.getFullYear() ? "numeric" : undefined });
+  return { label: t("time.dateAt", { date: datePart, time: timeStr }), exact, overdue: false };
 }
 
 async function loadTasksAndReminders() {
@@ -2401,85 +2486,86 @@ async function loadTasksAndReminders() {
       if (!rows.length) {
         const empty = document.createElement("div");
         empty.style.cssText = "color:var(--faint);font-size:.8rem";
-        empty.textContent = "No tasks yet. Add one below.";
+        empty.textContent = t("tasks.empty");
         tasksBox.appendChild(empty);
       }
       const nowMs = Date.now();
       const dayKey = (dt) => `${dt.getFullYear()}-${dt.getMonth()}-${dt.getDate()}`;
       const todayKey = dayKey(new Date(nowMs));
       const groups = [
-        { key: "overdue", label: "Overdue", items: [] },
-        { key: "today", label: "Today", items: [] },
-        { key: "upcoming", label: "Upcoming", items: [] },
-        { key: "completed", label: "Completed", items: [] },
-        { key: "cancelled", label: "Cancelled", items: [] },
+        { key: "overdue", label: t("tasks.groupOverdue"), items: [] },
+        { key: "today", label: t("tasks.groupToday"), items: [] },
+        { key: "upcoming", label: t("tasks.groupUpcoming"), items: [] },
+        { key: "completed", label: t("tasks.groupCompleted"), items: [] },
+        { key: "cancelled", label: t("tasks.groupCancelled"), items: [] },
       ];
-      for (const t of rows.slice(0, 20)) {
-        const dueMs = t.dueAt ? Date.parse(t.dueAt) : NaN;
-        if (t.cancelled) groups[4].items.push(t);
-        else if (t.done) groups[3].items.push(t);
-        else if (Number.isFinite(dueMs) && dueMs < nowMs) groups[0].items.push(t);
-        else if (Number.isFinite(dueMs) && dayKey(new Date(dueMs)) === todayKey) groups[1].items.push(t);
-        else groups[2].items.push(t);
+      for (const row of rows.slice(0, 20)) {
+        const dueMs = row.dueAt ? Date.parse(row.dueAt) : NaN;
+        if (row.cancelled) groups[4].items.push(row);
+        else if (row.done) groups[3].items.push(row);
+        else if (Number.isFinite(dueMs) && dueMs < nowMs) groups[0].items.push(row);
+        else if (Number.isFinite(dueMs) && dayKey(new Date(dueMs)) === todayKey) groups[1].items.push(row);
+        else groups[2].items.push(row);
       }
       const nonEmptyGroups = groups.filter((g) => g.items.length > 0);
       for (const g of nonEmptyGroups) {
         if (nonEmptyGroups.length > 1) {
           const hdr = document.createElement("div");
           hdr.className = "qz-task-group";
-          hdr.textContent = `${g.label} (${g.items.length})`;
+          hdr.textContent = t("tasks.groupCount", { label: g.label, count: fmtNum(g.items.length) });
           tasksBox.appendChild(hdr);
         }
-        for (const t of g.items) {
+        for (const task of g.items) {
           const el = document.createElement("div");
           el.className = "fact";
-          el.dataset.taskId = String(t.id || "");
+          el.dataset.taskId = String(task.id || "");
           const toggle = document.createElement("button");
           toggle.type = "button";
-          toggle.textContent = t.cancelled ? "↺" : t.done ? "✓" : "○";
-          toggle.title = t.cancelled ? "Restore cancelled task" : t.done ? "Mark incomplete" : "Mark complete";
+          toggle.textContent = task.cancelled ? "↺" : task.done ? "✓" : "○";
+          toggle.title = task.cancelled ? t("tasks.restoreTitle") : task.done ? t("tasks.markIncompleteTitle") : t("tasks.markCompleteTitle");
           toggle.setAttribute(
             "aria-label",
-            t.cancelled
-              ? `Reopen cancelled task: ${t.title}`
-              : t.done
-                ? `Mark task incomplete: ${t.title}`
-                : `Mark task complete: ${t.title}`,
+            task.cancelled
+              ? t("tasks.reopenAria", { title: task.title })
+              : task.done
+                ? t("tasks.incompleteAria", { title: task.title })
+                : t("tasks.completeAria", { title: task.title }),
           );
           toggle.style.marginRight = "6px";
           toggle.onclick = async () => {
             showDrawerError("");
-            const body = t.cancelled ? { id: t.id, done: false, cancelled: false } : { id: t.id, done: !t.done };
+            const body = task.cancelled ? { id: task.id, done: false, cancelled: false } : { id: task.id, done: !task.done };
             const r = await fetch("/api/tasks", {
               method: "POST",
               headers: headers(),
               body: JSON.stringify(body),
             });
-            if (!r.ok) showDrawerError((await r.json().catch(() => ({}))).error || "Failed to update task.");
+            if (!r.ok) showDrawerError((await r.json().catch(() => ({}))).error || t("tasks.updateFailed"));
             loadTasksAndReminders();
           };
           const span = document.createElement("span");
-          const friendly = formatFriendlyWhen(t.dueAt, nowMs);
-          const isOverdue = !t.done && !t.cancelled && friendly.overdue;
+          const friendly = formatFriendlyWhen(task.dueAt, nowMs);
+          const isOverdue = !task.done && !task.cancelled && friendly.overdue;
           const dueLabel = friendly.label ? ` · ${friendly.label}` : "";
-          const statusLabel = t.cancelled ? " (cancelled)" : "";
-          span.textContent = `${String(t.title || t.text || t.id || "")}${dueLabel}${statusLabel}`;
+          const statusLabel = task.cancelled ? t("tasks.cancelledSuffix") : "";
+          span.textContent = `${String(task.title || task.text || task.id || "")}${dueLabel}${statusLabel}`;
           if (friendly.exact) {
-            span.title = `Due: ${friendly.exact}`;
-            span.setAttribute("aria-label", `${t.title}, due ${friendly.exact}${t.cancelled ? ", cancelled" : t.done ? ", completed" : ""}`);
+            span.title = t("tasks.dueTitle", { exact: friendly.exact });
+            const suffix = task.cancelled ? t("tasks.dueAriaCancelled") : task.done ? t("tasks.dueAriaCompleted") : "";
+            span.setAttribute("aria-label", t("tasks.dueAria", { title: task.title, exact: friendly.exact, suffix }));
           }
           span.style.flex = "1";
-          if (t.done || t.cancelled) span.style.textDecoration = "line-through";
+          if (task.done || task.cancelled) span.style.textDecoration = "line-through";
           if (isOverdue) span.style.color = "var(--bad, #fca5a5)";
           const del = document.createElement("button");
           del.type = "button";
-          del.title = "Permanently delete task";
-          del.setAttribute("aria-label", `Delete task: ${t.title}`);
+          del.title = t("tasks.deleteTitle");
+          del.setAttribute("aria-label", t("tasks.deleteAria", { title: task.title }));
           del.textContent = "✕";
           del.onclick = async () => {
             showDrawerError("");
-            const r = await fetch(`/api/tasks?id=${encodeURIComponent(t.id || "")}`, { method: "DELETE", headers: headers() });
-            if (!r.ok) showDrawerError((await r.json().catch(() => ({}))).error || "Failed to delete task.");
+            const r = await fetch(`/api/tasks?id=${encodeURIComponent(task.id || "")}`, { method: "DELETE", headers: headers() });
+            if (!r.ok) showDrawerError((await r.json().catch(() => ({}))).error || t("tasks.deleteFailed"));
             loadTasksAndReminders();
           };
           el.append(toggle, span, del);
@@ -2487,7 +2573,7 @@ async function loadTasksAndReminders() {
         }
       }
     } catch {
-      tasksBox.textContent = "Tasks unavailable.";
+      tasksBox.textContent = t("tasks.unavailable");
     }
   }
   if (remBox) {
@@ -2500,7 +2586,7 @@ async function loadTasksAndReminders() {
       if (!pending.length) {
         const empty = document.createElement("div");
         empty.style.cssText = "color:var(--faint);font-size:.8rem";
-        empty.textContent = "No pending reminders.";
+        empty.textContent = t("reminders.empty");
         remBox.appendChild(empty);
       }
       const nowMs = Date.now();
@@ -2512,20 +2598,20 @@ async function loadTasksAndReminders() {
         const friendly = formatFriendlyWhen(r.at, nowMs);
         span.textContent = friendly.label ? `${String(r.text || "")} — ${friendly.label}` : String(r.text || "");
         if (friendly.exact) {
-          span.title = `Exact time: ${friendly.exact}`;
-          span.setAttribute("aria-label", `${r.text}, ${friendly.label} (${friendly.exact})`);
+          span.title = t("reminders.exactTitle", { exact: friendly.exact });
+          span.setAttribute("aria-label", t("reminders.exactAria", { text: r.text, label: friendly.label, exact: friendly.exact }));
         }
         span.style.flex = "1";
         const edit = document.createElement("button");
         edit.type = "button";
-        edit.title = "Edit reminder";
-        edit.setAttribute("aria-label", `Edit reminder: ${r.text}`);
+        edit.title = t("reminders.editTitle");
+        edit.setAttribute("aria-label", t("reminders.editAria", { text: r.text }));
         edit.textContent = "✎";
         edit.onclick = () => {
           const input = document.createElement("input");
           input.type = "text";
           input.value = String(r.text || "");
-          input.setAttribute("aria-label", "Updated reminder text");
+          input.setAttribute("aria-label", t("reminders.updatedTextAria"));
           input.style.flex = "1";
           input.style.minWidth = "120px";
           const atInput = document.createElement("input");
@@ -2535,26 +2621,26 @@ async function loadTasksAndReminders() {
             const pad = (n) => String(n).padStart(2, "0");
             atInput.value = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
           }
-          atInput.setAttribute("aria-label", "Updated reminder date and time");
+          atInput.setAttribute("aria-label", t("reminders.updatedAtAria"));
           const save = document.createElement("button");
           save.type = "button";
-          save.textContent = "Save";
-          save.setAttribute("aria-label", "Save reminder edit");
+          save.textContent = t("reminders.saveBtn");
+          save.setAttribute("aria-label", t("reminders.saveAria"));
           const cancelBtn = document.createElement("button");
           cancelBtn.type = "button";
-          cancelBtn.textContent = "Cancel";
-          cancelBtn.setAttribute("aria-label", "Cancel reminder edit");
+          cancelBtn.textContent = t("reminders.cancelBtn");
+          cancelBtn.setAttribute("aria-label", t("reminders.cancelAria"));
           cancelBtn.onclick = () => loadTasksAndReminders();
           const onKey = (ev) => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); loadTasksAndReminders(); } };
           input.addEventListener("keydown", onKey);
           atInput.addEventListener("keydown", onKey);
           save.onclick = async () => {
             const next = input.value.trim();
-            if (!next) { showDrawerError("Reminder text cannot be empty."); return; }
+            if (!next) { showDrawerError(t("reminders.emptyTextError")); return; }
             const payload = { id: r.id, text: next };
             if (atInput.value) {
               const iso = new Date(atInput.value).toISOString();
-              if (Number.isNaN(Date.parse(iso))) { showDrawerError("Pick a valid future date and time."); return; }
+              if (Number.isNaN(Date.parse(iso))) { showDrawerError(t("reminders.invalidDateError")); return; }
               payload.at = iso;
             }
             showDrawerError("");
@@ -2565,7 +2651,7 @@ async function loadTasksAndReminders() {
               body: JSON.stringify(payload),
             });
             save.disabled = false;
-            if (!resEdit.ok) { showDrawerError((await resEdit.json().catch(() => ({}))).error || "Failed to update reminder."); return; }
+            if (!resEdit.ok) { showDrawerError((await resEdit.json().catch(() => ({}))).error || t("reminders.updateFailed")); return; }
             loadTasksAndReminders();
           };
           el.style.flexWrap = "wrap";
@@ -2574,20 +2660,20 @@ async function loadTasksAndReminders() {
         };
         const del = document.createElement("button");
         del.type = "button";
-        del.title = "Remove reminder";
-        del.setAttribute("aria-label", `Remove reminder: ${r.text}`);
+        del.title = t("reminders.removeTitle");
+        del.setAttribute("aria-label", t("reminders.removeAria", { text: r.text }));
         del.textContent = "✕";
         del.onclick = async () => {
           showDrawerError("");
           const resDel = await fetch(`/api/reminders?id=${encodeURIComponent(r.id || "")}`, { method: "DELETE", headers: headers() });
-          if (!resDel.ok) showDrawerError((await resDel.json().catch(() => ({}))).error || "Failed to remove reminder.");
+          if (!resDel.ok) showDrawerError((await resDel.json().catch(() => ({}))).error || t("reminders.removeFailed"));
           loadTasksAndReminders();
         };
         el.append(span, edit, del);
         remBox.appendChild(el);
       }
     } catch {
-      remBox.textContent = "Reminders unavailable.";
+      remBox.textContent = t("reminders.unavailable");
     }
   }
 }
@@ -2596,14 +2682,14 @@ $("taskForm").onsubmit = async (e) => {
   e.preventDefault();
   showDrawerError("");
   const title = $("taskInput").value.trim();
-  if (!title) { showDrawerError("Enter a task title first."); return; }
+  if (!title) { showDrawerError(t("tasks.enterTitleError")); return; }
   const btn = $("taskForm").querySelector("button[type=submit]");
   if (btn) btn.disabled = true;
   try {
     const res = await fetch("/api/tasks", { method: "POST", headers: headers(), body: JSON.stringify({ title }) });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) { showDrawerError(data.error || "Could not create task."); return; }
-    if (data.duplicate) showDrawerError("That open task already exists — duplicate skipped.");
+    if (!res.ok) { showDrawerError(data.error || t("tasks.createFailed")); return; }
+    if (data.duplicate) showDrawerError(t("tasks.duplicateSkipped"));
     $("taskInput").value = "";
     loadTasksAndReminders();
   } finally {
@@ -2616,16 +2702,16 @@ $("remForm").onsubmit = async (e) => {
   showDrawerError("");
   const text = $("remInput").value.trim();
   const rawAt = $("remAt").value;
-  if (!text) { showDrawerError("Enter reminder text first."); return; }
+  if (!text) { showDrawerError(t("reminders.enterTextError")); return; }
   const at = rawAt ? new Date(rawAt).toISOString() : "";
-  if (!at || Number.isNaN(Date.parse(at))) { showDrawerError("Pick a valid future date and time."); return; }
+  if (!at || Number.isNaN(Date.parse(at))) { showDrawerError(t("reminders.invalidDateError")); return; }
   const btn = $("remForm").querySelector("button[type=submit]");
   if (btn) btn.disabled = true;
   try {
     const res = await fetch("/api/reminders", { method: "POST", headers: headers(), body: JSON.stringify({ text, at }) });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) { showDrawerError(data.error || "Could not create reminder."); return; }
-    if (data.duplicate) showDrawerError("That reminder already exists for the same minute — duplicate skipped.");
+    if (!res.ok) { showDrawerError(data.error || t("reminders.createFailed")); return; }
+    if (data.duplicate) showDrawerError(t("reminders.duplicateSkipped"));
     $("remInput").value = "";
     $("remAt").value = "";
     loadTasksAndReminders();
@@ -2644,7 +2730,7 @@ async function loadMemory() {
     if (!facts.length) {
       const empty = document.createElement("div");
       empty.style.cssText = "color:var(--faint);font-size:.8rem";
-      empty.textContent = "Nothing yet. Tell Quasnooze what matters.";
+      empty.textContent = t("memory.empty");
       box.appendChild(empty);
     }
     for (const f of facts) {
@@ -2656,26 +2742,26 @@ async function loadMemory() {
       span.style.flex = "1";
       const editBtn = document.createElement("button");
       editBtn.type = "button";
-      editBtn.title = "edit";
-      editBtn.setAttribute("aria-label", "Edit fact");
+      editBtn.title = t("memory.editTitle");
+      editBtn.setAttribute("aria-label", t("memory.editAria"));
       editBtn.textContent = "✎";
       editBtn.onclick = () => {
         if (!f.id) return;
         const input = document.createElement("input");
         input.type = "text";
         input.value = String(f.text || "");
-        input.setAttribute("aria-label", "Corrected fact text");
+        input.setAttribute("aria-label", t("memory.correctedAria"));
         input.style.flex = "1";
         const saveBtn = document.createElement("button");
         saveBtn.type = "button";
-        saveBtn.textContent = "Save";
-        saveBtn.setAttribute("aria-label", "Save corrected fact");
+        saveBtn.textContent = t("memory.saveBtn");
+        saveBtn.setAttribute("aria-label", t("memory.saveCorrectedAria"));
         saveBtn.onclick = async () => {
           const next = input.value.trim();
-          if (!next) { showDrawerError("Fact cannot be empty."); return; }
+          if (!next) { showDrawerError(t("memory.emptyFactError")); return; }
           showDrawerError("");
           const r = await fetch("/api/memory", { method: "POST", headers: headers(), body: JSON.stringify({ correct: { id: f.id, fact: next } }) });
-          if (!r.ok) { showDrawerError((await r.json().catch(() => ({}))).error || "Failed to update fact."); return; }
+          if (!r.ok) { showDrawerError((await r.json().catch(() => ({}))).error || t("memory.updateFailed")); return; }
           loadMemory();
         };
         el.replaceChildren(input, saveBtn);
@@ -2683,13 +2769,13 @@ async function loadMemory() {
       };
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.title = "forget";
-      btn.setAttribute("aria-label", "Forget fact");
+      btn.title = t("memory.forgetTitle");
+      btn.setAttribute("aria-label", t("memory.forgetAria"));
       btn.textContent = "✕";
       btn.onclick = async () => {
         showDrawerError("");
         const r = await fetch("/api/memory", { method: "POST", headers: headers(), body: JSON.stringify({ forget: f.text }) });
-        if (!r.ok) showDrawerError((await r.json().catch(() => ({}))).error || "Failed to forget fact.");
+        if (!r.ok) showDrawerError((await r.json().catch(() => ({}))).error || t("memory.forgetFailed"));
         loadMemory();
       };
       el.append(span, editBtn, btn);
@@ -2705,7 +2791,7 @@ $("memForm").onsubmit = async (e) => {
   if (!fact) return;
   $("memInput").value = "";
   const r = await fetch("/api/memory", { method: "POST", headers: headers(), body: JSON.stringify({ fact }) });
-  if (!r.ok) showDrawerError((await r.json().catch(() => ({}))).error || "Failed to remember fact.");
+  if (!r.ok) showDrawerError((await r.json().catch(() => ({}))).error || t("memory.rememberFailed"));
   loadMemory();
 };
 
@@ -2721,10 +2807,45 @@ const selectDrawerTab = (name) => {
 document.querySelectorAll("[data-drawer-tab]").forEach((btn) => {
   btn.onclick = () => selectDrawerTab(btn.getAttribute("data-drawer-tab"));
 });
-try {
-  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  if (tz && $("remTzNote")) $("remTzNote").textContent = "Times shown in your local timezone: " + tz;
-} catch {}
+function updateTzNote() {
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (tz && $("remTzNote")) $("remTzNote").textContent = t("reminders.tzNote", { tz });
+  } catch {}
+}
+updateTzNote();
+function refreshLocalizedChrome() {
+  i18n?.applyDom(document);
+  paintGate(lastGateState);
+  renderCondState();
+  showVoiceStatus(speechOut.status());
+  updateMainVoiceHint();
+  renderAttachBar();
+  updateTzNote();
+}
+const uiLangEl = $("uiLang");
+if (uiLangEl && i18n) {
+  uiLangEl.value = i18n.getLocale();
+  uiLangEl.onchange = async () => {
+    const next = i18n.setLocale(uiLangEl.value, { persist: true, apply: true });
+    const thread = $("thread");
+    if (thread && thread.children?.length === 1 && thread.children[0]?.dataset?.welcomeCard === "1") {
+      thread.innerHTML = "";
+      addWelcomeStarters();
+    }
+    loadSessions();
+    health();
+    loadCost();
+    loadTasksAndReminders();
+    loadMemory();
+    const label = i18n.LOCALE_LABELS[next] || next;
+    toast(t("voice.uiLangChanged", { lang: label }), 2200);
+    const saved = await i18n.saveToServer(next, { headers: headers() });
+    if (!saved.ok) toast(t("voice.uiLangSaveFailed"), 4000);
+  };
+  i18n.onChange(() => refreshLocalizedChrome());
+}
+refreshLocalizedChrome();
 const openDrawer = (tab) => {
   if (typeof tab === "string") selectDrawerTab(tab);
   $("drawer").classList.add("open");
@@ -2742,6 +2863,10 @@ if (window.innerWidth <= 820) $("burger").style.display = "grid";
 
 /* ──────────────────────────────── boot ────────────────────────────────── */
 (async function boot() {
+  if (i18n) {
+    await i18n.loadFromServer({ headers: headers() });
+    refreshLocalizedChrome();
+  }
   await health();
   await loadSessions();
   await openSession(store.sessionId);
