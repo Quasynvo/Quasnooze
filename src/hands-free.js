@@ -1,6 +1,6 @@
 // Only called from the resident companion pipe. No agent, prompt, history,
 // clipboard, shell, generic URL or network client is available to this router.
-const help = "Say Computer, then open Paint, switch to Notepad, scroll down, type followed by text, or search the web for a topic.";
+const help = "Say open Paint, switch to Notepad, open Google, scroll down, type followed by text, or search the web for a topic. Saying Computer first works too.";
 const sensitive = /[\p{Cc}\p{Cf}@\\/:=]|(?:\d[ ().+-]*){5}|\b(?:pass[ -]?words?|passphrase|bank|cvv|security code|date of birth|passport|mobile number|my name|my number|e[ -]?mail|credentials?|passcodes?|secrets?|tokens?|pins?|otp|api[ -]?key|private key|credit card|social security|address|phone|email|account number|aadhaar|pan card|verification code|one time|clipboard|my location)\b|[a-z0-9_-]{28}/iu;
 
 export function parseComputerCommand(raw) {
@@ -12,12 +12,23 @@ export function parseComputerCommand(raw) {
   const clean = text.replace(/[.!?]$/, "");
   const scroll = /^scroll (up|down)$/i.exec(clean);
   if (scroll) return { action: "scroll", value: scroll[1].toLowerCase() };
-  const app = /^(open|launch|switch to|focus) (.{1,60})$/i.exec(clean);
+  // "open Google and search for X" is the search action itself: the browser
+  // lands on the results page, which is what typing X into Google would do.
+  const googleSearch = /^open google and search(?: for)? (.+)$/i.exec(clean);
+  if (googleSearch && googleSearch[1].trim().length <= 160 && /^[\p{L}\p{M}\d ,'+#-]+$/u.test(googleSearch[1].trim())) return { action: "search", value: googleSearch[1].trim() };
+  if (/^(?:open|launch|start) (?:google|google chrome)$/i.test(clean)) return { action: "open_url", value: "https://www.google.com/" };
+  // Opening an app and typing into it in one breath is two operations with a
+  // window appearing in between; name the steps instead of pretending.
+  const compound = /^(?:open|launch|start) ([\p{L}\d][\p{L}\d _-]{0,59}) and (?:type|write|dictate) (.+)$/iu.exec(clean);
+  if (compound) return { reason: `One step at a time: say open ${compound[1].trim()}, then say type ${compound[2].trim()} with that app's text box focused.` };
+  const app = /^(open|launch|start|switch to|focus) (.{1,60})$/i.exec(clean);
   if (app && /^[\p{L}\d][\p{L}\d _-]*$/u.test(app[2]) && !/\b(?:and|then|except|without|don't|not)\b/i.test(app[2])) {
-    return { action: /^(open|launch)$/i.test(app[1]) ? "launch" : "focus", value: app[2].trim() };
+    return { action: /^(open|launch|start)$/i.test(app[1]) ? "launch" : "focus", value: app[2].trim() };
   }
   const search = /^(?:search (?:the web|google)|look up) (?:for )?(.{1,160})$/i.exec(clean);
   if (search && /^[\p{L}\p{M}\d ,'+#-]+$/u.test(search[1])) return { action: "search", value: search[1] };
+  const searchOnGoogle = /^search for (.+) on google$/i.exec(clean);
+  if (searchOnGoogle && searchOnGoogle[1].length <= 160 && /^[\p{L}\p{M}\d ,'+#-]+$/u.test(searchOnGoogle[1])) return { action: "search", value: searchOnGoogle[1] };
   const draft = /^(?:type|dictate) (.{1,320})$/i.exec(text);
   if (draft) return { action: "draft", value: draft[1] };
   return { reason: help };
