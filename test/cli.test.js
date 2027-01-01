@@ -70,7 +70,11 @@ function checkPackage(pack) {
   // history, launcher native tray routing) measured 1,081,421 bytes —
   // 77 bytes over the previous cap. The budget rises to 1 MiB + 48 KiB
   // with that measurement recorded here.
-  assert.ok(pack.size > 0 && pack.size < 1_097_728, `tarball is ${pack.size} bytes`);
+  // PR #428 (command palette extended to saved conversations) measured
+  // 1,098,732 bytes — 1,004 bytes over the previous cap, all of it the
+  // feature's shipped panel/server code. The budget rises to
+  // 1 MiB + 56 KiB with that measurement recorded here.
+  assert.ok(pack.size > 0 && pack.size < 1_105_920, `tarball is ${pack.size} bytes`);
   const paths = pack.files.map(file => file.path);
   for (const path of paths) {
     assert.ok(!/(^|\/)(data|test|\.github)(\/|$)/.test(path), `local/development state bundled: ${path}`);
