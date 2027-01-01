@@ -1312,6 +1312,10 @@ public static class QuasnoozeCompanion {
         StopSpeech();
         if (!Working && Approval.Length == 0) {
             Phase(WantWake ? "armed" : "ready", WantWake ? "Wake listening resumed." : "Speech stopped. Microphone is off.");
+            // Cancellation acknowledgment (#456): JS tracks speaking/armed
+            // from state emits, so a stop must emit its settled phase rather
+            // than leaving the deck showing SPEAKING forever.
+            Emit(new { type = "state", phase = WantWake ? "armed" : "muted" });
             if (WantWake) StartRecognition(false);
         }
     }
@@ -1742,30 +1746,36 @@ public static class QuasnoozeCompanion {
         Emit(new { type = "result", id = id, ok = true, text = "Selected voice engines confirmed: wake=" + wake + ", stt=" + stt + ", tts=" + tts + ".", code = "", data = data });
         Phase("ready", "Voice engines: " + wake + " / " + stt + " / " + tts + ".");
     }
+    // Speak one prompt through the shipped local TTS path. Returns false when
+    // speech is unavailable (the phase is already reported); on success the
+    // completion handler resumes follow-up listening. Shared by the reply
+    // and speaking (#456 clarification) ops so both speak identically.
+    static bool SpeakPrompt(string text) {
+        try {
+            var res = Resources;
+            if (res == null) throw new InvalidOperationException("Voice host resources are unavailable.");
+            if (res.Speaker == null) {
+                res.Speaker = new SpeechSynthesizer(); res.Speaker.SetOutputToDefaultAudioDevice();
+                res.Speaker.SpeakCompleted += (s, e) => Post(() => { if (Object.ReferenceEquals(CurrentPrompt, e.Prompt)) { CurrentPrompt = null; if (WantWake && !Working) StartRecognition(FollowUps); } });
+            }
+            // Bounded local speech; never interpret SSML from a model.
+            string spoken = text.Substring(0, Math.Min(text.Length, 1200));
+            CurrentPrompt = res.Speaker.SpeakAsync(spoken);
+            Phase("speaking", spoken); Emit(new { type = "state", phase = "speaking" });
+            return true;
+        } catch (InvalidOperationException) { Phase("ready - voice unavailable", text); }
+        catch (ArgumentException) { Phase("ready - voice unavailable", text); }
+        catch (NotSupportedException) { Phase("ready - voice unavailable", text); }
+        catch (UnauthorizedAccessException) { Phase("ready - voice unavailable", text); }
+        catch (ExternalException) { Phase("ready - voice unavailable", text); }
+        return false;
+    }
     static void Reply(string text, bool speak) {
         Working = false; Approval = ""; Allow.Visible = Deny.Visible = false;
         AddHistory("Quasnooze: " + text);
         SetChatDraft("");
         StopSpeech(); StopRecognition(); Phase("ready", text);
-        if (speak) {
-            try {
-                var res = Resources;
-                if (res == null) throw new InvalidOperationException("Voice host resources are unavailable.");
-                if (res.Speaker == null) {
-                    res.Speaker = new SpeechSynthesizer(); res.Speaker.SetOutputToDefaultAudioDevice();
-                    res.Speaker.SpeakCompleted += (s, e) => Post(() => { if (Object.ReferenceEquals(CurrentPrompt, e.Prompt)) { CurrentPrompt = null; if (WantWake && !Working) StartRecognition(FollowUps); } });
-                }
-                // Bounded local speech; never interpret SSML from a model.
-                string spoken = text.Substring(0, Math.Min(text.Length, 1200));
-                CurrentPrompt = res.Speaker.SpeakAsync(spoken);
-                Phase("speaking", spoken); Emit(new { type = "state", phase = "speaking" });
-                return;
-            } catch (InvalidOperationException) { Phase("ready - voice unavailable", text); }
-            catch (ArgumentException) { Phase("ready - voice unavailable", text); }
-            catch (NotSupportedException) { Phase("ready - voice unavailable", text); }
-            catch (UnauthorizedAccessException) { Phase("ready - voice unavailable", text); }
-            catch (ExternalException) { Phase("ready - voice unavailable", text); }
-        }
+        if (speak && SpeakPrompt(text)) return;
         if (WantWake) StartRecognition(false);
     }
     static bool ValidHttps(string url) {
@@ -2312,6 +2322,18 @@ public static class QuasnoozeCompanion {
         catch (UnauthorizedAccessException e) { Phase("startup failed", e.Message); }
         catch (NotSupportedException e) { Phase("startup failed", e.Message); }
     }
+    // Desktop contract v1 (#456): mirrored in src/desktop-contract.js, which
+    // is the one place naming every JS→companion op. test/desktop-contract.test.js
+    // enforces parity (ops, handlers, version) in both directions; abort_type
+    // is handled by the typing fast-path reader loop below, not Receive.
+    const string DesktopContractVersion = "1";
+    static readonly string[] DesktopOps = {
+        "init", "models_local", "answer_local", "computer_reply", "working", "state",
+        "approval", "reply", "speaking", "action", "os", "abort_type", "mute", "listen",
+        "summon", "chat", "settings", "new-chat", "dictate", "show", "quit",
+        "set-wake", "timers", "stop-voice", "voice-selection",
+    };
+    static bool IsKnownDesktopOp(string op) { return op != null && Array.IndexOf(DesktopOps, op) >= 0; }
     static void Receive(string line) {
         if (line.Length > 100000) return;
         try {
@@ -2371,6 +2393,11 @@ public static class QuasnoozeCompanion {
                     catch (ExternalException) { /* keep the generic OS icon if an asset is unavailable */ }
                     catch (InvalidOperationException) { /* keep the generic OS icon if an asset is unavailable */ }
                     catch (OutOfMemoryException) { /* keep the generic OS icon if an asset is unavailable */ }
+                    string contract = Value(m, "contract");
+                    if (contract.Length > 0 && contract != DesktopContractVersion) {
+                        Phase("attention", "Desktop contract mismatch (host v" + contract + ", companion v" + DesktopContractVersion + "). Update Quasnooze; continuing anyway.");
+                        Emit(new { type = "error", op = "init", message = "Desktop contract mismatch." });
+                    }
                     break;
                 case "models_local": {
                     if (Working || Approval.Length > 0) break;
@@ -2401,6 +2428,17 @@ public static class QuasnoozeCompanion {
                     break;
                 case "approval": CancelLocal(); EndComputer(); Approval = Value(m, "id"); ApprovalText = Value(m, "text"); Allow.Visible = ApprovalText.Length <= 1000; Deny.Visible = true; Phase("permission required", ApprovalText); if (ApprovalText.Length > 1000) Detail.Text = "Long action: review the full description and approve in the command deck. " + ApprovalText; Window.Show(); break;
                 case "reply": CancelLocal(); EndComputer(); Reply(Value(m, "text"), Value(m, "speak").ToLowerInvariant() == "true"); break;
+                case "speaking": {
+                    // Clarification prompt (#456): speak the question, then
+                    // resume follow-up listening for the answer. Unlike reply
+                    // this must not clear approval/working state — JS may be
+                    // waiting on exactly that while it clarifies.
+                    string prompt = Value(m, "text");
+                    if (prompt.Length == 0) throw new InvalidOperationException("The speaking command requires text.");
+                    StopSpeech(); StopRecognition();
+                    if (!SpeakPrompt(prompt) && WantWake && !Working) StartRecognition(FollowUps);
+                    break;
+                }
                 case "action": NativeAction(m); break;
                 case "os": OsRequest(m); break;
                 case "mute": if (WantWake) ToggleWake(); break;
@@ -2416,6 +2454,13 @@ public static class QuasnoozeCompanion {
                 case "voice-selection": VoiceSelection(m); break;
                 case "show": Window.Show(); break;
                 case "quit": Quitting = true; Window.Close(); break;
+                default:
+                    // Unknown ops are refused loudly (#456), never silently
+                    // dropped: visible on the companion and reported to JS,
+                    // which surfaces it instead of assuming delivery.
+                    Phase("attention", "Unknown desktop command refused: " + (op.Length > 0 ? op : "(missing op)"));
+                    Emit(new { type = "error", op = op, message = "Unknown desktop command refused." });
+                    break;
             }
         } catch (ArgumentException) { Phase("attention", "An invalid voice-host message was refused."); }
         catch (InvalidOperationException) { Phase("attention", "An invalid voice-host message was refused."); }
@@ -2512,6 +2557,8 @@ public static class QuasnoozeCompanion {
         QuasnoozeScreen.SelfTest();
         QuasnoozeScreen.OcrSelfTest();
         if (!ValidHttps("https://example.com/") || ValidHttps("javascript:alert(1)") || ValidHttps("https://user:pass@example.com/") || ValidHttps("file:///C:/Windows")) throw new Exception("URL policy regression");
+        if (!string.Equals(DesktopContractVersion, "1", StringComparison.Ordinal)) throw new Exception("Desktop contract version drift; mirror src/desktop-contract.js.");
+        if (!IsKnownDesktopOp("speaking") || !IsKnownDesktopOp("abort_type") || IsKnownDesktopOp("bogus-op")) throw new Exception("Desktop op registry regression");
         if (!QuasnoozeWindows.ValidAppKey("spotify") || !QuasnoozeWindows.ValidAppKey("my app 2")) throw new InvalidOperationException("App-name policy rejected a plain name");
         if (QuasnoozeWindows.ValidAppKey("") || QuasnoozeWindows.ValidAppKey("note; echo x") || QuasnoozeWindows.ValidAppKey("../outside") || QuasnoozeWindows.ValidAppKey("sub\\app") || QuasnoozeWindows.ValidAppKey(new string('a', 61))) throw new InvalidOperationException("App-name policy accepted a path or shell string");
         // Microphone conversion math (pure; no device opened): stereo PCM16 at

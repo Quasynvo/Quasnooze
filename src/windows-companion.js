@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { config, ROOT } from "./config.js";
 import { desktop } from "./desktop.js";
+import { DESKTOP_CONTRACT_VERSION } from "./desktop-contract.js";
 import { registerSender } from "./outbound.js";
 
 /** Minimal child environment: never give the UI LLM/chat credentials. */
@@ -214,7 +215,7 @@ export function startWindowsCompanion({ onQuit = () => process.emit("SIGINT"), l
         if (event.type === "ready") {
           if (context.ready) continue;
           context.ready = true; clear(context.timer);
-          if (!send({ op: "init", owner: config.ownerName, panel: `http://127.0.0.1:${config.port}/desktop.html?key=${encodeURIComponent(config.authKey)}`, node: process.execPath, launcher: join(ROOT, "scripts", "desktop.js"), root: ROOT, summonModifiers: config.summonKey.modifiers, summonKey: config.summonKey.key, summonLabel: config.summonKey.label, brainProvider: config.llm.presetLabel || config.llm.provider, brainModel: config.llm.provider === "ollama" ? config.llm.ollamaModel : config.llm.openaiModel, brainLocal: config.llm.presetLocal ? "local" : "configured provider" })) return;
+          if (!send({ op: "init", contract: DESKTOP_CONTRACT_VERSION, owner: config.ownerName, panel: `http://127.0.0.1:${config.port}/desktop.html?key=${encodeURIComponent(config.authKey)}`, node: process.execPath, launcher: join(ROOT, "scripts", "desktop.js"), root: ROOT, summonModifiers: config.summonKey.modifiers, summonKey: config.summonKey.key, summonLabel: config.summonKey.label, brainProvider: config.llm.presetLabel || config.llm.provider, brainModel: config.llm.provider === "ollama" ? config.llm.ollamaModel : config.llm.openaiModel, brainLocal: config.llm.presetLocal ? "local" : "configured provider" })) return;
           runtime.attach(bridge); runtime.update({ retryAvailable: false, recoveryAttempts: attempts });
         } else if (!context.ready) continue;
         else if (event.type === "models_local") {
@@ -264,6 +265,7 @@ export function startWindowsCompanion({ onQuit = () => process.emit("SIGINT"), l
         else if (event.type === "recognition") runtime.recognition(event);
         else if (event.type === "voice" && typeof event.mic === "boolean") runtime.update({ ...(event.mic ? {} : { audioLevel: null, audioUpdatedAt: null }), mic: event.mic, voice: String(event.detail || "").slice(0, 200) });
         else if (event.type === "state" && ["listening", "speaking", "muting", "muted", "armed"].includes(event.phase)) runtime.update({ phase: event.phase });
+        else if (event.type === "error") runtime.update({ phase: "attention", text: String(event.message || "The companion refused a command.").slice(0, 200) });
         else if (event.type === "result" && context.pending.has(event.id)) {
           const item = context.pending.get(event.id); context.pending.delete(event.id); clear(item.timer); item.cleanup?.();
           if (event.ok === true && typeof event.text === "string") {
