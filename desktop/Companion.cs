@@ -2271,7 +2271,7 @@ public static class QuasnoozeCompanion {
                     string previous = Clipboard.ContainsText() ? Clipboard.GetText() : null;
                     Clipboard.SetText(next);
                     string after = Clipboard.ContainsText() ? Clipboard.GetText() : "";
-                    data = new Dictionary<string, object> {
+                    var clipData = new Dictionary<string, object> {
                         { "bytes", (double)bytes },
                         { "sha256", HashHex(after) },
                         { "readBackBytes", (double)Encoding.UTF8.GetByteCount(after) },
@@ -2279,10 +2279,11 @@ public static class QuasnoozeCompanion {
                     };
                     if (previous != null) {
                         int prevBytes = Encoding.UTF8.GetByteCount(previous);
-                        data["previousBytes"] = (double)prevBytes;
-                        data["previousSha256"] = HashHex(previous);
-                        if (prevBytes <= 16384) data["previousContent"] = previous;
+                        clipData["previousBytes"] = (double)prevBytes;
+                        clipData["previousSha256"] = HashHex(previous);
+                        if (prevBytes <= 16384) clipData["previousContent"] = previous;
                     }
+                    data = clipData;
                     result = "Wrote " + bytes + " bytes to the clipboard.";
                     ok = true;
                     break;
