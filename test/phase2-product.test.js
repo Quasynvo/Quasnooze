@@ -10,16 +10,16 @@ import { searchDocuments } from "../src/documents.js";
 
 test("recommendOllamaModel picks hardware-aware models and warns on low disk", () => {
   const small = recommendOllamaModel({ totalMemBytes: 4 * 1024 ** 3 });
-  assert.equal(small.model, "qwen3:1.7b");
+  assert.equal(small.model, "qwen4:1.7b");
   assert.equal(small.tier, "compact");
-  assert.match(small.fallbackCommand, /ollama pull qwen3:1\.7b/);
+  assert.match(small.fallbackCommand, /ollama pull qwen4:1\.7b/);
 
   const mid = recommendOllamaModel({ totalMemBytes: 8 * 1024 ** 3 });
-  assert.equal(mid.model, "qwen3:4b");
+  assert.equal(mid.model, "qwen4:8b");
   assert.equal(mid.tier, "balanced");
 
   const large = recommendOllamaModel({ totalMemBytes: 16 * 1024 ** 3 });
-  assert.equal(large.model, "qwen3:8b");
+  assert.equal(large.model, "qwen4:32b");
   assert.equal(large.tier, "capable");
 
   const lowDisk = recommendOllamaModel({ totalMemBytes: 8 * 1024 ** 3, freeDiskBytes: 2 * 1024 ** 3 });

@@ -91,17 +91,43 @@ const costOf = (message) =>
   approxTokens(message?.content) + (message?.toolCalls?.length ? approxTokens(JSON.stringify(message.toolCalls)) : 0) + 8;
 
 /**
+ * Decide whether a conversation is long enough that summarization is worth
+ * a model call. Adaptive, not every turn: compaction rewrites the shared
+ * prompt prefix and kills the provider's cache, so it fires only when the
+ * history is genuinely large — both a message-count floor and a token
+ * threshold must be exceeded. Below that, the plain "omitted" marker is
+ * cheaper and does not break the cache.
+ *
+ * @param {Array} sessionMessages the session's raw message list
+ * @param {{numCtx?: number}} [opts]
+ * @returns {boolean}
+ */
+export function shouldSummarize(sessionMessages, { numCtx = ctx.numCtx } = {}) {
+  const count = Array.isArray(sessionMessages) ? sessionMessages.filter((m) => m.role === "user" || m.role === "assistant").length : 0;
+  if (count < 12) return false;
+  // Estimate: if the history alone exceeds 40% of the context window, the
+  // dropped portion is large enough to summarize rather than just omit.
+  const estimatedTokens = sessionMessages.reduce((n, m) => n + approxTokens(m?.content) + 8, 0);
+  return estimatedTokens > numCtx * 0.4;
+}
+
+/**
  * Trim `messages` until it fits, keeping the system prompt, every `mustKeep`
  * message, and the newest turns.
  *
  * @param {Array} messages provider-neutral history, system message first
- * @param {{tools?: Array, numCtx?: number, numPredict?: number, mustKeep?: Array<object>}} [opts]
+ * @param {{tools?: Array, numCtx?: number, numPredict?: number, mustKeep?: Array<object>, summary?: string}} [opts]
  *   `mustKeep` holds message objects (by identity) that this turn already
  *   decided it needs — they are reserved before history and never dropped for
  *   history's sake. They may still be compacted, never silently removed.
- * @returns {{messages: Array, dropped: number, tokens: number, compacted: Array<object>, overflow: boolean}}
+ *   `summary` is a model-generated summary of the messages that will be
+ *   dropped. When provided and messages are actually dropped, it replaces
+ *   the plain "omitted" marker with a provenance-tagged summary message,
+ *   giving the model context about what was discussed instead of just saying
+ *   it was omitted.
+ * @returns {{messages: Array, dropped: number, tokens: number, compacted: Array<object>, overflow: boolean, summarized: boolean}}
  */
-export function fit(messages, { tools = [], numCtx = ctx.numCtx, numPredict = ctx.numPredict, mustKeep = [], reserveFlexible = true, maxHistoryTokens = null } = {}) {
+export function fit(messages, { tools = [], numCtx = ctx.numCtx, numPredict = ctx.numPredict, mustKeep = [], reserveFlexible = true, maxHistoryTokens = null, summary = null } = {}) {
   if (!Array.isArray(messages) || messages.length === 0) {
     return { messages: messages || [], dropped: 0, tokens: 0, compacted: [], overflow: false };
   }
@@ -199,7 +225,9 @@ export function fit(messages, { tools = [], numCtx = ctx.numCtx, numPredict = ct
   while (kept.length && kept[0].role === "tool") kept.shift();
 
   const keptSet = new Set(kept);
-  const dropped = rest.filter((m) => !keptSet.has(m) && !reservedSet.has(m)).length;
+  const droppedMessages = rest.filter((m) => !keptSet.has(m) && !reservedSet.has(m));
+  const dropped = droppedMessages.length;
+  const summarized = Boolean(summary) && dropped > 0;
   const out = system ? [system] : [];
   // Reserved messages keep their original order relative to the kept history:
   // a note injected between the policy and the conversation stays there.
@@ -215,10 +243,21 @@ export function fit(messages, { tools = [], numCtx = ctx.numCtx, numPredict = ct
     }
     if (dropped > 0 && out.length && !announced) {
       announced = true;
-      out.push({
-        role: "user",
-        content: `[${dropped} earlier message${dropped === 1 ? "" : "s"} omitted to fit the context window]`,
-      });
+      if (summarized) {
+        // A model-generated summary of the dropped messages replaces the
+        // plain omission marker. Provenance-tagged so the model knows this
+        // is derived data, not a verbatim transcript — consistent with the
+        // honesty discipline.
+        out.push({
+          role: "user",
+          content: `[Summary of earlier conversation — generated, not verbatim]\n${summary}`,
+        });
+      } else {
+        out.push({
+          role: "user",
+          content: `[${dropped} earlier message${dropped === 1 ? "" : "s"} omitted to fit the context window]`,
+        });
+      }
     }
   }
 
@@ -229,5 +268,6 @@ export function fit(messages, { tools = [], numCtx = ctx.numCtx, numPredict = ct
     tokens,
     compacted,
     overflow: systemTokens + toolsTokens > numCtx - numPredict,
+    summarized,
   };
 }

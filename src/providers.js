@@ -50,7 +50,7 @@ export const PROVIDER_PRESETS = Object.freeze({
   // ── cloud, bring your own key ─────────────────────────────────────────
   openai: Object.freeze({
     label: "OpenAI", transport: "openai", local: false,
-    baseUrl: "https://api.openai.com/v1", keyEnv: "OPENAI_API_KEY", defaultModel: "gpt-4o-mini",
+    baseUrl: "https://api.openai.com/v1", keyEnv: "OPENAI_API_KEY", defaultModel: "gpt-4.1-mini",
     note: "The original OpenAI-compatible endpoint.",
   }),
   anthropic: Object.freeze({
@@ -70,7 +70,7 @@ export const PROVIDER_PRESETS = Object.freeze({
   }),
   openrouter: Object.freeze({
     label: "OpenRouter", transport: "openai", local: false,
-    baseUrl: "https://openrouter.ai/api/v1", keyEnv: "OPENROUTER_API_KEY", defaultModel: "openai/gpt-4o-mini",
+    baseUrl: "https://openrouter.ai/api/v1", keyEnv: "OPENROUTER_API_KEY", defaultModel: "openai/gpt-4.1-mini",
     note: "One key, many providers; model names are provider-prefixed.",
   }),
   mistral: Object.freeze({
