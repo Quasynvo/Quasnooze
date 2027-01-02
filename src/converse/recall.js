@@ -13,7 +13,6 @@
  * The default path remains the fast token-overlap scoring — the hybrid path
  * is opt-in via the `ollamaUrl` option.
  */
-import { hybridRetrieve } from "../retrieval.js";
 
 const STOP = new Set("the a an and or to of in on for with from that this is are was were be been it you i me my we our".split(" "));
 
