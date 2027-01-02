@@ -434,7 +434,7 @@
     ],
     "prAuthors": {
       "count": 25,
-      "totalPrs": 355,
+      "totalPrs": 356,
       "authors": [
         {
           "login": "RANJITHROSAN17",
@@ -442,7 +442,7 @@
           "isBot": false,
           "profile": "https://github.com/RANJITHROSAN17",
           "avatar": "https://github.com/RANJITHROSAN17.png?size=112",
-          "prs": 290
+          "prs": 291
         },
         {
           "login": "dependabot",
