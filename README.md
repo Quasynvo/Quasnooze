@@ -31,12 +31,14 @@
   <img alt="Node.js 22 or newer" src="https://img.shields.io/badge/Node.js-22%2B-a78bfa?style=flat-square&labelColor=080d19" />
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-6ee7f9?style=flat-square&labelColor=080d19" /></a>
   <a href="https://hub.xerj.org/contributors/RANJITHROSAN17"><img alt="XERJ Corpus Hub contributor" src="https://hub.xerj.org/contributors/RANJITHROSAN17/badge.svg" /></a>
-  <a href="https://www.pitchhut.com/project/quasnooze-ai-assistant?ref=badge"><img alt="Find us on PitchHut" src="https://www.pitchhut.com/project/proj_e5L6uBpgYGMK/badge.svg" /></a>
   <a href="https://github.com/RANJITHROSAN17/Quasnooze/graphs/contributors"><img alt="GitHub contributors" src="https://img.shields.io/github/contributors/RANJITHROSAN17/Quasnooze?style=flat-square&labelColor=080d19&color=a78bfa" /></a>
   <a href="https://www.npmjs.com/package/quasnooze"><img alt="npm downloads" src="https://img.shields.io/npm/dm/quasnooze?style=flat-square&labelColor=080d19&color=6ee7f9" /></a>
   <a href="https://github.com/RANJITHROSAN17/Quasnooze/issues"><img alt="GitHub issues" src="https://img.shields.io/github/issues/RANJITHROSAN17/Quasnooze?style=flat-square&labelColor=080d19&color=a78bfa" /></a>
   <a href="https://github.com/RANJITHROSAN17/Quasnooze/commits/main"><img alt="Last commit" src="https://img.shields.io/github/last-commit/RANJITHROSAN17/Quasnooze?style=flat-square&labelColor=080d19&color=6ee7f9" /></a>
   <img alt="Repo size" src="https://img.shields.io/github/repo-size/RANJITHROSAN17/Quasnooze?style=flat-square&labelColor=080d19&color=a78bfa" />
+</p>
+<p align="center">
+  <a href="https://www.pitchhut.com/project/quasnooze-ai-assistant?ref=badge"><img alt="Find us on PitchHut" src="https://www.pitchhut.com/project/proj_e5L6uBpgYGMK/badge.svg" /></a>
 </p>
 
 <p align="center">
@@ -216,7 +218,7 @@ Every number has a sample size, method, and reproduce command in [docs/RESULTS.m
 | Retrieval — Recall@1 / Recall@5 · MRR@5 | **0.93 / 1.00 · 1.00** | 7 answerable + 3 no-answer queries | `node scripts/evaluate-retrieval.js` |
 | Speech command accuracy — clean / accented / noisy / numbers-&-names | **100% / 75.0% / 75.0% / 70.0%** | 48 synthetic text utterances | `npm run speech` |
 | Physical-microphone acceptance — Windows host | **withheld — not yet run on hardware** | 0 spoken trials | `npm run speech:hardware` |
-| Full regression suite | **2121/2129 passed (8 skipped)** | 211 test files, ~46 s | `node --test --test-concurrency=4` |
+| Full regression suite | **2110/2118 passed (8 skipped)** | 210 test files, ~46 s | `node --test --test-concurrency=4` |
 | Parallel tool calls — independent read-only | **3/3 batched, 1 batch(es)** | 3 read-only calls | `node scripts/evaluate-bench-features.js` |
 | Token telemetry — provider-reported usage | **2/2 fields captured** | 2 usage fields | `node scripts/evaluate-bench-features.js` |
 | Retry with backoff — transient failures recovered | **3/3 scenarios recovered** | 3 retry scenarios | `node scripts/evaluate-bench-features.js` |

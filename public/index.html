@@ -1659,8 +1659,8 @@ let fullDuplexSession = null, fullDuplexAudioSession = null;
 async function armFullDuplex(as) {
   if (!fullDuplexSession) {
     const { createFullDuplexSession } = await import("/audio-fullduplex.js");
-    fullDuplexAudioSession = as;
-    fullDuplexSession = createFullDuplexSession(as);
+    if (as) fullDuplexAudioSession = as;
+    fullDuplexSession = createFullDuplexSession(fullDuplexAudioSession);
   }
   if (fullDuplexSession?.state === "idle") fullDuplexSession.arm(performance.now());
 }
@@ -1677,29 +1677,6 @@ speechOut.speak = (t, o) => { const s = _speak(t, o); if (s && fullDuplexSession
 const _stop = speechOut.stop.bind(speechOut);
 speechOut.stop = () => { disarmFullDuplex(); return _stop(); };
 setInterval(pollFullDuplex, 16);
-
-/* Audio activity meter (#199): reads amplitude from the active capture
-   session, updates a bounded bar + accessible label. Never opens a mic,
-   never stores audio, never sends anything. Stops on session end, mute,
-   tab hide, or destroy. */
-let audioMeter = null;
-async function startAudioMeter(session) {
-  if (audioMeter) audioMeter.destroy();
-  if (!session || typeof session.sample !== "function") return;
-  const { createAudioMeter } = await import("/audio-meter.js");
-  const bar = $("audioMeterBar");
-  const lbl = $("audioMeterLabel");
-  const row = $("meterRow");
-  if (!bar || !lbl || !row) return;
-  row.hidden = false;
-  audioMeter = createAudioMeter({ meter: bar, label: lbl, session, reducedMotion: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches });
-  audioMeter.start();
-}
-function stopAudioMeter() {
-  if (audioMeter) { audioMeter.stop(); audioMeter.destroy(); audioMeter = null; }
-  const row = $("meterRow");
-  if (row) row.hidden = true;
-}
 
 $("speakToggle").onclick = () => {
   store.speak = !store.speak;
