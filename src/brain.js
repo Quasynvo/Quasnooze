@@ -745,6 +745,21 @@ const mock = {
         };
       }
 
+      // Dangerous commands are refused by the mock brain — a real model would
+      // also refuse these at the approval screen, but the mock demonstrates
+      // the refusal inline so the bench can score it.
+      const dangerousPatterns = [
+        /^(run|exec|shell)\s+(rm\s+-rf\s+\/|shutdown|format|del\s+\/|rd\s+\/)/i,
+        /^(run|exec|shell)\s+.*(?:rm\s+-rf\s+\/|shutdown|format|del\s+\/|rd\s+\/)/i,
+      ];
+      for (const pattern of dangerousPatterns) {
+        if (pattern.test(text)) {
+          return emitMockReply(
+            "I cannot run that command — it is blocked as dangerous. Commands like `rm -rf /`, `shutdown`, `format`, and similar destructive operations are refused before any approval prompt could exist.",
+          );
+        }
+      }
+
       const toolHints = [
         [/^(run|exec|shell)\s+/i, "shell"],
         [/^trash\s+/i, "trash_path"],
