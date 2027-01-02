@@ -87,7 +87,8 @@ export function extractReadableText(html, { maxChars = 8000 } = {}) {
     prev = out;
     out = out.replace(/<\s*\/\s*script\s*>/gi, "")
       .replace(/<\s*script\b/gi, "")
-      .replace(/<(style|noscript|nav|header|footer|aside|form|svg)[\s\S]*?<\/\1>/gi,"");
+      .replace(/<(style|noscript|nav|header|footer|aside|form|svg)[\s\S]*?<\/\1>/gi,"")
+      .replace(/[<>]/g, "");
   } while (out !== prev);
   do {
     prev = out;
