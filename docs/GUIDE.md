@@ -60,7 +60,7 @@ table below before assuming it is on-device.
   clipboard contents restored afterwards. **Esc** cancels mid-hold (nothing pasted, no audio kept),
   quick taps and AltGr combinations still behave normally, and dictation never starts while an
   approval is waiting on the panel. It runs on the built-in local speech engine; research details in
-  [the desktop guide](DESKTOP.md#daily-use).
+  [the desktop guide](DESKTOP.md#daily-use) and all shortcuts in [Keyboard shortcuts](KEYBOARD.md).
 - **Spoken replies** — tap 🔈 once to opt in. The panel reads completed answers aloud with an
   installed local voice (`localService=true`), queued so it never talks over itself. No
   `WHISPER_URL`, server TTS endpoint or cloud account is involved. A network-only voice is
