@@ -13,15 +13,15 @@
 <p align="center">Quasnooze is a local-first AI assistant that verifies its actions: it chats, remembers facts, manages tasks and reminders, and works with your files on your own machine — asking before making changes and reading results back instead of trusting a tool's say-so.</p>
 
 <p align="center">
-  <a href="https://quasynvo.github.io/Quasnooze/">Website</a> ·
-  <a href="https://quasynvo.github.io/Quasnooze/demo/">Live demo</a> ·
-  <a href="https://quasynvo.github.io/Quasnooze/docs/">Guides</a> ·
+  <a href="https://ranjithrosan17.github.io/Quasnooze/">Website</a> ·
+  <a href="https://ranjithrosan17.github.io/Quasnooze/demo/">Live demo</a> ·
+  <a href="https://ranjithrosan17.github.io/Quasnooze/docs/">Guides</a> ·
   <a href="https://github.com/Quasynvo/Quasnooze/discussions">Discussions</a> ·
   <a href="#contribute">Contribute</a> ·
   <a href="https://github.com/Quasynvo/Quasnooze">GitHub</a>
 </p>
 
-<p align="center">⚡ <b><a href="https://quasynvo.github.io/Quasnooze/challenge/">Take the AI Trust Challenge</a></b> — a short interactive test: can you catch an AI falsely reporting success? No install or account needed.</p>
+<p align="center">⚡ <b><a href="https://ranjithrosan17.github.io/Quasnooze/challenge/">Take the AI Trust Challenge</a></b> — a short interactive test: can you catch an AI falsely reporting success? No install or account needed.</p>
 
 <p align="center">
   <a href="https://github.com/Quasynvo/Quasnooze/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/Quasynvo/Quasnooze?style=flat-square&labelColor=080d19&color=a78bfa" /></a>
@@ -33,7 +33,7 @@
 </p>
 
 <p align="center">
-  <a href="https://quasynvo.github.io/Quasnooze/">
+  <a href="https://ranjithrosan17.github.io/Quasnooze/">
     <picture>
       <source media="(prefers-reduced-motion: reduce)" srcset="assets/readme-hero-static.svg" type="image/svg+xml" />
       <img src="assets/readme-hero.svg" width="100%" alt="Quasnooze — Ask. Approve. Verify. Crescent moon and signal waves beside orbiting voice-engine ribbons under a starfield (the project site's theme, animated)" />
@@ -95,7 +95,7 @@ Later, `quasnooze update` checks npm for a newer published version and prints th
 
 ## See it in action
 
-*Try the [scripted browser preview](https://quasynvo.github.io/Quasnooze/demo/) — a silent, scripted walkthrough of the five voice-engine states, not live speech or model inference. No install, model, account, or microphone needed. A full request → action preview → approval → Verified screen recording is not published yet; see the [shot list](docs/DEMO-SHOTLIST.md).*
+*Try the [scripted browser preview](https://ranjithrosan17.github.io/Quasnooze/demo/) — a silent, scripted walkthrough of the five voice-engine states, not live speech or model inference. No install, model, account, or microphone needed. A full request → action preview → approval → Verified screen recording is not published yet; see the [shot list](docs/DEMO-SHOTLIST.md).*
 
 <details>
 <summary>Static banner · reduced-motion friendly</summary>
@@ -119,18 +119,18 @@ Later, `quasnooze update` checks npm for a newer published version and prints th
 
 ## Explore the site
 
-The [project site](https://quasynvo.github.io/Quasnooze/) mirrors the repo as interactive pages, with the same numbers and stated limits:
+The [project site](https://ranjithrosan17.github.io/Quasnooze/) mirrors the repo as interactive pages, with the same numbers and stated limits:
 
 | Page | What it covers |
 |---|---|
-| 🧭 [Use cases](https://quasynvo.github.io/Quasnooze/use-cases/) | Local-first workflows built from the shipped feature set |
-| ⚖️ [Compare](https://quasynvo.github.io/Quasnooze/compare/) | Evidence-backed trade-offs against other AI assistants |
-| 🛠️ [Developers](https://quasynvo.github.io/Quasnooze/developers/) | SDK, verifier MCP server, and CLI references |
-| 🔒 [Trust](https://quasynvo.github.io/Quasnooze/trust/) | Privacy boundaries: what stays local, what is encrypted, and what is not |
-| 🚀 [Releases](https://quasynvo.github.io/Quasnooze/releases/) | Milestones and shipping history |
-| 🗺️ [Roadmap](https://quasynvo.github.io/Quasnooze/roadmap/) | Capability status and what is next |
-| 🤝 [Community](https://quasynvo.github.io/Quasnooze/community/) | Contributors, open issues, and ways to join |
-| 📚 [Guides](https://quasynvo.github.io/Quasnooze/docs/) | Searchable user and developer documentation |
+| 🧭 [Use cases](https://ranjithrosan17.github.io/Quasnooze/use-cases/) | Local-first workflows built from the shipped feature set |
+| ⚖️ [Compare](https://ranjithrosan17.github.io/Quasnooze/compare/) | Evidence-backed trade-offs against other AI assistants |
+| 🛠️ [Developers](https://ranjithrosan17.github.io/Quasnooze/developers/) | SDK, verifier MCP server, and CLI references |
+| 🔒 [Trust](https://ranjithrosan17.github.io/Quasnooze/trust/) | Privacy boundaries: what stays local, what is encrypted, and what is not |
+| 🚀 [Releases](https://ranjithrosan17.github.io/Quasnooze/releases/) | Milestones and shipping history |
+| 🗺️ [Roadmap](https://ranjithrosan17.github.io/Quasnooze/roadmap/) | Capability status and what is next |
+| 🤝 [Community](https://ranjithrosan17.github.io/Quasnooze/community/) | Contributors, open issues, and ways to join |
+| 📚 [Guides](https://ranjithrosan17.github.io/Quasnooze/docs/) | Searchable user and developer documentation |
 
 ## Why Quasnooze
 
@@ -227,7 +227,7 @@ npm run speech:hardware
 
 ## Documentation
 
-[Documentation](https://quasynvo.github.io/Quasnooze/docs/) · [Start here](docs/START-HERE.md) · [User guide](docs/GUIDE.md) · [Workflow Studio teaching mode](docs/WORKFLOW-STUDIO.md) · [Plan workflow](docs/WORKFLOW.md) · [Overview: setup, CLI, voice](docs/OVERVIEW.md) · [Results](docs/RESULTS.md) · [Windows voice](docs/DESKTOP.md) · [Providers](docs/PROVIDERS.md) · [Security](SECURITY.md) · [README design notes](docs/README-REFRESH.md)
+[Documentation](https://ranjithrosan17.github.io/Quasnooze/docs/) · [Start here](docs/START-HERE.md) · [User guide](docs/GUIDE.md) · [Workflow Studio teaching mode](docs/WORKFLOW-STUDIO.md) · [Plan workflow](docs/WORKFLOW.md) · [Overview: setup, CLI, voice](docs/OVERVIEW.md) · [Results](docs/RESULTS.md) · [Windows voice](docs/DESKTOP.md) · [Providers](docs/PROVIDERS.md) · [Security](SECURITY.md) · [README design notes](docs/README-REFRESH.md)
 
 ## Contribute
 
@@ -250,7 +250,7 @@ You do not need to star the repository or follow anyone to contribute.
 
 ## FAQ
 
-**Do I need a model to try Quasnooze?** No. The [browser preview](https://quasynvo.github.io/Quasnooze/demo/) and source-checkout `npm run demo` use scripted responses. Real answers require a configured model; local Ollama is the default path. If the model does not respond, see [Ollama troubleshooting](docs/PROVIDERS.md#troubleshooting).
+**Do I need a model to try Quasnooze?** No. The [browser preview](https://ranjithrosan17.github.io/Quasnooze/demo/) and source-checkout `npm run demo` use scripted responses. Real answers require a configured model; local Ollama is the default path. If the model does not respond, see [Ollama troubleshooting](docs/PROVIDERS.md#troubleshooting).
 
 **Are the GIFs live demos?** No. Both animations are explicitly labelled scripted previews. The verification GIF renders real `quasnooze verify` output with injected faults; it is not a recording of a model or physical microphone.
 
@@ -289,7 +289,7 @@ You do not need to star the repository or follow anyone to contribute.
 
 ## Community
 
-Questions, setup help, ideas, and show-and-tell live in [GitHub Discussions](https://github.com/Quasynvo/Quasnooze/discussions). Reproducible bugs and concrete features go through the [issue templates](https://github.com/Quasynvo/Quasnooze/issues/new/choose); releases are announced to repo watchers and on the [site](https://quasynvo.github.io/Quasnooze/releases/).
+Questions, setup help, ideas, and show-and-tell live in [GitHub Discussions](https://github.com/Quasynvo/Quasnooze/discussions). Reproducible bugs and concrete features go through the [issue templates](https://github.com/Quasynvo/Quasnooze/issues/new/choose); releases are announced to repo watchers and on the [site](https://ranjithrosan17.github.io/Quasnooze/releases/).
 
 ## Contributing
 
