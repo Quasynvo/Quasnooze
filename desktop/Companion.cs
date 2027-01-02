@@ -2884,7 +2884,7 @@ public static class QuasnoozeCompanion {
                 ChatWindow.ClientSizeChanged += (s, e) => arrange();
                 arrange();
                 ChatWindow.FormClosing += (s, e) => { e.Cancel = true; ChatWindow.Hide(); };
-                ChatWindow.WindowStateChanged += (s, e) => {
+                ChatWindow.Resize += (s, e) => {
                     // Minimizing docks back to the ribbon with an unread badge; restoring clears it.
                     if (ChatWindow.WindowState == FormWindowState.Minimized && PulseRibbon != null && !PulseRibbon.IsDisposed) {
                         ChatWindow.Hide();
