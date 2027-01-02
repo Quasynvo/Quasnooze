@@ -1650,7 +1650,7 @@ async function armFullDuplex(as) {
   if (!fullDuplexSession) {
     const { createFullDuplexSession } = await import("/audio-fullduplex.js");
     if (as) fullDuplexAudioSession = as;
-    fullDuplexSession = createFullDuplexSession(as || fullDuplexAudioSession);
+    fullDuplexSession = createFullDuplexSession(fullDuplexAudioSession);
   }
   if (fullDuplexSession?.state === "idle") fullDuplexSession.arm(performance.now());
 }
