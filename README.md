@@ -30,6 +30,12 @@
   <a href="https://www.npmjs.com/package/@quasynvo/quasnooze"><img alt="npm package version" src="https://img.shields.io/npm/v/@quasynvo/quasnooze?style=flat-square&labelColor=080d19&color=6ee7f9" /></a>
   <img alt="Node.js 22 or newer" src="https://img.shields.io/badge/Node.js-22%2B-a78bfa?style=flat-square&labelColor=080d19" />
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-6ee7f9?style=flat-square&labelColor=080d19" /></a>
+  <a href="https://hub.xerj.org/contributors/RANJITHROSAN17"><img alt="XERJ Corpus Hub contributor" src="https://hub.xerj.org/contributors/RANJITHROSAN17/badge.svg" /></a>
+  <a href="https://github.com/Quasynvo/Quasnooze/graphs/contributors"><img alt="GitHub contributors" src="https://img.shields.io/github/contributors/Quasynvo/Quasnooze?style=flat-square&labelColor=080d19&color=a78bfa" /></a>
+  <a href="https://www.npmjs.com/package/@quasynvo/quasnooze"><img alt="npm downloads" src="https://img.shields.io/npm/dm/@quasynvo/quasnooze?style=flat-square&labelColor=080d19&color=6ee7f9" /></a>
+  <a href="https://github.com/Quasynvo/Quasnooze/issues"><img alt="GitHub issues" src="https://img.shields.io/github/issues/Quasynvo/Quasnooze?style=flat-square&labelColor=080d19&color=a78bfa" /></a>
+  <a href="https://github.com/Quasynvo/Quasnooze/commits/main"><img alt="Last commit" src="https://img.shields.io/github/last-commit/Quasynvo/Quasnooze?style=flat-square&labelColor=080d19&color=6ee7f9" /></a>
+  <img alt="Repo size" src="https://img.shields.io/github/repo-size/Quasynvo/Quasnooze?style=flat-square&labelColor=080d19&color=a78bfa" />
 </p>
 
 <p align="center">
