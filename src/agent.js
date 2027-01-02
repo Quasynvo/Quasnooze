@@ -1959,7 +1959,7 @@ async function runAgentTurn({
           continue;
         }
         if (!plan.result) continue;
-        const { call, tool, label } = plan;
+        const { call, tool } = plan;
         const { result, verification } = plan;
 
         if (verification) {
