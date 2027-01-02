@@ -1641,6 +1641,33 @@ const speechOut = createSpeechOut({
 speechOut.setEnabled(store.speak);
 window.speechSynthesis?.addEventListener?.("voiceschanged", () => speechOut.refreshVoices());
 
+/* Full-duplex barge-in (Priority 6): while TTS speaks and the mic is open,
+   watch for the user talking over the assistant. Fires bargeIn() on voice
+   onset — the same interrupt path keyboard and voice already share. AEC is
+   delegated to the browser's echoCancellation constraint. */
+let fullDuplexSession = null, fullDuplexAudioSession = null;
+async function armFullDuplex(as) {
+  if (!fullDuplexSession) {
+    const { createFullDuplexSession } = await import("/audio-fullduplex.js");
+    if (as) fullDuplexAudioSession = as;
+    fullDuplexSession = createFullDuplexSession(fullDuplexAudioSession);
+  }
+  if (fullDuplexSession?.state === "idle") fullDuplexSession.arm(performance.now());
+}
+const disarmFullDuplex = () => fullDuplexSession?.disarm();
+const pollFullDuplex = () => {
+  if (fullDuplexSession?.active) {
+    const e = fullDuplexSession.sample();
+    if (e) { disarmFullDuplex(); bargeIn("voice"); return true; }
+  }
+  return false;
+};
+const _speak = speechOut.speak.bind(speechOut);
+speechOut.speak = (t, o) => { const s = _speak(t, o); if (s && fullDuplexSession) armFullDuplex(fullDuplexAudioSession); return s; };
+const _stop = speechOut.stop.bind(speechOut);
+speechOut.stop = () => { disarmFullDuplex(); return _stop(); };
+setInterval(pollFullDuplex, 16);
+
 $("speakToggle").onclick = () => {
   store.speak = !store.speak;
   localStorage.setItem("pinch.speak", store.speak ? "1" : "0");

@@ -77,8 +77,6 @@ export function truncateKeepingEnds(text, maxChars, marker = "\n[…middle omitt
   const tail = room - head;
   let headText = value.slice(0, head);
   // Never cut inside a markup tag. Half of `<instruction-skill id="…"` teaches
-  // the model nothing and reads like corruption in a transcript, so the head
-  // backs up to the last complete line when the cut lands inside `<…>`.
   const lastOpen = headText.lastIndexOf("<");
   if (lastOpen !== -1 && headText.indexOf(">", lastOpen) === -1) {
     const lastNewline = headText.lastIndexOf("\n");
@@ -138,15 +136,10 @@ export function fit(messages, { tools = [], numCtx = ctx.numCtx, numPredict = ct
   const systemTokens = approxTokens(system?.content || "");
 
   // Leave room for the reply as well as the prompt; a prompt that exactly fills
-  // the window gets truncated by the provider in the least convenient place.
   let budget = numCtx - numPredict - systemTokens - toolsTokens;
 
   const keepList = (Array.isArray(mustKeep) ? mustKeep : []).filter((m) => m && rest.includes(m));
   // The turn being answered is never optional. It used to be possible for the
-  // fixed overhead (tool schemas + system prompt + reply reserve) to consume the
-  // whole window, at which point the *question itself* was the first thing
-  // dropped — a request answered from history alone. Whatever else gives way,
-  // the newest message survives, compacted if it must be.
   const current = rest.length ? rest[rest.length - 1] : null;
   const reserved = [...keepList];
   if (current && !reserved.includes(current)) reserved.push(current);
@@ -167,8 +160,6 @@ export function fit(messages, { tools = [], numCtx = ctx.numCtx, numPredict = ct
   let reservedMessages = reserved;
   if (reservedCost > budget && reserveFlexible) {
     // Policy-adjacent data (the owner's notes) yields before the question does:
-    // shrink the mustKeep messages, then the current turn only if it alone is
-    // bigger than everything else put together.
     const questionCost = current ? costOf(current) : 0;
     const roomForNotes = Math.max(0, budget - questionCost);
     const out = [];
@@ -199,8 +190,6 @@ export function fit(messages, { tools = [], numCtx = ctx.numCtx, numPredict = ct
     }
   }
   // original message -> the message that will actually be sent for it. Ordered
-  // by the original position, not by the order the shrink loop visited them, so
-  // the notes stay between the policy and the conversation.
   const shrinkFor = new Map(reservedMessages.map((m, i) => [reserved[i], m]));
   const emitted = new Map(reserved.map((m) => [m, shrinkFor.get(m) ?? m]));
   budget -= reservedCost;
@@ -213,15 +202,11 @@ export function fit(messages, { tools = [], numCtx = ctx.numCtx, numPredict = ct
     if (reservedSet.has(rest[i])) continue; // reserved already, never counted twice
     const cost = costOf(rest[i]);
     // Stop at the first message that does not fit: the kept window must stay
-    // contiguous from the newest turn backwards, or an assistant tool_calls
-    // message can be dropped while its tool result survives — invalid input
-    // for both providers, and a lie about what the model actually saw.
     if (cost > budget) break;
     budget -= cost;
     kept.unshift(rest[i]);
   }
   // A tool result whose assistant tool_calls message was trimmed is not valid
-  // input for either provider — drop the orphans that head what survived.
   while (kept.length && kept[0].role === "tool") kept.shift();
 
   const keptSet = new Set(kept);
@@ -230,7 +215,6 @@ export function fit(messages, { tools = [], numCtx = ctx.numCtx, numPredict = ct
   const summarized = Boolean(summary) && dropped > 0;
   const out = system ? [system] : [];
   // Reserved messages keep their original order relative to the kept history:
-  // a note injected between the policy and the conversation stays there.
   let announced = false;
   for (const message of rest) {
     if (emitted.has(message)) {

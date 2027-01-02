@@ -16,7 +16,6 @@ export const DOCUMENT_LIMITS = Object.freeze({
 const terms = (text) => text.toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) || [];
 
 // LRU is only an optimization, never an authority. Every search re-walks the
-// folder, re-applies the caller's policy and opens/fstats each candidate.
 const cache = new Map();
 let cacheWeight = 0;
 function forget(path) {

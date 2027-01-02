@@ -298,13 +298,11 @@ export function describeCall(name, args) {
   if (name === "shell") {
     const screen = screenCommand(a.command || "");
     // Surface paths outside the workspace in the prompt itself: the human
-    // decision is the real control, so give them the one detail that matters.
     const outside = screen.escapes?.length ? `  ⚠ outside workspace: ${screen.escapes.join(", ")}` : "";
     return `run: ${a.command}${a.cwd ? `  (in ${a.cwd})` : ""}${outside}`;
   }
   if (name === "write_file") return `write ${a.path} (${Buffer.byteLength(typeof a.content === "string" ? a.content : "", "utf8")} bytes)`;
   // File actions are batches: the human gate has to see every operation in
-  // the plan, not "operations=[object Object]".
   if (name === "move_path" || name === "rename_path" || name === "trash_path") {
     const ops = Array.isArray(a.operations) ? a.operations : [];
     const parts = ops.slice(0, 6).map((op) => {
@@ -415,7 +413,6 @@ async function handleWorkflowCommand({ command, sessionId, channel, onEvent, act
   }
 
   // A design that is waiting for the one permitted clarification takes the next
-  // `/plan <answer>` as its answer rather than starting a second workflow.
   const answering = active && active.state === "design" && active.clarifications >= 1 ? active : null;
   const continuing = active && ["awaiting-design-approval", "planned", "executing"].includes(active.state) ? active : null;
 
@@ -454,7 +451,6 @@ async function handleWorkflowCommand({ command, sessionId, channel, onEvent, act
 
     if (design.error) {
       // No design exists, so there is nothing to approve and nothing to run.
-      // Block the workflow so a later /approve cannot resurrect a half-turn.
       submitDesign(workflow, "");
       return {
         reply: `∿ Could not draft a design, so nothing was executed.\n\n${explainBrainFailure(design.error, activeModel)}`,
@@ -528,11 +524,8 @@ async function runAgentTurn({
   // Speech-recognition confidence for this turn (issue #171): a number 0..1
   confidence,
   // Optional ingress provenance envelope (issue #322): e.g. channel messages
-  // from an allowlisted non-owner sender enter as { origin: "channel", trust: "untrusted" }.
   provenance = null,
   // An internal, context-bound text-only preview from the voice prefetch path.
-  // It is never a client-supplied answer: the server validates the exact
-  // messages and model selection before this option can be used.
   speculative = null,
 }) {
   const activeHarness = resolveHarnessPipeline(harness, config.harnessEvents, { paths: config.configScanPaths, tools: config.configScanTools });
@@ -555,8 +548,6 @@ async function runAgentTurn({
   let activeModel = selectedModel; // May become a turn-only local vision selection.
   const startedAt = Date.now();
   // The server passes the instant the request arrived; a channel, the CLI or a
-  // test has no such instant and anchors on this turn's start instead. Either
-  // way a stage is a duration from a real clock, never a guess.
   const stageAnchorAt = Number.isFinite(stageAnchor) ? stageAnchor : startedAt;
   const markFirstToken = () => {
     if (stages && stages.firstTokenMs === null) stages.firstTokenMs = Math.max(0, Date.now() - stageAnchorAt);
@@ -646,7 +637,6 @@ async function runAgentTurn({
   }
 
   // Explicit human slash command only; model/tool output cannot select a repo
-  // or approve a worktree. A worktree is not a sandbox and has shared Git data.
   const codingCommand = !attachments.length && /^\/coding(?:\s|$)/i.test(String(text).trim()) ? String(text).trim() : null;
   if (codingCommand) {
     if (!config.codingMode) return simpleTurn("Coding worktrees are disabled. Set QUASNOOZE_CODING_MODE=on to opt in.");
@@ -710,7 +700,6 @@ async function runAgentTurn({
       outcome = await handleWorkflowCommand({ command: wfCommand, sessionId, channel, onEvent, activeModel });
     } catch (err) {
       // A corrupt store, a refused transition, a model that vanished: all of them
-      // end the turn with a sentence, never with a half-started plan.
       const why = err instanceof WorkflowStoreError ? err.message : `the workflow could not continue (${err.message})`;
       return simpleTurn(`∿ Nothing was executed. ${why}`);
     }
@@ -743,8 +732,6 @@ async function runAgentTurn({
   }
 
   // Numeric read-backs are resolved before normal routing. "wrong" only opens
-  // a bounded edit prompt; the next reply becomes a forced update of the same
-  // reminder/task/fact through the ordinary tool pipeline, never a model guess.
   const numericTurn = prepareNumericTurn({ sessionId, text, attachments, unattended, signal });
   if (numericTurn.handled) {
     appendMessage(sessionId, { role: "user", content: text });
@@ -754,8 +741,6 @@ async function runAgentTurn({
   const correctionFast = numericTurn.correction || null;
 
   // Exact owner-written macro phrases are decided before the model. A miss is
-  // an ordinary conversation turn; a hit expands into the same per-tool loop as
-  // a model call, so approval, policy, verification and receipts are unchanged.
   const macroFast = !unattended && !attachments.length && !workflowRun && !signal?.aborted
     ? matchMacroPhrase(text)
     : null;
@@ -768,11 +753,8 @@ async function runAgentTurn({
     ? null
     : skillContextForTurn({ text, autonomy, taskOverride: skillOverride });
   // The index goes into the agent prompt only, and only when at least one
-  // skill is enabled: a machine with no registry pays zero tokens for this.
   const skillIndex = talkOnly && !skillOverride ? "" : enabledSkillIndex();
   // The selected notes are pinned for the whole loop: budget.fit reserves them
-  // before history, so a long conversation evicts old turns, never the notes
-  // (and never the system policy, which was already the rule).
   const pinnedSkillMessage = skillContext ? buildSkillMessage(skillContext.text) : null;
   if (skillContext) {
     onEvent({
@@ -788,7 +770,6 @@ async function runAgentTurn({
   }
   const session = loadSession(sessionId);
   // A transport failure is UI/runtime evidence, not the assistant's persona.
-  // Do not prime a recovered model to keep claiming it is offline.
   const history = buildPromptHistory(session, { talkOnly });
 
   // The document itself lives for one turn (it is in memory, not on disk), but
@@ -803,8 +784,6 @@ async function runAgentTurn({
     role: "user",
     content: text,
     // Plain extracted text, never the <untrusted-document> wrapper: a stale
-    // wrapper replayed into history would look like a live attachment and would
-    // still be carrying its "this is data" preamble three turns later.
     ...(attached.length
       ? { attachments: attached, excerpt: attachments.map((a) => a.text || "").join("\n").slice(0, 2000) }
       : {}),
@@ -939,8 +918,6 @@ async function runAgentTurn({
           );
         }
         // A correction is a forced update, not a new request. If it fails,
-        // return the tool's reason directly; falling through to the model could
-        // create a duplicate reminder/task/fact instead of fixing the original.
         if (correctionFast && (!fastResult?.ok || fastVerification?.status === VERIFY_CONTRADICTED)) {
           const reply = `Could not apply the correction: ${String(fastResult?.output || "the update was not confirmed").slice(0, 600)}`;
           const failedTrace = [{
@@ -956,7 +933,6 @@ async function runAgentTurn({
           return { text: reply, firstTextMs: fastMs, error: null, trace: failedTrace, sessionId, guard: [], sources: [], ms: fastMs };
         }
         // A deterministic answer that cannot be confirmed is not an answer: hand
-        // the turn to the model rather than return a claim nobody checked.
         if (fastResult?.ok && fastVerification?.status !== VERIFY_CONTRADICTED) {
           // The deterministic path composes its own sentence from a result it
           let reply = composeFastReply(fast, fastResult.output);
@@ -1178,13 +1154,10 @@ async function runAgentTurn({
   let turnPlan = null;
   let finalText = "";
   // Issue #171: set when this turn ends with the bounded question instead of
-  // the action; `clarificationAsked` enforces one question per turn.
   let clarificationStop = null;
   let clarificationAsked = false;
   let brainFailed = false, modelOutputFailed = false, firstTextMs = null;
   // The user stopped this turn (barge-in, stop button, closed tab). It is its
-  // own outcome — not a brain failure, not STREAM_CUT — and it never carries
-  // an error code, so the telemetry rate of interrupts is readable on its own.
   let interrupted = false;
   let rounds = 0;
   let tokens = 0;
@@ -1220,7 +1193,6 @@ async function runAgentTurn({
     addSource(sources, { kind: "attachment", title: a.name, ref: a.name, snippet: (a.text || "").slice(0, 160) });
   }
   // One id for this turn, so anything it mutates (the file-action journal)
-  // can be traced back to the conversation that asked for it.
   const turnId = `turn_${Date.now().toString(36)}_${randomBytes(4).toString("hex")}`;
   const ctx = {
     channel,
@@ -1300,7 +1272,6 @@ async function runAgentTurn({
     };
     if (signal?.aborted) {
       // The user's interrupt wins over everything: no further model call and
-      // no queued tool starts after this point (issue #169).
       interrupted = true;
       finalText = "Turn interrupted — you stopped it before it finished.";
       if (activeMacroName) macroStop = { name: activeMacroName, step: macroStepsAttempted + 1, reason: "cancelled" };
@@ -1331,8 +1302,6 @@ async function runAgentTurn({
       out = { content: "", toolCalls: macroCalls(macroFast), tokens: 0 };
     } else if (speculativeMatch) {
       // The preview was produced with the same messages, model and talk-only
-      // options. It is safe to adopt only because it is non-empty and has no
-      // tool calls; no provisional tool can execute on this path.
       out = speculative.result;
       speculative.onOutcome?.(true);
       if (out.content) {
@@ -1364,14 +1333,12 @@ async function runAgentTurn({
       }
       try {
         // Stream the model's words straight to whoever is waiting. Tool rounds
-        // usually produce no text, so this costs nothing when it does not apply.
         out = await brain.chat(messages, {
           selection: activeModel,
           allowFallback: !localImageTurn && !routeLocalOnly,
           ...(turnSummary ? { summary: turnSummary } : {}),
           ...(routeCandidates ? { modelCandidates: routeCandidates } : {}),
           // The interrupt rides with the request: aborting the turn stops the
-          // provider stream itself, not just our reading of it (issue #169).
           ...(signal ? { signal } : {}),
           tools: talkOnly ? [] : (() => {
             const referents = sessionId ? loadReferents(sessionId) : null;
@@ -1426,8 +1393,6 @@ async function runAgentTurn({
       } catch (err) {
         if (signal?.aborted) {
           // The request stopped because the user said so. That is an
-          // interruption, not a brain failure: no error code, no retry trail,
-          // and the loop exits without touching a tool.
           interrupted = true;
           finalText = "Turn interrupted — you stopped it before it finished.";
           break;
@@ -1452,8 +1417,6 @@ async function runAgentTurn({
       const expanded = invalidSelection ? null : expandMacroName(selected.name);
       if (!invalidSelection && !expanded) {
         // Unknown names fall through unchanged to the normal tool loop. The
-        // dispatcher returns a bounded "Unknown macro" tool result, and the
-        // model gets its ordinary follow-up turn — no repair, no steps run.
         finalText = "Unknown macro name. No steps were attempted; ask which loaded macro to use.";
         messages.push({ role: "assistant", content: out.content || "", toolCalls: out.toolCalls });
         messages.push({ role: "tool", name: "run_macro", toolCallId: selectedMacroCall.id, content: `BAD_TOOL_ARGS: ${finalText}` });
@@ -1507,8 +1470,6 @@ async function runAgentTurn({
         for (const [i, message] of messages.entries()) {
           if (message.role === "system") {
             // The multi-step contract is only worth its prefill on a turn that
-            // is actually multi-step. The system message is replaced, never
-            // duplicated, so the budget still sees one system prompt.
             messages[i] = { ...message, content: `${message.content}\n\n${RECEIPT_CONTRACT}` };
             break;
           }
@@ -1521,8 +1482,6 @@ async function runAgentTurn({
       if (call.macro) macroStepsAttempted += 1;
       const tool = TOOL_MAP.get(call.name);
       // Independent execution-time intent guard: even if a model hallucinates or
-      // prompt injection emits a mutating/dynamic tool on a read-only, preview-only,
-      // negated, or cancelled turn, refuse it BEFORE execution.
       if (activeRoute?.readOnlyEnforced && (!activeRoute.names.has(call.name) || tool?.dangerous === true)) {
         const why = `Refused ${String(call.name).slice(0, 100)}: this turn is ${activeRoute.intentHint} and does not authorize changes.`;
         refusePlan(call, tool, call.name, "intent-guard", `Blocked by intent guard: ${why}`);
@@ -1546,7 +1505,6 @@ async function runAgentTurn({
         : validateArgs(tool, call.arguments);
 
       // One bounded repair per turn. It can only repair the same tool, and
-      // the result still goes through every normal risk and approval check.
       if (invalid && argumentRepairs === 0 && !signal?.aborted && !isArmed()) {
         argumentRepairs++;
         onEvent({ type: "tool_repair", name: call.name, attempt: 1 });
@@ -1596,8 +1554,6 @@ async function runAgentTurn({
       }
 
       // Ticket tracking is opt-in and default-off. The schemas are already
-      // hidden, but a model that remembered the name from an earlier session
-      // must get a refusal, not a filesystem read.
       if (TRACKER_TOOL_NAMES.includes(tool.name) && !isTrackerEnabled()) {
         const msg = "Ticket tracking is off (QUASNOOZE_TRACKER=off). Nothing was read or written. " +
           "The owner can enable it with QUASNOOZE_TRACKER=on and run tracker setup.";
@@ -1614,7 +1570,6 @@ async function runAgentTurn({
       }
 
       // Side-effect-free preparation can capture the real target for a dry-run
-      // approval. Its result is trusted tool state, never model-writable args.
       let actionPreparation;
       if (typeof tool.prepare === "function") {
         try {
@@ -1640,14 +1595,11 @@ async function runAgentTurn({
           : null;
       const commitProposal = detectCommitProposal(tool.name, call.arguments, { tool });
       // Volume/media system_control actions are `act` but non-destructive:
-      // one disclosed approval may cover the rest of the session. Unattended
-      // runs never consult grants — the unattended gate below still refuses.
       const sysControl = tool.name === "system_control" ? classifySystemControl(call.arguments?.action) : null;
       const grantKey = sysControl?.sessionGrantable && !unattended ? sysControl.grantKey : null;
       const sessionGranted = hasSessionGrant(sessionId, grantKey);
 
       // 2. Deterministic policy checks (beforeTool, plus beforeCommit on commit proposals).
-      // Handlers may restrict ("ask" / "deny") or fail closed; they can never authorize.
       let policyDecision = POLICY_DECISIONS.CONTINUE;
       let policyReason = null;
       let policyCancelled = false;
@@ -1732,7 +1684,6 @@ async function runAgentTurn({
       }
 
       // 3. Existing unattended, catastrophic-screen, and session user-approval gates.
-      // Policy "continue" (or ignored "allow") never suppresses any baseline gate.
       if (
         unattended &&
         (DANGEROUS.has(tool.name) ||
@@ -1778,13 +1729,11 @@ async function runAgentTurn({
       }
       if (sessionGranted && !policyMustAsk && DANGEROUS.has(tool.name) && !config.autoApprove) {
         // Surface the skipped prompt instead of hiding it: the transcript must
-        // show this ran under an earlier session approval, not silently.
         onEvent({ type: "auto", name: tool.name, why: "volume/media control approved earlier this session" });
       }
 
       const mustAsk = baselineMustAsk || policyMustAsk;
       // Set only by the branch below, after a human answered yes to *this*
-      // call. It is per-iteration state, so it cannot leak to the next tool.
       let trackerWriteApproval = null;
       if (mustAsk) {
         // Issue #171: when the recogniser could not land the words and the
@@ -1803,7 +1752,6 @@ async function runAgentTurn({
           // Recorded exactly like any other non-run: the receipt ledger shows
           refusePlan(call, tool, label, "clarification", `Clarification needed: ${question}`);
           // A macro stops here too: its remaining steps wait for the answer,
-          // and the summary must not later claim the plan completed.
           stopMacro(call, "clarification asked; waiting for the answer");
           onEvent({ type: "clarification", phase: "asked", tool: tool.name, question, options });
           record({
@@ -1825,7 +1773,6 @@ async function runAgentTurn({
             `width=${actionPreparation.target.rectangle.width}, height=${actionPreparation.target.rectangle.height}).`
           : "";
         // The scope of a yes is part of the question: a session-grantable
-        // approval says so in the prompt itself, never retroactively.
         const description = approvalDescription(
           (grantKey
             ? `${label}\nApproving also allows further volume/media control in this session without asking again. Lock and sleep always ask.`
@@ -1847,11 +1794,8 @@ async function runAgentTurn({
           continue;
         }
         // A disclosed session-grantable approval was answered yes: remember it
-        // for this session only, so the next volume press does not re-prompt.
         recordSessionGrant(sessionId, grantKey);
         // The ticket-drafting adapter refuses writes without this token, and
-        // only this line can mint it: the model cannot approve its own write,
-        // because tool arguments are JSON and this is object identity.
         if (mustAsk) trackerWriteApproval = mintWriteApproval({ tool: tool.name, sessionId, turnId });
       }
 
@@ -2168,7 +2112,6 @@ async function runAgentTurn({
     await executeClearedCalls(executionPlans);
     await settleExecutedCalls(executionPlans);
     // A macro is a closed chain: never spend another model round after its
-    // expanded steps. The final, model-free summary is composed below.
     if (activeMacroName) break;
     if (poisonedStop) {
       finalText =
@@ -2190,7 +2133,6 @@ async function runAgentTurn({
       break;
     }
     // Issue #171: the question ends the turn — no further model round, no
-    // tool output to reinterpret, no second question.
     if (clarificationStop) {
       finalText = clarificationStop.question;
       break;
@@ -2217,7 +2159,6 @@ async function runAgentTurn({
   }
 
   // Issue #171: the question is the turn. It lands after any macro summary —
-  // the person must see the question to answer it, whatever the plan said.
   if (clarificationStop) finalText = clarificationStop.question;
 
   if (!finalText) {
@@ -2269,8 +2210,6 @@ async function runAgentTurn({
         accumulateUsage(redraft?.usage);
         if (!candidate) break;
         // Accepted only when it is *better supported*, not merely different:
-        // a rewrite that still overruns does not replace a draft that told the
-        // user more, and the guard will say so either way.
         if (!auditReceiptClaims({ reply: candidate, receipts: receiptList }).mismatches.length) {
           finalText = candidate;
           claimMismatch = null;
@@ -2283,13 +2222,9 @@ async function runAgentTurn({
   }
 
   // Every abort path inside the loop sets its own text; this is the belt for
-  // any that broke out without one, so an interrupted turn is never recorded
-  // with an empty reply and no outcome.
   if (interrupted && !finalText) finalText = "Turn interrupted — you stopped it before it finished.";
 
   // Post-hoc honesty check: does the reply match what actually happened?
-  // Citation validation runs on the model's own words, before the source block
-  // is appended — otherwise the footer's URLs would look like invented links.
   const citations = validateCitations({ text: finalText, sources: listSources(sources) });
 
   let guard = { flags: [], clean: true };
@@ -2304,7 +2239,6 @@ async function runAgentTurn({
       userText: attachmentBlock.text ? `${text}\n${attachmentBlock.text}` : text,
       toolOutput: toolOutputs.join("\n"),
       // The counts behind check #8. Optional by design: a caller with no
-      // receipts gets exactly the checks it had before.
       receipts: receiptList,
       // Provenance-tagged untrusted payloads behind check #9 (issue #322).
       untrustedInputs,
@@ -2316,12 +2250,9 @@ async function runAgentTurn({
   }
 
   // Read-backs are composed from the exact tool arguments, not model prose, so
-  // they are appended after the honesty audit and before the receipt footer.
   if (numericReadbacks.length) finalText += `\n${numericReadbacks.join("\n")}`;
 
   // If an action was contradicted, the user is told by the transcript itself.
-  // The model was already handed the contradiction; this is the half that does
-  // not depend on the model repeating it.
   const contradicted = trace.filter((t) => t.verification?.status === "contradicted");
   if (contradicted.length) {
     finalText +=
@@ -2330,7 +2261,6 @@ async function runAgentTurn({
   }
 
   // #452: a turn answered by a fallback model says so in the reply itself,
-  // not just in telemetry — the swap is the user's business.
   if (turnRouteNotice && !finalText.includes(turnRouteNotice)) {
     finalText += `\n\n∿ ${turnRouteNotice}`;
     onEvent({ type: "status", message: turnRouteNotice });
@@ -2403,7 +2333,6 @@ async function runAgentTurn({
     if (turnReferents) recordReferents(sessionId, turnReferents, { secrets: turnSecrets() });
   }
   // The offer is one sentence and one data field — not authority. It appears
-  // only after work that actually ran and checked out (issue #207).
   const skillOffer = offerForTurn({ trace: storedTrace, utterance: text, autonomy });
   const finalTextWithOffer = skillOffer ? finalText + compileOfferLine(skillOffer) : finalText;
   appendMessage(sessionId, { role: "assistant", content: finalTextWithOffer, trace: storedTrace, guard: guard.flags, ...((brainFailed || modelOutputFailed) ? { error: brainFailed ? "brain-unreachable" : "model-output-invalid" } : {}) });
@@ -2420,7 +2349,6 @@ async function runAgentTurn({
     autonomy,
     provider: activeModel.provider,
     // Which model, not just which vendor: a price table keys on the model, and
-    // "we spent tokens on openai" is not a number anyone can act on.
     model: activeModel.model,
     ms,
     firstTextMs,
@@ -2471,8 +2399,6 @@ async function runAgentTurn({
     ...(skillOffer ? { skillOffer } : {}),
     sources: sources.items.map((s) => ({ ...s, cited: citations.cited.includes(s.id) })),
     // The plan shown above this turn's steps, and the per-operation totals the
-    // tools reported. Both are data the panel and channels may render; neither
-    // is stored as memory, and neither authorises anything (issue #136).
     ...(() => {
       const summary = summarizeTurn({ receipts: receiptList, plan: turnPlan });
       return {
@@ -2516,11 +2442,9 @@ export function prepareSpeculativePreview({ sessionId, text, channel = "web", co
     if (activeHarness) return refuse("harness-active");
 
     // A provisional partial must never create a new cloud request or use a
-    // cloud fallback. Cloud turns remain ordinary final-transcript calls.
     if (brain.cloudSelected) return refuse("cloud-turn");
     const talk = classifyTalk(clean, []);
     // Only talk/social turns already use tools: [] in the normal agent. An
-    // action turn must never have its needed tool call hidden by a text guess.
     if (talk.kind === "act") return refuse("action-turn");
     const social = talk.kind === "social";
     const talkOnly = true;
@@ -2579,7 +2503,6 @@ export async function previewPreparedSpeculativeTurn(prepared, { signal } = {}) 
     const result = await brain.chat(preview.messages, {
       selection: preview.selection,
       // Never let a discarded partial trigger a fallback request, especially a
-      // cloud fallback. The ordinary final turn keeps its normal routing.
       allowFallback: false,
       tools: [],
       maxTokens: 256,
@@ -2637,7 +2560,6 @@ export async function runAgent(options = {}) {
     }
   } finally {
     // Early returns and thrown errors settle a preview exactly once too. If the
-    // agent already adopted it, this is intentionally a no-op.
     if (!outcomeSettled) speculative?.onOutcome?.(false);
   }
 }
