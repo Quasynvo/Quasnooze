@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repo": "RANJITHROSAN17/Quasnooze",
-  "totalPrs": 356,
+  "totalPrs": 357,
   "authors": [
     {
       "login": "RANJITHROSAN17",
@@ -9,7 +9,7 @@
       "isBot": false,
       "profile": "https://github.com/RANJITHROSAN17",
       "avatar": "https://github.com/RANJITHROSAN17.png?size=112",
-      "prs": 291
+      "prs": 292
     },
     {
       "login": "dependabot",
