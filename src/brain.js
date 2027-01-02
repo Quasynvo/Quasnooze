@@ -212,9 +212,9 @@ function toOllamaMessages(messages) {
 
 async function fitWithTrimHook(
   messages,
-  { tools = [], numCtx = ctx.numCtx, maxTokens = ctx.numPredict, maxHistoryTokens = null, onBeforeContextTrim, mustKeep = [] } = {},
+  { tools = [], numCtx = ctx.numCtx, maxTokens = ctx.numPredict, maxHistoryTokens = null, onBeforeContextTrim, mustKeep = [], summary = null } = {},
 ) {
-  const { messages: fitted, dropped, tokens, compacted } = fit(messages, { tools, numCtx, numPredict: maxTokens, maxHistoryTokens, mustKeep });
+  const { messages: fitted, dropped, tokens, compacted, summarized } = fit(messages, { tools, numCtx, numPredict: maxTokens, maxHistoryTokens, mustKeep, summary });
   if ((dropped > 0 || compacted.length) && typeof onBeforeContextTrim === "function") {
     try {
       await onBeforeContextTrim({
@@ -227,12 +227,79 @@ async function fitWithTrimHook(
         // Which reserved (policy-adjacent) messages had to be compacted, by
         // length only: their content is the owner's notes, not telemetry.
         compacted: compacted.map((c) => ({ role: c.role, before: c.before, after: c.after })),
+        summarized,
       });
     } catch {
       // Observational callback only: never alter or fail context trimming.
     }
   }
-  return { fitted, dropped, compacted };
+  return { fitted, dropped, compacted, summarized };
+}
+
+/**
+ * Generate a concise summary of a batch of conversation messages using the
+ * model. Returns null on failure — a failed summary falls back to the plain
+ * "omitted" marker, never a broken or empty summary.
+ *
+ * The summary is generated with a dedicated, minimal call: no tools, a tight
+ * token cap, and a fixed instruction. It is labeled as generated data so the
+ * model in the main turn knows it is a summary, not a verbatim transcript.
+ *
+ * @param {Array} messages the messages to summarize
+ * @param {{selection: object, maxTokens?: number}} [opts]
+ * @returns {Promise<string|null>}
+ */
+export async function summarizeMessages(messages, { selection, maxTokens = 400 } = {}) {
+  if (!Array.isArray(messages) || messages.length === 0) return null;
+  const transcript = messages.map((m) => {
+    const role = m.role === "assistant" ? "Assistant" : m.role === "user" ? "User" : m.role;
+    const content = String(m.content || "").slice(0, 600);
+    return `${role}: ${content}`;
+  }).join("\n");
+  try {
+    const out = await chat([
+      { role: "system", content: "Summarize the following conversation in 3-5 sentences. Capture the key topics discussed, decisions made, and any outstanding questions. Be concise and factual." },
+      { role: "user", content: transcript },
+    ], { selection, tools: [], maxTokens, think: false });
+    const text = String(out.content || "").trim();
+    return text || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Provider-neutral token usage for one model call.
+ *
+ * Every transport reports what its API actually returned; nothing is guessed.
+ * Ollama's /api/chat answers with prompt_eval_count / eval_count (its KV
+ * cache is implicit, so no cache-hit counter exists). OpenAI-compatible
+ * endpoints answer with usage.prompt_tokens / completion_tokens and, where
+ * the provider reports it, prompt_tokens_details.cached_tokens. A field the
+ * provider did not send stays null — an invented token count is worse than
+ * none, because cost and cache-hit benchmarks budget against it.
+ */
+export function ollamaUsage(out = {}) {
+  const input = out.prompt_eval_count;
+  const output = out.eval_count;
+  if (input === undefined && output === undefined) return null;
+  return {
+    inputTokens: input ?? null,
+    outputTokens: output ?? null,
+    cacheReadTokens: null,
+    cacheWriteTokens: null,
+  };
+}
+
+export function openaiUsage(usage = {}) {
+  if (!usage || (usage.prompt_tokens === undefined && usage.completion_tokens === undefined)) return null;
+  const details = usage.prompt_tokens_details || {};
+  return {
+    inputTokens: usage.prompt_tokens ?? null,
+    outputTokens: usage.completion_tokens ?? null,
+    cacheReadTokens: details.cached_tokens ?? null,
+    cacheWriteTokens: details.cache_creation_tokens ?? null,
+  };
 }
 
 /**
@@ -286,6 +353,7 @@ const ollama = {
       totalMemBytes,
       cpuCount,
       mustKeep,
+      summary = null,
       signal,
     } = {},
   ) {
@@ -308,6 +376,7 @@ const ollama = {
       maxHistoryTokens: adaptive.historyTokenBudget,
       onBeforeContextTrim,
       mustKeep,
+      summary,
     });
     const appliedBudget = {
       tier: adaptive.tier,
@@ -479,7 +548,7 @@ const openai = {
 
   async chat(
     messages,
-    { tools = [], model, onDelta, maxTokens = ctx.numPredict, onBeforeContextTrim, mustKeep = [], signal } = {},
+    { tools = [], model, onDelta, maxTokens = ctx.numPredict, onBeforeContextTrim, mustKeep = [], summary = null, signal } = {},
   ) {
     if (!config.llm.openaiKey) throw new QuasError(CODES.NEED_AUTH, "OPENAI_API_KEY is not set", { provider: "openai" });
     // The spend cap trips before money leaks: today's spend comes from the
@@ -500,6 +569,7 @@ const openai = {
       maxTokens,
       onBeforeContextTrim,
       mustKeep,
+      summary,
     });
     const body = {
       model: model || config.llm.openaiModel,
@@ -598,13 +668,14 @@ const openai = {
 const mock = {
   name: "mock",
 
-  async chat(messages, { tools = [], maxTokens = ctx.numPredict, onDelta, onBeforeContextTrim, mustKeep } = {}) {
+  async chat(messages, { tools = [], maxTokens = ctx.numPredict, onDelta, onBeforeContextTrim, mustKeep, summary = null } = {}) {
     if (typeof onBeforeContextTrim === "function") {
       const { fitted } = await fitWithTrimHook(messages, {
         tools,
         maxTokens,
         onBeforeContextTrim,
         mustKeep,
+        summary,
       });
       messages = fitted;
     }

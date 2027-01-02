@@ -14,7 +14,8 @@ import { buildActionPreview, previewSecrets, approvalDescription, sanitizeAction
 import { randomBytes } from "node:crypto";
 import { config } from "./config.js";
 import { personaCommand } from "./personas.js";
-import { brain } from "./brain.js";
+import { brain, summarizeMessages } from "./brain.js";
+import { shouldSummarize } from "./budget.js";
 import { QuasError, classify } from "./failure.js";
 import { assistantText } from "./assistant-text.js";
 import { buildWorkflowDesignMessages, RECEIPT_CONTRACT, buildSkillMessage,
@@ -1339,12 +1340,35 @@ async function runAgentTurn({
         onEvent({ type: "delta", text: out.content });
       }
     } else {
+      // Conversation summarization (finding #3): when the session history is
+      // long enough that trimming will drop a meaningful number of messages,
+      // generate a concise summary of the oldest messages and pass it to
+      // brain.chat. The summary replaces the plain "omitted" marker in the
+      // fitted context, giving the model context about what was discussed
+      // instead of just saying it was dropped. Compaction rewrites the
+      // prompt prefix and kills the provider's cache, so it is adaptive:
+      // it fires only when shouldSummarize() returns true (message-count
+      // floor + token threshold), not every turn.
+      let turnSummary = null;
+      if (shouldSummarize(session?.messages || [])) {
+        const allMsgs = (session?.messages || []).filter((m) => m.role === "user" || m.role === "assistant");
+        const oldCount = Math.floor(allMsgs.length / 2);
+        const oldMessages = allMsgs.slice(0, Math.max(0, allMsgs.length - oldCount));
+        if (oldMessages.length > 0) {
+          try {
+            turnSummary = await summarizeMessages(oldMessages, { selection: activeModel });
+          } catch {
+            turnSummary = null;
+          }
+        }
+      }
       try {
         // Stream the model's words straight to whoever is waiting. Tool rounds
         // usually produce no text, so this costs nothing when it does not apply.
         out = await brain.chat(messages, {
           selection: activeModel,
           allowFallback: !localImageTurn && !routeLocalOnly,
+          ...(turnSummary ? { summary: turnSummary } : {}),
           ...(routeCandidates ? { modelCandidates: routeCandidates } : {}),
           // The interrupt rides with the request: aborting the turn stops the
           // provider stream itself, not just our reading of it (issue #169).
@@ -1923,7 +1947,7 @@ async function runAgentTurn({
       for (const plan of plans) {
         // Refused calls are settled here (not in Phase A) so their trace,
         if (plan.refused) {
-          const { call, tool, reason, message } = plan;
+          const { call, tool, label, reason, message } = plan;
           const traceEntry = {
             tool: tool?.name || call.name,
             args: call.arguments,
@@ -1959,7 +1983,7 @@ async function runAgentTurn({
           continue;
         }
         if (!plan.result) continue;
-        const { call, tool } = plan;
+        const { call, tool, label } = plan;
         const { result, verification } = plan;
 
         if (verification) {

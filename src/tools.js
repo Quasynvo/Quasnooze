@@ -48,7 +48,6 @@ export const TRACKER_TOOL_NAMES = Object.freeze([
 /* ───────────────────────────── path sandboxing ─────────────────────────── */
 
 // (GREP_BYTE_CAP lived here until the scan moved to grep-worker.js, which caps
-// its own reads. One definition of "how much of a file is enough to search".)
 
 export class SafePathError extends Error {}
 
@@ -63,8 +62,6 @@ function canonicalise(target) {
   const missing = [];
   while (!existsSync(current)) {
     // existsSync follows symlinks, so a dangling link looks like a missing
-    // path. Treating it as literal would let write_file follow it outside the
-    // workspace when it creates the target.
     try {
       if (lstatSync(current).isSymbolicLink()) {
         throw new SafePathError(`Blocked: ${current} is a dangling or inaccessible symlink.`);
@@ -110,7 +107,6 @@ export function isProtected(target) {
 }
 
 // Session-local narrowing for explicitly approved coding worktrees. Never
-// mutate the global configuration: concurrent turns keep independent roots.
 const workspaceScope = new AsyncLocalStorage();
 export function isWorkspaceScoped() { return Boolean(workspaceScope.getStore()); }
 export function activeWorkspaceRoots() {
@@ -150,8 +146,6 @@ export function resolveInWorkspace(input) {
   }
 
   // Lexical check first (cheap, catches ../../ escapes with a clear message),
-  // then the real one, which catches symlinks and anything else the filesystem
-  // does behind our back.
   const lexicalOk = activeWorkspaceRoots().some((root) => isInside(root, abs));
   const canonical = canonicalise(abs);
   const realOk = activeWorkspaceRoots().some((root) => isInside(canonicalise(root), canonical));
@@ -189,8 +183,6 @@ export function checkFilename(name) {
   const value = String(name);
   if (value.length > 200) return { ok: false, output: "That path is too long (200 characters)." };
   // Only the characters that change *command structure* are refused. Parentheses
-  // and braces are ordinary in filenames ("My File (2).png") and harmless once
-  // the shell is gone; `$` is what turns (2) into $(2).
   const bad = /[`$|;&<>\n\r\0]/.test(value);
   if (bad) {
     return {
@@ -409,7 +401,6 @@ async function applyFileStep(step, batchId, ctx) {
   const to = showPath(step.dst);
   if (step.overwrite && pathPresent(step.dst)) {
     // Overwrite never replaces: the existing destination goes to the trash
-    // first, so the rename below still lands on a free path and stays undoable.
     const cleared = await moveToTrash(step.dst, { batchId, ctx });
     if (!cleared.ok) {
       return {
@@ -539,8 +530,6 @@ function filePlanResult(outcome) {
     };
   }
   // Partial batches are first-class: at least one mutation landed, it is in
-  // the journal, and undo restores exactly that. Say so instead of dressing
-  // the call up as a clean success or a total failure.
   return {
     ok: true,
     output: [
@@ -611,7 +600,6 @@ function checkSource(src, opIndex, seen) {
   seen.add(canonical);
   if (info.isDirectory() && isInside(src, join(src, TRASH_DIR_NAME))) {
     // `src` contains the trash (or is an ancestor of it): moving it would
-    // move the trash too, and every recovery path with it.
     return { error: `operation ${opIndex}: ${showPath(src)} contains the trash directory and cannot be moved.` };
   }
   return { info };
@@ -790,7 +778,6 @@ async function undoLastBatch(ctx) {
         continue;
       }
       // Safe rollback: refuse automatic undo if file contents changed after
-      // the batch so user edits are never silently relocated or clobbered.
       if (typeof entry.sha256 === "string" && entry.sha256) {
         const currentDigest = await digestFileIfSmall(current);
         if (!currentDigest || currentDigest.sha256 !== entry.sha256) {
@@ -846,8 +833,6 @@ async function undoLastBatch(ctx) {
     ok: restored.length > 0,
     output: lines.join(nl),
     // An undo restores exactly what it restored — no more. The receipt counts
-    // against the batch's applied operations, so a reply that says "I undid
-    // all twelve" is caught the same way an inflated move is.
     receipt: {
       kind: "batch",
       batchId,
@@ -933,8 +918,6 @@ export function describeEscapes(command) {
     if (!inside) outside.add(path);
   }
   // `cd ../../..` cannot be resolved without knowing the cwd, and pretending
-  // otherwise would be worse than saying it: flag the shape so the human sees
-  // that the command intends to leave, even though we cannot name where it lands.
   if (/(?:^|[;&|]\s*)cd\s+(?:\.\.?(?:\/|\s|$))/.test(String(command))) {
     outside.add("a relative path (cd ..) — target cannot be resolved before it runs");
   }
@@ -977,7 +960,6 @@ export function runShell(command, { cwd, timeoutMs = config.shellTimeoutMs } = {
     const child = spawn(command, {
       shell: true,
       // Own process group, so a timeout can kill the whole tree rather than
-      // just the shell it was launched from. Otherwise `sleep 300 &` survives.
       detached: process.platform !== "win32",
       cwd: cwd && !isAbsolute(cwd) ? resolve(activeWorkspaceRoots()[0], cwd) : cwd || activeWorkspaceRoots()[0],
       env: childEnv(),
@@ -1048,7 +1030,6 @@ export function runProgram(file, args, { timeoutMs = 15_000, env } = {}) {
       if (stderr.length < 8_000) stderr += d.toString();
     });
     // ENOENT arrives as an error, not a non-zero exit — report it as "missing"
-    // so the caller can try the next candidate binary.
     child.on("error", (err) => {
       clearTimeout(timer);
       resolvePromise({ ok: false, missing: err.code === "ENOENT", stdout, stderr: String(err.message) });
@@ -1237,7 +1218,6 @@ export function inspectClipboardSecret(text) {
   }
 
   // Single-token password-manager copy ("Copy Password" in 1Password, Bitwarden,
-  // KeePassXC, Apple Passwords, browser password managers).
   if (!/\s/.test(trimmed) && trimmed.length >= 8 && trimmed.length <= 128) {
     const benignToken =
       /^https?:\/\//i.test(trimmed) ||
@@ -1268,8 +1248,6 @@ export function inspectClipboardSecret(text) {
         };
       }
       // Diceware / password-manager passphrase (e.g. Correct-Horse-Battery-9,
-      // correct-horse-battery-staple-9, maple-river-cloud-anchor!), while
-      // leaving lowercase git/date slugs like laptop-03-clipboard-preview alone.
       if (
         /^(?:[a-z]{3,14}-){4,7}\d{1,4}$/.test(trimmed) ||
         (((hasUpper && hasDigit) || hasPassphraseSymbol) &&
@@ -1410,7 +1388,6 @@ function runClipboardWriteProcess(file, args, inputText, { timeoutMs = 8_000, en
       finish({ ok: false, missing: err.code === "ENOENT", stderr: String(err.message) });
     });
     // `xclip`/`xsel`/`wl-copy` fork a selection-owner child that can keep
-    // inherited descriptors open; resolve cleanly once the main process exits.
     child.on("exit", (code) => {
       setTimeout(() => finish({ ok: code === 0, code, stderr }), 25).unref?.();
     });
@@ -1497,7 +1474,6 @@ async function writeSystemClipboard(text) {
       return { ok: false, error: String(out.error || "Clipboard write failed.") };
     }
     // Companion-style adapters return read-back evidence (#209): bytes,
-    // sha256 of what landed, and the previous content for undo.
     return { ok: true, data: out && typeof out === "object" ? out : null };
   }
 
@@ -1657,8 +1633,6 @@ export async function treeSummary(root, { maxDepth = 3, maxEntries = 120 } = {})
       return;
     }
     // This was `!x === false || true`, which is always true — the intended
-    // "skip dotfiles" never happened. (.env is skipped again below, because a
-    // project tree should never advertise where the keys live.)
     entries = entries
       .filter((e) => !SKIP_DIRS.has(e.name) && !e.name.startsWith("."))
       .sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.localeCompare(b.name));
@@ -1704,8 +1678,6 @@ export function grepInWorker({ root, pattern, glob }, timeoutMs = GREP_TIMEOUT_M
         workerData: { root, pattern: String(pattern), glob: glob ? String(glob) : null },
         resourceLimits: { maxOldGenerationSizeMb: 128 },
         // Never inherit the host's flags: `node --input-type=module` in
-        // execArgv makes every Worker fail to start, and Quasnooze should not
-        // depend on how it was launched.
         execArgv: [],
       });
     } catch (err) {
@@ -2114,7 +2086,6 @@ export const TOOLS = [
       const shown = relative(activeWorkspaceRoots()[0], abs) || abs;
       const header = `${shown} · lines ${from + 1}-${from + slice.length} of ${all.length}`;
       // A claim "your config says X" is checkable only if the reader can see
-      // which file this turn read. Register it; the model cites it as [n].
       const id = addSource(ctx.sources, {
         kind: "file",
         title: shown,
@@ -2322,8 +2293,6 @@ export const TOOLS = [
     async run({ pattern, path, glob }) {
       const abs = resolveInWorkspace(path || ".");
       // The pattern is model output, so it runs on a thread the parent can
-      // kill. A catastrophic regex is then a 3-second apology to the model
-      // instead of a frozen assistant for everyone.
       const result = await grepInWorker({ root: abs, pattern, glob });
       return result;
     },
@@ -2382,7 +2351,6 @@ export const TOOLS = [
     },
     async run({ expression }) {
       // Zero eval() / Function() — both evaluateNaturalMath() and calculate()
-      // are strict deterministic parsers.
       try {
         const nl = evaluateNaturalMath(expression);
         if (nl) {
@@ -2525,11 +2493,16 @@ export const TOOLS = [
       },
       required: ["path", "query"],
     },
-    async run({ path, query, limit }, ctx = {}) {
+      async run({ path, query, limit }, ctx = {}) {
       if (typeof path !== "string" || !path.trim()) return { ok: false, output: "Choose a document folder explicitly." };
       let result;
       try {
-        result = await searchDocuments({ path, query, limit, resolvePath: resolveInWorkspace });
+        result = await searchDocuments({
+          path, query, limit, resolvePath: resolveInWorkspace,
+          ollamaUrl: config.llm.ollamaUrl,
+          embedModel: config.llm.embedModel || null,
+          rerankModel: config.llm.rerankModel || null,
+        });
       } catch (err) {
         if (err instanceof SafePathError) throw err; // retain the existing sandbox refusal contract
         return { ok: false, output: `Document search failed: ${err.message}` };
@@ -2543,7 +2516,6 @@ export const TOOLS = [
         const text = hit.text.replace(/<\/?untrusted-source\s*>/gi, (tag) => tag.replace(/</g, "&lt;"));
         const passage = `${ref} (cite as [00])\n${text}`;
         // The agent caps each tool result at 12,000 chars. Do not register
-        // evidence that would predictably be cut off before the model sees it.
         if (used + passage.length + 2 > Math.min(9500, outputLimit)) { omitted++; continue; }
         const { id } = registerDocumentHit(ctx.sources, hit);
         if (!id) { omitted++; continue; }
@@ -2602,13 +2574,10 @@ export const TOOLS = [
           };
           const rawUrl = m[1];
           // decodeURIComponent throws on a malformed escape ("%zz"), and one
-          // bad result used to abort the whole search.
           const clean = rawUrl.includes("uddg=")
             ? safeDecode(rawUrl.split("uddg=")[1].split("&")[0])
             : rawUrl;
           // The number in the output is the id the model must cite. Registering
-          // happens here, at the moment of retrieval, so a citation later either
-          // names something this turn actually fetched or it is a fabrication.
           const title = decode(m[2]);
           const snippet = decode(m[3]).slice(0, 220);
           const id = addSource(ctx.sources, { kind: "web", title, ref: clean, snippet });
@@ -2852,7 +2821,6 @@ export const TOOLS = [
         };
         const occ = String(occurrence || "").trim().toLowerCase();
         // If user says only a clock time ("make that 4 PM") and task already has a future due date,
-        // combine date and clock time in the OWNER's timezone — never host-local setHours/getHours!
         let nextAt = parsed.at;
         let resolvedViaCombined = false;
         if (parsed.kind === "clock" && target.dueAt) {
@@ -2886,7 +2854,6 @@ export const TOOLS = [
               resolvedViaCombined = true;
             } else {
               // Requested clock time already passed on the task's intended local day.
-              // Never silently move the task to tomorrow or another date!
               return {
                 ok: false,
                 needsClarification: true,
@@ -3368,7 +3335,6 @@ export const TOOLS = [
   {
     name: "schedule",
     // Creating an unattended job is a machine-changing action: it will run
-    // tools later, with nobody watching. It goes through the approval prompt.
     dangerous: true,
     description:
       "Manage tasks Quasnooze runs on a schedule without you. Use for 'every morning, summarise my " +
@@ -3537,7 +3503,6 @@ export const TOOLS = [
           return { ok: false, output: `level is only accepted with set_volume, not ${action}. Nothing was changed.` };
         }
         // Fixed literal commands keyed by an enum — nothing model-controlled
-        // is ever interpolated into a shell string here.
         const map = {
           darwin: { lock: "pmset displaysleepnow", sleep: "pmset sleepnow" },
           win32: {
@@ -3556,7 +3521,6 @@ export const TOOLS = [
       }
 
       // Bounds are a contract, not a suggestion: out-of-range input is
-      // rejected with the bound named, never silently clamped to 100.
       if (action === "set_volume") {
         if (!Number.isInteger(level) || level < 0 || level > 100) {
           return {
@@ -3569,8 +3533,6 @@ export const TOOLS = [
       }
 
       // Volume and media keys go through the Windows companion's Core Audio /
-      // media-key host — never through a shell. Imported lazily so the tool
-      // table does not drag in the desktop runtime at module load.
       const { desktop } = await import("./desktop.js");
       let raw;
       try {
@@ -3727,7 +3689,6 @@ export const TOOLS = [
         return { ok: false, output: "A screen click requires the current, unused native dry-run snapshot created for its approval. Nothing was clicked.", traceSummary: "Screen click refused; target text omitted from trace." };
       }
       // A preparation is single-use even if a caller invokes run twice with the
-      // same object. A second click needs a new search and a new approval.
       approved.consumed = true;
       const { desktop } = await import("./desktop.js");
       try {
@@ -3916,8 +3877,6 @@ export const TOOLS = [
       }
       if (looksLikeSecret(text)) {
         // Same discipline as clipboard reads (#209): credential-shaped text
-        // is never typed into another app, where it would land in history,
-        // logs and transcripts.
         throw Object.assign(new Error("Refusing to type secret-shaped text: credential-like content is never sent to another app. Nothing was typed."), { code: "SECRET_SHAPE" });
       }
       const { desktop } = await import("./desktop.js");
@@ -4041,7 +4000,6 @@ export const TOOLS = [
         };
       }
       // Inspect secret shapes BEFORE any truncation so secret payloads are
-      // refused with an explanation rather than silently truncated.
       const secretCheck = inspectClipboardSecret(rawText);
       if (secretCheck.secret) {
         return {
@@ -4320,13 +4278,11 @@ export const TOOL_MAP = new Map(TOOLS.map((t) => [t.name, t]));
 /** Tool schemas in the shape both Ollama and OpenAI accept. */
 export function toolSchemas({ includeTool = null, compact = false, maxTokens = null } = {}) {
   // Derived from the map, not the array, so a tool registered at boot (an MCP
-  // server, a user module) is offered to the model without touching this file.
   const clipOn = isClipboardEnabled();
   const trackerOn = isTrackerEnabled();
   const schemas = [...TOOL_MAP.values()]
     .filter((t) => clipOn || (t.name !== "read_clipboard" && t.name !== "write_clipboard"))
     // Ticket tools are opt-in: a machine that never enabled them is never
-    // offered them, so the model cannot spend a turn discovering a refusal.
     .filter((t) => trackerOn || !TRACKER_TOOL_NAMES.includes(t.name))
     .filter((t) => !includeTool || includeTool(t.name))
     .map((t) => ({
