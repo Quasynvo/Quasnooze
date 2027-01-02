@@ -2934,7 +2934,8 @@ public static class QuasnoozeCompanion {
     }
 
     static string FormatChatTimer(TimerSnapshot timer) {
-        var remaining = Math.Max(0, (long)(timer.EndsAt - DateTimeOffset.Now.ToUnixTimeMilliseconds()));
+        long nowMs = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds;
+        var remaining = Math.Max(0, timer.EndsAt - nowMs);
         var totalSeconds = (int)Math.Ceiling(remaining / 1000.0);
         var hours = totalSeconds / 3600;
         var minutes = (totalSeconds % 3600) / 60;
