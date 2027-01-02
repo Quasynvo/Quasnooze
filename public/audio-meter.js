@@ -69,7 +69,6 @@ export function createAudioMeter({
     ? Boolean(reducedMotion)
     : (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches);
   let visibilityHandler = null;
-  let contextLostHandler = null;
 
   function setLabel(next) {
     state = next;
@@ -139,10 +138,6 @@ export function createAudioMeter({
       visibilityHandler = null;
     }
     stop();
-    if (contextLostHandler) {
-      session?.removeEventListener?.("contextlost", contextLostHandler);
-      contextLostHandler = null;
-    }
   }
 
   function setState(next) {
