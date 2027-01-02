@@ -62,7 +62,6 @@
     "site:data": "node scripts/build-site-data.js",
     "site:data:check": "node scripts/build-site-data.js --check",
     "contributors": "node scripts/contributors.js",
-    "contributors:assets": "python3 scripts/render_contributors.py --manifest site/data/contributors.json --output-dir assets",
     "contributors:check": "node scripts/contributors.js --check"
   },
   "optionalDependencies": {
