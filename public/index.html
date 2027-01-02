@@ -1647,10 +1647,10 @@ window.speechSynthesis?.addEventListener?.("voiceschanged", () => speechOut.refr
    delegated to the browser's echoCancellation constraint. */
 let fullDuplexSession = null, fullDuplexAudioSession = null;
 async function armFullDuplex(as) {
-  if (!fullDuplexSession && as) {
+  if (!fullDuplexSession) {
     const { createFullDuplexSession } = await import("/audio-fullduplex.js");
-    fullDuplexAudioSession = as;
-    fullDuplexSession = createFullDuplexSession(as);
+    if (as) fullDuplexAudioSession = as;
+    fullDuplexSession = createFullDuplexSession(as || fullDuplexAudioSession);
   }
   if (fullDuplexSession?.state === "idle") fullDuplexSession.arm(performance.now());
 }
