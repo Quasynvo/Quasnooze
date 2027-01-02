@@ -353,6 +353,11 @@ h4 {
 }
 
 /* 01 · Floating Navigation Bar */
+:root {
+  /* Measured header height, kept in sync by site/app.js for the hero overlap. */
+  --nav-h: 68px;
+}
+
 .site-header {
   position: sticky;
   top: 0;
