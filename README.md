@@ -31,6 +31,7 @@
   <img alt="Node.js 22 or newer" src="https://img.shields.io/badge/Node.js-22%2B-a78bfa?style=flat-square&labelColor=080d19" />
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-6ee7f9?style=flat-square&labelColor=080d19" /></a>
   <a href="https://hub.xerj.org/contributors/RANJITHROSAN17"><img alt="XERJ Corpus Hub contributor" src="https://hub.xerj.org/contributors/RANJITHROSAN17/badge.svg" /></a>
+  <a href="https://www.pitchhut.com/project/quasnooze-ai-assistant?ref=badge"><img alt="Find us on PitchHut" src="https://www.pitchhut.com/project/proj_e5L6uBpgYGMK/badge.svg" /></a>
   <a href="https://github.com/RANJITHROSAN17/Quasnooze/graphs/contributors"><img alt="GitHub contributors" src="https://img.shields.io/github/contributors/RANJITHROSAN17/Quasnooze?style=flat-square&labelColor=080d19&color=a78bfa" /></a>
   <a href="https://www.npmjs.com/package/quasnooze"><img alt="npm downloads" src="https://img.shields.io/npm/dm/quasnooze?style=flat-square&labelColor=080d19&color=6ee7f9" /></a>
   <a href="https://github.com/RANJITHROSAN17/Quasnooze/issues"><img alt="GitHub issues" src="https://img.shields.io/github/issues/RANJITHROSAN17/Quasnooze?style=flat-square&labelColor=080d19&color=a78bfa" /></a>
