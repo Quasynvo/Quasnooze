@@ -302,17 +302,6 @@ export function openaiUsage(usage = {}) {
   };
 }
 
-export function openaiUsage(usage = {}) {
-  if (!usage || (usage.prompt_tokens === undefined && usage.completion_tokens === undefined)) return null;
-  const details = usage.prompt_tokens_details || {};
-  return {
-    inputTokens: usage.prompt_tokens ?? null,
-    outputTokens: usage.completion_tokens ?? null,
-    cacheReadTokens: details.cached_tokens ?? null,
-    cacheWriteTokens: details.cache_creation_tokens ?? null,
-  };
-}
-
 const ollama = {
   name: "ollama",
 
