@@ -82,8 +82,12 @@ export async function searchWeb(q, { backend = "ddg", apiKey = "", searxngUrl = 
 
 export function extractReadableText(html, { maxChars = 8000 } = {}) {
   let out = String(html || "");
-  out = out.replace(/<script[\s\S]*?<\/script>/gi,"")
-    .replace(/<(style|noscript|nav|header|footer|aside|form|svg)[\s\S]*?<\/\1>/gi,"");
+  let prev;
+  do {
+    prev = out;
+    out = out.replace(/<script[\s\S]*?<\/script>/gi,"")
+      .replace(/<(style|noscript|nav|header|footer|aside|form|svg)[\s\S]*?<\/\1>/gi,"");
+  } while (out !== prev);
   const a = out.match(/<article[^>]*>([\s\S]*?)<\/article>/i); if (a) out = a[1];
   const m = out.match(/<main[^>]*>([\s\S]*?)<\/main>/i); if (m) out = m[1];
   out = stripHtml(out).replace(/\n{3,}/g, "\n\n").replace(/[ \t]{2,}/g, " ").trim();
