@@ -83,8 +83,6 @@ async function postJson(url, body, headers = {}, timeoutMs = TIMEOUT_MS, signal 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   // The turn's own signal rides along with the timeout: when the user
-  // interrupts, the in-flight provider request stops instead of running on
-  // into tokens nobody will read.
   const onAbort = () => controller.abort();
   if (signal) {
     if (signal.aborted) controller.abort();
@@ -114,7 +112,6 @@ async function postJson(url, body, headers = {}, timeoutMs = TIMEOUT_MS, signal 
     return json;
   } catch (err) {
     // fetch itself throws for a refused socket, a DNS miss and an abort; those are the three
-    // cases the agent most needs to tell apart.
     throw classify(err);
   } finally {
     clearTimeout(timer);
@@ -161,7 +158,6 @@ async function postStream(url, body, headers = {}, signal = null) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   // Same contract as postJson: the turn's signal cancels the stream, and
-  // `done()` — called when the caller finishes with the body — releases it.
   const onAbort = () => controller.abort();
   if (signal) {
     if (signal.aborted) controller.abort();
@@ -203,8 +199,6 @@ function toOllamaMessages(messages) {
     }
     const out = { role: m.role, content: m.content ?? "" };
     // Ollama takes raw base64 in an `images` array on the message itself —
-    // strings, not the richer objects the attachment layer keeps, so the
-    // provider never has to know about our record shape.
     if (m.images?.length) out.images = m.images.map((img) => (typeof img === "string" ? img : img.data));
     return out;
   });
@@ -212,9 +206,9 @@ function toOllamaMessages(messages) {
 
 async function fitWithTrimHook(
   messages,
-  { tools = [], numCtx = ctx.numCtx, maxTokens = ctx.numPredict, maxHistoryTokens = null, onBeforeContextTrim, mustKeep = [] } = {},
+  { tools = [], numCtx = ctx.numCtx, maxTokens = ctx.numPredict, maxHistoryTokens = null, onBeforeContextTrim, mustKeep = [], summary = null } = {},
 ) {
-  const { messages: fitted, dropped, tokens, compacted } = fit(messages, { tools, numCtx, numPredict: maxTokens, maxHistoryTokens, mustKeep });
+  const { messages: fitted, dropped, tokens, compacted, summarized } = fit(messages, { tools, numCtx, numPredict: maxTokens, maxHistoryTokens, mustKeep, summary });
   if ((dropped > 0 || compacted.length) && typeof onBeforeContextTrim === "function") {
     try {
       await onBeforeContextTrim({
@@ -225,14 +219,80 @@ async function fitWithTrimHook(
         numCtx: ctx.numCtx,
         numPredict: maxTokens,
         // Which reserved (policy-adjacent) messages had to be compacted, by
-        // length only: their content is the owner's notes, not telemetry.
         compacted: compacted.map((c) => ({ role: c.role, before: c.before, after: c.after })),
+        summarized,
       });
     } catch {
       // Observational callback only: never alter or fail context trimming.
     }
   }
-  return { fitted, dropped, compacted };
+  return { fitted, dropped, compacted, summarized };
+}
+
+/**
+ * Generate a concise summary of a batch of conversation messages using the
+ * model. Returns null on failure — a failed summary falls back to the plain
+ * "omitted" marker, never a broken or empty summary.
+ *
+ * The summary is generated with a dedicated, minimal call: no tools, a tight
+ * token cap, and a fixed instruction. It is labeled as generated data so the
+ * model in the main turn knows it is a summary, not a verbatim transcript.
+ *
+ * @param {Array} messages the messages to summarize
+ * @param {{selection: object, maxTokens?: number}} [opts]
+ * @returns {Promise<string|null>}
+ */
+export async function summarizeMessages(messages, { selection, maxTokens = 400 } = {}) {
+  if (!Array.isArray(messages) || messages.length === 0) return null;
+  const transcript = messages.map((m) => {
+    const role = m.role === "assistant" ? "Assistant" : m.role === "user" ? "User" : m.role;
+    const content = String(m.content || "").slice(0, 600);
+    return `${role}: ${content}`;
+  }).join("\n");
+  try {
+    const out = await chat([
+      { role: "system", content: "Summarize the following conversation in 3-5 sentences. Capture the key topics discussed, decisions made, and any outstanding questions. Be concise and factual." },
+      { role: "user", content: transcript },
+    ], { selection, tools: [], maxTokens, think: false });
+    const text = String(out.content || "").trim();
+    return text || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Provider-neutral token usage for one model call.
+ *
+ * Every transport reports what its API actually returned; nothing is guessed.
+ * Ollama's /api/chat answers with prompt_eval_count / eval_count (its KV
+ * cache is implicit, so no cache-hit counter exists). OpenAI-compatible
+ * endpoints answer with usage.prompt_tokens / completion_tokens and, where
+ * the provider reports it, prompt_tokens_details.cached_tokens. A field the
+ * provider did not send stays null — an invented token count is worse than
+ * none, because cost and cache-hit benchmarks budget against it.
+ */
+export function ollamaUsage(out = {}) {
+  const input = out.prompt_eval_count;
+  const output = out.eval_count;
+  if (input === undefined && output === undefined) return null;
+  return {
+    inputTokens: input ?? null,
+    outputTokens: output ?? null,
+    cacheReadTokens: null,
+    cacheWriteTokens: null,
+  };
+}
+
+export function openaiUsage(usage = {}) {
+  if (!usage || (usage.prompt_tokens === undefined && usage.completion_tokens === undefined)) return null;
+  const details = usage.prompt_tokens_details || {};
+  return {
+    inputTokens: usage.prompt_tokens ?? null,
+    outputTokens: usage.completion_tokens ?? null,
+    cacheReadTokens: details.cached_tokens ?? null,
+    cacheWriteTokens: details.cache_creation_tokens ?? null,
+  };
 }
 
 const ollama = {
@@ -252,6 +312,7 @@ const ollama = {
       totalMemBytes,
       cpuCount,
       mustKeep,
+      summary = null,
       signal,
     } = {},
   ) {
@@ -274,6 +335,7 @@ const ollama = {
       maxHistoryTokens: adaptive.historyTokenBudget,
       onBeforeContextTrim,
       mustKeep,
+      summary,
     });
     const appliedBudget = {
       tier: adaptive.tier,
@@ -295,7 +357,6 @@ const ollama = {
       messages: toOllamaMessages(fitted),
       stream: Boolean(onDelta),
       // Memory-pressure adaptation (#452): keep the active model resident
-      // per hardware tier instead of paying a reload between turns.
       keep_alive: keepAliveForTier(adaptive.tier, config.llm.keepAlive),
       options: { temperature: 0.4, num_ctx: effectiveNumCtx, num_predict: effectiveMaxTokens },
     };
@@ -322,8 +383,6 @@ const ollama = {
           throw new Error("the model reached its response token limit mid tool-call — refusing to run a partial call");
         }
         // Same salvage as the OpenAI transport and the streaming path below:
-        // a length-capped reply with usable text is shown (and marked), not
-        // thrown away. Partial tool calls are the exception — never run them.
         if (out.done_reason === "length" && content.trim() && !calls.length) {
           content += "\n\n_(the model hit its output limit — the reply was cut short)_";
         }
@@ -332,6 +391,7 @@ const ollama = {
           toolCalls: calls,
           provider: "ollama",
           appliedBudget,
+          usage: ollamaUsage(out),
           ...(out.done_reason === "length" ? { truncated: true } : {}),
           raw: out,
         };
@@ -342,12 +402,22 @@ const ollama = {
       let content = "";
       let finished = false;
       let truncated = false;
+      let streamUsage = null;
       const calls = [];
       try {
         await streamLines(res, (chunk) => {
           if (chunk.error) throw new Error(String(chunk.error));
           if (chunk.done_reason === "length") truncated = true;
           if (chunk.done === true) finished = true;
+          // The final NDJSON chunk carries the turn's token counters
+          if (chunk.prompt_eval_count !== undefined || chunk.eval_count !== undefined) {
+            streamUsage = {
+              inputTokens: chunk.prompt_eval_count ?? streamUsage?.inputTokens ?? null,
+              outputTokens: chunk.eval_count ?? streamUsage?.outputTokens ?? null,
+              cacheReadTokens: null,
+              cacheWriteTokens: null,
+            };
+          }
           const piece = chunk.message?.content;
           if (piece) {
             content += piece;
@@ -365,10 +435,6 @@ const ollama = {
       }
       if (truncated) {
         // Mirror the OpenAI transport: a length-capped reply with usable
-        // text is worth more shown (and marked) than discarded — a voice
-        // "hi" whose reply rambled past the cap used to surface only
-        // "Model unavailable". Empty replies and partial tool calls still
-        // fail loudly: nothing to show, or nothing safe to run.
         if (!content.trim()) {
           throw new Error("the model reached its response token limit before finishing");
         }
@@ -377,7 +443,7 @@ const ollama = {
         }
         content += "\n\n_(the model hit its output limit — the reply was cut short)_";
       }
-      return { content, toolCalls: calls, provider: "ollama", dropped, appliedBudget, ...(truncated ? { truncated: true } : {}) };
+      return { content, toolCalls: calls, provider: "ollama", dropped, appliedBudget, usage: streamUsage, ...(truncated ? { truncated: true } : {}) };
     } finally {
       release();
     }
@@ -408,7 +474,6 @@ function toOpenAiMessages(messages) {
     const out = { role: m.role, content: m.content ?? "" };
     if (m.images?.length) {
       // The OpenAI chat format wants content as parts, text first, then one
-      // image_url per image as a data URI — no upload, no external host.
       out.content = [
         ...(m.content ? [{ type: "text", text: m.content }] : []),
         ...m.images.map((img) => ({
@@ -433,13 +498,10 @@ const openai = {
 
   async chat(
     messages,
-    { tools = [], model, onDelta, maxTokens = ctx.numPredict, onBeforeContextTrim, mustKeep = [], signal } = {},
+    { tools = [], model, onDelta, maxTokens = ctx.numPredict, onBeforeContextTrim, mustKeep = [], summary = null, signal } = {},
   ) {
     if (!config.llm.openaiKey) throw new QuasError(CODES.NEED_AUTH, "OPENAI_API_KEY is not set", { provider: "openai" });
     // The spend cap trips before money leaks: today's spend comes from the
-    // local ledger, and over the cap this priced request is refused before it
-    // is sent. SPEND_CAPPED is provider-specific, so the fallback chain hands
-    // the turn to a local model — which answers for free.
     const spend = spendState({ limitUsd: config.spendCapUsd });
     if (spend.overCap) {
       throw new QuasError(
@@ -454,6 +516,7 @@ const openai = {
       maxTokens,
       onBeforeContextTrim,
       mustKeep,
+      summary,
     });
     const body = {
       model: model || config.llm.openaiModel,
@@ -469,7 +532,6 @@ const openai = {
     const headers = {
       authorization: `Bearer ${config.llm.openaiKey}`,
       // Empty unless the endpoint is OpenRouter, where attribution is
-      // what makes usage count as Quasnooze in OpenRouter's rankings.
       ...openRouterAttributionHeaders(config.llm.openaiBaseUrl),
     };
 
@@ -482,20 +544,21 @@ const openai = {
         toolCalls: (message.tool_calls || []).map((call) =>
           toCall(call.id || `call_${Date.now()}`, call.function?.name, call.function?.arguments)),
         provider: "openai",
+        usage: openaiUsage(out.usage),
         raw: out,
       };
     }
 
     // Streaming: content deltas arrive as strings; tool calls arrive as
-    // fragments that must be stitched by index (the arguments string is cut
-    // mid-JSON across chunks, so it can only be parsed at the end).
-    const { res, done } = await postStream(url, { ...body, stream: true }, headers, signal);
+    const { res, done } = await postStream(url, { ...body, stream: true, stream_options: { include_usage: true } }, headers, signal);
     let content = "";
     let finishReason = null;
+    let streamUsage = null;
     const partial = new Map();
     try {
       await streamLines(res, (chunk) => {
         if (chunk.error) throw new Error(String(chunk.error.message || chunk.error));
+        if (chunk.usage) streamUsage = openaiUsage(chunk.usage);
         const choice = chunk.choices?.[0];
         if (!choice) return;
         if (choice.finish_reason) finishReason = choice.finish_reason;
@@ -523,14 +586,12 @@ const openai = {
       .filter((call) => call.name);
 
     // "length" means the model was cut off by its own output limit; no
-    // finish_reason at all means the connection died. Both used to look
-    // identical to a clean "stop".
     if (finishReason === "length" && content.trim()) {
       content += "\n\n_(the model hit its output limit — the reply was cut short)_";
     } else if (!finishReason && content.trim()) {
       throw new Error("the model stream ended before it finished — the reply was cut off");
     }
-    return { content, toolCalls, provider: "openai", dropped };
+    return { content, toolCalls, provider: "openai", dropped, usage: streamUsage };
   },
 
   async probe() {
@@ -544,25 +605,22 @@ const openai = {
 const mock = {
   name: "mock",
 
-  async chat(messages, { tools = [], maxTokens = ctx.numPredict, onDelta, onBeforeContextTrim, mustKeep } = {}) {
+  async chat(messages, { tools = [], maxTokens = ctx.numPredict, onDelta, onBeforeContextTrim, mustKeep, summary = null } = {}) {
     if (typeof onBeforeContextTrim === "function") {
       const { fitted } = await fitWithTrimHook(messages, {
         tools,
         maxTokens,
         onBeforeContextTrim,
         mustKeep,
+        summary,
       });
       messages = fitted;
     }
     // If a tool already ran this turn, summarise its output instead of
-    // calling it again — that is what makes the mock brain terminate and
-    // lets the full agent loop be demonstrated without a model.
     const toolResults = messages.filter((m) => m.role === "tool");
     if (toolResults.length) {
       const last = toolResults[toolResults.length - 1];
       // A tool that registered a source marks its output "(cite as [n])". The
-      // mock cites it, so `npm run demo` and CI exercise the citation path —
-      // registry, validation, footer — on a machine with no model installed.
       const cite = /\(cite as \[(\d+)\]\)/.exec(String(last.content))?.[1];
       const attribution = cite
         ? `\n\nThat is what [${cite}] says, verbatim.`
@@ -870,8 +928,6 @@ export const brain = {
   get active() { return Object.freeze({ ...(runtimeModel || configuredModel()) }); },
 
   // A runtime `/model openai/...` is an explicit choice to use the configured
-  // compatible endpoint. At boot, only a cloud preset counts as that choice;
-  // local OpenAI-compatible presets remain local.
   get cloudSelected() {
     if (runtimeModel) return runtimeModel.provider === "openai";
     return config.llm.provider === "openai" && !config.llm.presetLocal;
@@ -953,9 +1009,9 @@ export const brain = {
     let chain;
     if (Array.isArray(rest.modelCandidates) && rest.modelCandidates.length > 0) {
       // Per-turn routing (#452): the planner's ordered candidates lead; the
-      // opt-in provider fallback (planFor tail) still applies unless the
-      // caller disabled fallback for this turn (local-only tasks).
-      chain = rest.modelCandidates.map((candidate) => ({ provider: candidate.provider, model: candidate.model, role: "primary" }));
+      chain = allowFallback
+        ? rest.modelCandidates.map((candidate) => ({ provider: candidate.provider, model: candidate.model, role: "primary" }))
+        : [{ provider: rest.modelCandidates[0].provider, model: rest.modelCandidates[0].model, role: "primary" }];
       if (allowFallback) chain.push(...this.plan(selected).slice(1));
       const seen = new Set();
       chain = chain.filter((candidate) => {
@@ -984,7 +1040,7 @@ export const brain = {
       const out = routed.result;
       const cleaned = stream ? stream.finish(out.content) : assistantText(out.content);
       lastRoute = { ok: true, provider: routed.provider, plan: names, attempts: routed.attempts, degraded: routed.degraded, at: Date.now() };
-      const answering = chain[Math.max(0, routed.attempts.length - 1)] || null;
+      const answering = chain[routed.index ?? Math.max(0, routed.attempts.length - 1)] || null;
       let routeNotice = null;
       if (routed.degraded && answering && chain[0]) {
         const firstFailure = routed.attempts.find((attempt) => !attempt.ok);
@@ -997,6 +1053,9 @@ export const brain = {
         provider: routed.provider,
         attempts: routed.attempts,
         degraded: routed.degraded,
+        // Real output-token count from the answering provider, when it
+        tokens: out.usage?.outputTokens ?? 0,
+        usage: out.usage ?? null,
         answeredBy: answering ? { provider: answering.provider, model: answering.model } : null,
         routeNotice,
       };
