@@ -47,10 +47,6 @@ export function relevantFacts(query, facts, { limit = 8, recentFallback = 6, oll
   // If a hybrid model is available and the token-overlap found nothing,
   // try hybrid retrieval for semantic matches before falling back to recent.
   if (ollamaUrl && list.length > 0) {
-    const chunks = list.map((f, i) => ({
-      _id: `fact-${i}`,
-      text: f.text,
-    }));
     // hybridRetrieve is async; the caller must await it. But this function
   }
 
