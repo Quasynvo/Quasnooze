@@ -229,7 +229,7 @@ npm run speech:hardware
 
 ## Documentation
 
-[Documentation](https://ranjithrosan17.github.io/Quasnooze/docs/) · [Start here](docs/START-HERE.md) · [User guide](docs/GUIDE.md) · [Workflow Studio teaching mode](docs/WORKFLOW-STUDIO.md) · [Plan workflow](docs/WORKFLOW.md) · [Overview: setup, CLI, voice](docs/OVERVIEW.md) · [Results](docs/RESULTS.md) · [Windows voice](docs/DESKTOP.md) · [Providers](docs/PROVIDERS.md) · [Security](SECURITY.md) · [README design notes](docs/README-REFRESH.md)
+[Documentation](https://ranjithrosan17.github.io/Quasnooze/docs/) · [Start here](docs/START-HERE.md) · [User guide](docs/GUIDE.md) · [Workflow Studio teaching mode](docs/WORKFLOW-STUDIO.md) · [Plan workflow](docs/WORKFLOW.md) · [Overview: setup, CLI, voice](docs/OVERVIEW.md) · [Results](docs/RESULTS.md) · [Windows voice](docs/DESKTOP.md) · [Keyboard shortcuts](docs/KEYBOARD.md) · [Providers](docs/PROVIDERS.md) · [Security](SECURITY.md) · [README design notes](docs/README-REFRESH.md)
 
 ## Contribute
 
