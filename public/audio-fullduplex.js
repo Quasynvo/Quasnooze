@@ -1,5 +1,5 @@
 
-import { createSemanticEndpointer, ENDPOINTER_DEFAULTS } from "./audio-input.js";
+import { ENDPOINTER_DEFAULTS } from "./audio-input.js";
 
 export const BARGE_IN_LATENCY_BUDGET_MS = 150;
 export const BARGE_IN_ONSET_FRAMES = 2;
