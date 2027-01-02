@@ -30,6 +30,10 @@ concurrency:
 jobs:
   refresh:
     name: Regenerate contributor assets
+    # Fork pull requests get a read-only GITHUB_TOKEN and cannot push a
+    # refresh branch; those authors are picked up by the daily schedule
+    # (or a manual dispatch) instead of failing the PR check.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:
       contents: write # for the refresh branch only; main is protected
@@ -81,7 +85,9 @@ jobs:
             exit 0
           fi
 
-          BRANCH="contributors/refresh-$(date -u +%Y%m%d)"
+          # Unique per run: a date-named branch collided on every later run
+          # of the same day, making git push fail with exit 128.
+          BRANCH="contributors/refresh-${GITHUB_RUN_ID}"
           git config user.name "quasnooze-contributors[bot]"
           git config user.email "contributors@users.noreply.github.com"
           git checkout -b "$BRANCH"
@@ -118,7 +124,7 @@ jobs:
           # the PR if an earlier attempt actually landed server-side.
           PR_URL=""
           for attempt in 1 2 3; do
-            if PR_URL="$(gh pr create --title "chore(contributors): refresh animated contributor grid" --base main --head "$BRANCH" --body "$PR_BODY")"; then
+            if PR_URL="$(gh pr create --repo "$GITHUB_REPOSITORY" --title "chore(contributors): refresh animated contributor grid" --base main --head "$BRANCH" --body "$PR_BODY")"; then
               break
             fi
             echo "::warning::gh pr create attempt $attempt failed — retrying in 10s"
