@@ -990,7 +990,7 @@ approval box shows it in full, plus a warning when a path sits outside your work
 `data/` holds sessions, memory, reminders and a plain-text profile. Nothing syncs, nothing phones
 home, no telemetry, no analytics, and no automatic update check — `quasnooze update` asks the npm
 registry only when you run it, and installs nothing by itself. Uninstalling: `npm uninstall -g
-@quasynvo/quasnooze` (package installs) or `quasnooze install --uninstall` (Windows desktop
+quasnooze` (package installs) or `quasnooze install --uninstall` (Windows desktop
 shortcuts/autostart), then delete the data folder — Linux `~/.local/state/quasnooze`, macOS
 `~/Library/Application Support/quasnooze`, Windows `%LOCALAPPDATA%\quasnooze`, or `data/` + `.env` in a
 source checkout — if you want memory, config and keys gone too. `rm -rf data` remains a valid

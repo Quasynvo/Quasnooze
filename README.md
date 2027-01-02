@@ -27,12 +27,12 @@
   <a href="https://github.com/RANJITHROSAN17/Quasnooze/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/RANJITHROSAN17/Quasnooze?style=flat-square&labelColor=080d19&color=a78bfa" /></a>
   <a href="https://github.com/RANJITHROSAN17/Quasnooze/forks"><img alt="GitHub forks" src="https://img.shields.io/github/forks/RANJITHROSAN17/Quasnooze?style=flat-square&labelColor=080d19&color=6ee7f9" /></a>
   <a href="https://github.com/RANJITHROSAN17/Quasnooze/actions/workflows/ci.yml"><img alt="CI status" src="https://github.com/RANJITHROSAN17/Quasnooze/actions/workflows/ci.yml/badge.svg" /></a>
-  <a href="https://www.npmjs.com/package/@quasynvo/quasnooze"><img alt="npm package version" src="https://img.shields.io/npm/v/@quasynvo/quasnooze?style=flat-square&labelColor=080d19&color=6ee7f9" /></a>
+  <a href="https://www.npmjs.com/package/quasnooze"><img alt="npm package version" src="https://img.shields.io/npm/v/quasnooze?style=flat-square&labelColor=080d19&color=6ee7f9" /></a>
   <img alt="Node.js 22 or newer" src="https://img.shields.io/badge/Node.js-22%2B-a78bfa?style=flat-square&labelColor=080d19" />
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-6ee7f9?style=flat-square&labelColor=080d19" /></a>
   <a href="https://hub.xerj.org/contributors/RANJITHROSAN17"><img alt="XERJ Corpus Hub contributor" src="https://hub.xerj.org/contributors/RANJITHROSAN17/badge.svg" /></a>
   <a href="https://github.com/RANJITHROSAN17/Quasnooze/graphs/contributors"><img alt="GitHub contributors" src="https://img.shields.io/github/contributors/RANJITHROSAN17/Quasnooze?style=flat-square&labelColor=080d19&color=a78bfa" /></a>
-  <a href="https://www.npmjs.com/package/@quasynvo/quasnooze"><img alt="npm downloads" src="https://img.shields.io/npm/dm/@quasynvo/quasnooze?style=flat-square&labelColor=080d19&color=6ee7f9" /></a>
+  <a href="https://www.npmjs.com/package/quasnooze"><img alt="npm downloads" src="https://img.shields.io/npm/dm/quasnooze?style=flat-square&labelColor=080d19&color=6ee7f9" /></a>
   <a href="https://github.com/RANJITHROSAN17/Quasnooze/issues"><img alt="GitHub issues" src="https://img.shields.io/github/issues/RANJITHROSAN17/Quasnooze?style=flat-square&labelColor=080d19&color=a78bfa" /></a>
   <a href="https://github.com/RANJITHROSAN17/Quasnooze/commits/main"><img alt="Last commit" src="https://img.shields.io/github/last-commit/RANJITHROSAN17/Quasnooze?style=flat-square&labelColor=080d19&color=6ee7f9" /></a>
   <img alt="Repo size" src="https://img.shields.io/github/repo-size/RANJITHROSAN17/Quasnooze?style=flat-square&labelColor=080d19&color=a78bfa" />
@@ -75,7 +75,7 @@ Then launch from the Desktop/Start Menu shortcut (or `npm run desktop`).
 Requires [Node.js 22 or newer](https://nodejs.org/).
 
 ```bash
-npm install -g @quasynvo/quasnooze
+npm install -g quasnooze
 quasnooze verify
 quasnooze
 ```
@@ -98,7 +98,7 @@ Later, `quasnooze update` checks npm for a newer published version and prints th
 
 ### Uninstall
 
-- Package install: `npm uninstall -g @quasynvo/quasnooze`. Windows desktop: `quasnooze install --uninstall` removes its shortcuts and autostart entry.
+- Package install: `npm uninstall -g quasnooze`. Windows desktop: `quasnooze install --uninstall` removes its shortcuts and autostart entry.
 - Your data (config, memory, reminders, keys in `.env`) lives outside the package and is **not** removed by uninstalling: Linux `~/.local/state/quasnooze`, macOS `~/Library/Application Support/quasnooze`, Windows `%LOCALAPPDATA%\quasnooze`; a source checkout keeps `.env` and `data/` in the repo root. Delete that folder too if you want everything gone. `quasnooze export` writes one portable JSON backup first, if you want one.
 
 ## See it in action
