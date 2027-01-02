@@ -21,7 +21,7 @@ function press(buttons, active) {
 }
 
 const fontReady = Promise.race([
-  document.fonts.load('700 100px "Instrument Sans"').catch(() => {}),
+  document.fonts?.load('700 100px "Instrument Sans"').catch(() => {}) ?? Promise.resolve(),
   new Promise((done) => setTimeout(done, 1500)),
 ]);
 
@@ -35,10 +35,19 @@ function onScroll() {
   const rect = hero.getBoundingClientRect();
   const travel = Math.max(1, hero.offsetHeight - window.innerHeight);
   const p = Math.min(1, Math.max(0, -rect.top / travel));
-  hero.dataset.step = still ? "0" : p < 0.08 ? "0" : p < 0.3 ? "1" : p < 0.58 ? "2" : "3";
+  // Reduced motion renders the final stamped frame, so show the matching final copy beat.
+  hero.dataset.step = still ? "3" : p < 0.08 ? "0" : p < 0.3 ? "1" : p < 0.58 ? "2" : "3";
   header.classList.toggle("on-desk", rect.bottom > 60);
   scene?.setProgress(p);
 }
+
+// Keep the hero's negative header overlap exact even if the nav wraps.
+const syncNavHeight = () => {
+  const h = Math.round(header.getBoundingClientRect().height);
+  if (h > 0) document.documentElement.style.setProperty("--nav-h", `${h}px`);
+};
+syncNavHeight();
+new ResizeObserver(syncNavHeight).observe(header);
 
 initSiteChrome({
   onMotionChange: (reduced) => {
@@ -59,6 +68,7 @@ void fontReady.then(() => {
   } catch (error) {
     console.warn("3D scene unavailable:", error);
   }
+  if (!scene) document.body.classList.add("no-webgl");
   scene?.setStill(still);
   onScroll();
 });

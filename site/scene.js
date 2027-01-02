@@ -548,6 +548,7 @@ export function createScene(canvas) {
     e.preventDefault();
     lost = true;
     canvas.hidden = true;
+    document.body.classList.add("no-webgl");
   });
   new ResizeObserver(wake).observe(canvas);
   new IntersectionObserver(([entry]) => {

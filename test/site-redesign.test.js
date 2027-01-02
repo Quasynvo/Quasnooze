@@ -203,6 +203,58 @@ test("every doc linked from site/subpage.js exists in the repository", () => {
   }
 });
 
+test("homepage restores saved theme before paint and degrades cleanly without WebGL2 or JS", () => {
+  const index = readFileSync(join(site, "index.html"), "utf8");
+  const appJs = readFileSync(join(site, "app.js"), "utf8");
+  const homeCss = readFileSync(join(site, "home.css"), "utf8");
+  const sceneJs = readFileSync(join(site, "scene.js"), "utf8");
+
+  // Blocking theme boot script must run before stylesheets to avoid a light flash.
+  const boot = index.indexOf('localStorage.getItem("qz-theme")');
+  const firstCss = index.indexOf('<link rel="stylesheet"');
+  assert.ok(boot > -1 && firstCss > -1 && boot < firstCss, "saved theme must be applied before stylesheets");
+
+  assert.match(index, /class="hero-fallback"/);
+  assert.match(index, /assets\/hero-receipt-fallback\.svg/);
+  assert.match(index, /<noscript>[\s\S]*hero-fallback\{display:flex\}[\s\S]*<\/noscript>/);
+  assert.match(appJs, /body\.classList\.add\("no-webgl"\)/);
+  assert.match(sceneJs, /webglcontextlost[\s\S]*no-webgl/);
+  assert.match(homeCss, /body\.no-webgl \.hero-fallback/);
+  // The accessible description lives on the wrapper so it survives the canvas/fallback switch.
+  assert.match(index, /class="hero-visual" role="img" aria-label="/);
+});
+
+test("hero header overlap is measured, font API is optional, and reduced motion keeps the final beat", () => {
+  const appJs = readFileSync(join(site, "app.js"), "utf8");
+  const homeCss = readFileSync(join(site, "home.css"), "utf8");
+  const styleCss = readFileSync(join(site, "style.css"), "utf8");
+
+  assert.doesNotMatch(homeCss, /margin-top:\s*-68px/);
+  assert.match(homeCss, /margin-top:\s*calc\(-1 \* var\(--nav-h/);
+  assert.match(styleCss, /--nav-h:\s*68px/);
+  assert.match(appJs, /ResizeObserver\(syncNavHeight\)/);
+  assert.match(appJs, /document\.fonts\?\.load\(/);
+  assert.match(appJs, /still \? "3"/);
+});
+
+test("active entry points use the current repository URL", () => {
+  for (const rel of ["README.md", "CONTRIBUTING.md", ".github/ISSUE_TEMPLATE/config.yml", "package.json"]) {
+    const text = readFileSync(join(root, rel), "utf8");
+    for (const match of text.matchAll(/https?:\/\/[^\s"'<>)]+/g)) {
+      let url;
+      try {
+        url = new URL(match[0]);
+      } catch {
+        continue;
+      }
+      const stale =
+        url.hostname === "github.com" &&
+        (url.pathname === "/Quasynvo/Quasnooze" || url.pathname.startsWith("/Quasynvo/Quasnooze/"));
+      assert.ok(!stale, `${rel}: stale org URL ${match[0]}`);
+    }
+  }
+});
+
 test("GitHub Pages workflow verifies both preview and site-data freshness", () => {
   const wf = readFileSync(join(root, ".github", "workflows", "pages.yml"), "utf8");
   assert.match(wf, /scripts\/build-demo-site\.js --check/);

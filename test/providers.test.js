@@ -60,7 +60,7 @@ test("OpenRouter attribution headers identify Quasnooze, only on OpenRouter host
   // HTTP-Referer is the required identity header: without it OpenRouter
   // attributes usage to nobody and the app never enters the rankings.
   assert.equal(headers["HTTP-Referer"], OPENROUTER_APP_URL);
-  assert.match(headers["HTTP-Referer"], /^https:\/\//);
+  assert.equal(headers["HTTP-Referer"], "https://ranjithrosan17.github.io/Quasnooze/");
   assert.equal(headers["X-OpenRouter-Title"], "Quasnooze");
   assert.match(headers["X-OpenRouter-Categories"], /\bpersonal-agent\b/);
   assert.equal(isOpenRouterBaseUrl("https://openrouter.ai/api/v1"), true);

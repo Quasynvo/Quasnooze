@@ -16,17 +16,17 @@
   <a href="https://ranjithrosan17.github.io/Quasnooze/">Website</a> ·
   <a href="https://ranjithrosan17.github.io/Quasnooze/demo/">Live demo</a> ·
   <a href="https://ranjithrosan17.github.io/Quasnooze/docs/">Guides</a> ·
-  <a href="https://github.com/Quasynvo/Quasnooze/discussions">Discussions</a> ·
+  <a href="https://github.com/RANJITHROSAN17/Quasnooze/discussions">Discussions</a> ·
   <a href="#contribute">Contribute</a> ·
-  <a href="https://github.com/Quasynvo/Quasnooze">GitHub</a>
+  <a href="https://github.com/RANJITHROSAN17/Quasnooze">GitHub</a>
 </p>
 
 <p align="center">⚡ <b><a href="https://ranjithrosan17.github.io/Quasnooze/challenge/">Take the AI Trust Challenge</a></b> — a short interactive test: can you catch an AI falsely reporting success? No install or account needed.</p>
 
 <p align="center">
-  <a href="https://github.com/Quasynvo/Quasnooze/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/Quasynvo/Quasnooze?style=flat-square&labelColor=080d19&color=a78bfa" /></a>
-  <a href="https://github.com/Quasynvo/Quasnooze/forks"><img alt="GitHub forks" src="https://img.shields.io/github/forks/Quasynvo/Quasnooze?style=flat-square&labelColor=080d19&color=6ee7f9" /></a>
-  <a href="https://github.com/Quasynvo/Quasnooze/actions/workflows/ci.yml"><img alt="CI status" src="https://github.com/Quasynvo/Quasnooze/actions/workflows/ci.yml/badge.svg" /></a>
+  <a href="https://github.com/RANJITHROSAN17/Quasnooze/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/RANJITHROSAN17/Quasnooze?style=flat-square&labelColor=080d19&color=a78bfa" /></a>
+  <a href="https://github.com/RANJITHROSAN17/Quasnooze/forks"><img alt="GitHub forks" src="https://img.shields.io/github/forks/RANJITHROSAN17/Quasnooze?style=flat-square&labelColor=080d19&color=6ee7f9" /></a>
+  <a href="https://github.com/RANJITHROSAN17/Quasnooze/actions/workflows/ci.yml"><img alt="CI status" src="https://github.com/RANJITHROSAN17/Quasnooze/actions/workflows/ci.yml/badge.svg" /></a>
   <a href="https://www.npmjs.com/package/@quasynvo/quasnooze"><img alt="npm package version" src="https://img.shields.io/npm/v/@quasynvo/quasnooze?style=flat-square&labelColor=080d19&color=6ee7f9" /></a>
   <img alt="Node.js 22 or newer" src="https://img.shields.io/badge/Node.js-22%2B-a78bfa?style=flat-square&labelColor=080d19" />
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-6ee7f9?style=flat-square&labelColor=080d19" /></a>
@@ -52,12 +52,14 @@
 
 ## Windows desktop app
 
+[Verify the installer or portable ZIP](docs/INSTALL-VERIFY.md) before opening it.
+
 The primary experience is the native Windows assistant: a small cosmic pill sits at the top-center of your screen, waiting. Click it (or press **Ctrl+Alt+P**) to open the native chat, press **Talk** or say "Hey Quasnooze" to speak — no browser or terminal needed for ordinary use.
 
 Release builds attach `Quasnooze-Setup-<version>-win-x64.exe` (unsigned engineering preview) to GitHub Releases when a release is cut. Until the next release, or if you prefer building from source:
 
 ```powershell
-git clone https://github.com/Quasynvo/Quasnooze.git
+git clone https://github.com/RANJITHROSAN17/Quasnooze.git
 cd Quasnooze
 npm install
 npm run setup
@@ -83,7 +85,7 @@ Step 2 needs no model — look for `20/20 correct · 0 silent wrong-successes`. 
 **From source instead:**
 
 ```bash
-git clone https://github.com/Quasynvo/Quasnooze.git && cd Quasnooze
+git clone https://github.com/RANJITHROSAN17/Quasnooze.git && cd Quasnooze
 node scripts/verify-demo.js
 node bin/quasnooze.js
 ```
@@ -219,7 +221,7 @@ Repository harness results, not production benchmarks. The conversation bench us
 
 ## Status and limitations
 
-Quasnooze is an **engineering preview**, not a production claim. Physical-microphone acceptance is withheld — not yet run on hardware. Numbers-and-names is the weakest measured speech condition, so confirm times, amounts, and names. Tools run with your privileges, not inside an OS sandbox — approval is your control. See [open issues](https://github.com/Quasynvo/Quasnooze/issues) and [docs/COMPETITIVE-FRONTIER.md](docs/COMPETITIVE-FRONTIER.md).
+Quasnooze is an **engineering preview**, not a production claim. Physical-microphone acceptance is withheld — not yet run on hardware. Numbers-and-names is the weakest measured speech condition, so confirm times, amounts, and names. Tools run with your privileges, not inside an OS sandbox — approval is your control. See [open issues](https://github.com/RANJITHROSAN17/Quasnooze/issues) and [docs/COMPETITIVE-FRONTIER.md](docs/COMPETITIVE-FRONTIER.md).
 
 ## Voice and microphone setup
 
@@ -233,7 +235,7 @@ npm run speech:hardware
 
 ## Documentation
 
-[Documentation](https://ranjithrosan17.github.io/Quasnooze/docs/) · [Start here](docs/START-HERE.md) · [User guide](docs/GUIDE.md) · [Workflow Studio teaching mode](docs/WORKFLOW-STUDIO.md) · [Plan workflow](docs/WORKFLOW.md) · [Overview: setup, CLI, voice](docs/OVERVIEW.md) · [Results](docs/RESULTS.md) · [Windows voice](docs/DESKTOP.md) · [Providers](docs/PROVIDERS.md) · [Security](SECURITY.md) · [README design notes](docs/README-REFRESH.md)
+[Documentation](https://ranjithrosan17.github.io/Quasnooze/docs/) · [Start here](docs/START-HERE.md) · [User guide](docs/GUIDE.md) · [Workflow Studio teaching mode](docs/WORKFLOW-STUDIO.md) · [Plan workflow](docs/WORKFLOW.md) · [Overview: setup, CLI, voice](docs/OVERVIEW.md) · [Results](docs/RESULTS.md) · [Windows voice](docs/DESKTOP.md) · [Keyboard shortcuts](docs/KEYBOARD.md) · [Providers](docs/PROVIDERS.md) · [Security](SECURITY.md) · [README design notes](docs/README-REFRESH.md)
 
 ## Contribute
 
@@ -242,10 +244,10 @@ make a useful contribution without an AI model, an API key, a Windows machine or
 
 | Start here | What it is |
 |---|---|
-| **[Good first issues](https://github.com/Quasynvo/Quasnooze/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)** | Small, self-contained tasks with exact files, one focused test command and explicit exclusions |
+| **[Good first issues](https://github.com/RANJITHROSAN17/Quasnooze/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)** | Small, self-contained tasks with exact files, one focused test command and explicit exclusions |
 | **[Your first contribution](docs/FIRST-CONTRIBUTION.md)** | Claim an issue → fork → branch → run one test → open a PR, including first-timer CI approval |
-| **[Help wanted](https://github.com/Quasynvo/Quasnooze/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22)** | Larger features and hardware-dependent work; read the requirements before claiming |
-| **[Discussions](https://github.com/Quasynvo/Quasnooze/discussions)** | Setup questions, ideas, and “where do I start?” |
+| **[Help wanted](https://github.com/RANJITHROSAN17/Quasnooze/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22)** | Larger features and hardware-dependent work; read the requirements before claiming |
+| **[Discussions](https://github.com/RANJITHROSAN17/Quasnooze/discussions)** | Setup questions, ideas, and “where do I start?” |
 | **[CONTRIBUTING.md](CONTRIBUTING.md)** | Ground rules, architecture map, and review expectations |
 
 No install is required for the built-in tests (`node --test test/docs.test.js` is a real first
@@ -267,15 +269,15 @@ You do not need to star the repository or follow anyone to contribute.
 ---
 
 <!-- contributors:start — generated by scripts/contributors.js; do not edit by hand -->
-<h2 align="center">Contributors <kbd>22</kbd></h2>
+<h2 align="center">Contributors <kbd>25</kbd></h2>
 
-<p align="center"><sub><a href="https://github.com/Quasynvo/Quasnooze/graphs/contributors">22 PR authors · 337 pull requests opened</a></sub></p>
+<p align="center"><sub><a href="https://github.com/RANJITHROSAN17/Quasnooze/graphs/contributors">25 PR authors · 356 pull requests opened</a></sub></p>
 
 <p align="center">
   <picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="assets/contributors.png" type="image/png" />
     <source srcset="assets/contributors.gif" type="image/gif" />
-    <img src="assets/contributors.png" width="720" height="482" alt="Animated grid of 22 Quasnooze contributors" />
+    <img src="assets/contributors.png" width="720" height="601" alt="Animated grid of 25 Quasnooze contributors" />
   </picture>
 </p>
 
@@ -283,25 +285,26 @@ You do not need to star the repository or follow anyone to contribute.
 <summary align="center"><sub>Static contributor list</sub></summary>
 
 <table align="center" cellpadding="6" cellspacing="0">
-<tr><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/RANJITHROSAN17" title="RANJITHROSAN17 — 283 PRs"><img src="https://github.com/RANJITHROSAN17.png?size=112" width="56" height="56" alt="RANJITHROSAN17" title="RANJITHROSAN17 — 283 PRs" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/apps/dependabot" title="Dependabot — 13 PRs"><img src="https://avatars.githubusercontent.com/in/29110?v=4&amp;size=112" width="56" height="56" alt="Dependabot" title="Dependabot — 13 PRs" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/kaitoayohama1" title="kaitoayohama1 — 6 PRs"><img src="https://github.com/kaitoayohama1.png?size=112" width="56" height="56" alt="kaitoayohama1" title="kaitoayohama1 — 6 PRs" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/AndreIsraelAO" title="AndreIsraelAO — 4 PRs"><img src="https://github.com/AndreIsraelAO.png?size=112" width="56" height="56" alt="AndreIsraelAO" title="AndreIsraelAO — 4 PRs" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/ui-gaurav" title="ui-gaurav — 4 PRs"><img src="https://github.com/ui-gaurav.png?size=112" width="56" height="56" alt="ui-gaurav" title="ui-gaurav — 4 PRs" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/iamyakay" title="iamyakay — 3 PRs"><img src="https://github.com/iamyakay.png?size=112" width="56" height="56" alt="iamyakay" title="iamyakay — 3 PRs" hspace="4" style="border-radius:50%;" /></a></td></tr>
-<tr><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/jay23606" title="jay23606 — 3 PRs"><img src="https://github.com/jay23606.png?size=112" width="56" height="56" alt="jay23606" title="jay23606 — 3 PRs" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/anaydev29" title="anaydev29 — 2 PRs"><img src="https://github.com/anaydev29.png?size=112" width="56" height="56" alt="anaydev29" title="anaydev29 — 2 PRs" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/Faizan-Ahmed07" title="Faizan-Ahmed07 — 2 PRs"><img src="https://github.com/Faizan-Ahmed07.png?size=112" width="56" height="56" alt="Faizan-Ahmed07" title="Faizan-Ahmed07 — 2 PRs" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/PayalChaurasia" title="PayalChaurasia — 2 PRs"><img src="https://github.com/PayalChaurasia.png?size=112" width="56" height="56" alt="PayalChaurasia" title="PayalChaurasia — 2 PRs" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/theworker02" title="theworker02 — 2 PRs"><img src="https://github.com/theworker02.png?size=112" width="56" height="56" alt="theworker02" title="theworker02 — 2 PRs" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/ui-manshi" title="ui-manshi — 2 PRs"><img src="https://github.com/ui-manshi.png?size=112" width="56" height="56" alt="ui-manshi" title="ui-manshi — 2 PRs" hspace="4" style="border-radius:50%;" /></a></td></tr>
-<tr><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/Vamsi-2581" title="Vamsi-2581 — 2 PRs"><img src="https://github.com/Vamsi-2581.png?size=112" width="56" height="56" alt="Vamsi-2581" title="Vamsi-2581 — 2 PRs" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/Hongchen11" title="Hongchen11 — 1 PR"><img src="https://github.com/Hongchen11.png?size=112" width="56" height="56" alt="Hongchen11" title="Hongchen11 — 1 PR" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/maxlongartist" title="maxlongartist — 1 PR"><img src="https://github.com/maxlongartist.png?size=112" width="56" height="56" alt="maxlongartist" title="maxlongartist — 1 PR" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/onlykushalll" title="onlykushalll — 1 PR"><img src="https://github.com/onlykushalll.png?size=112" width="56" height="56" alt="onlykushalll" title="onlykushalll — 1 PR" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/Rewaskc02-lang" title="Rewaskc02-lang — 1 PR"><img src="https://github.com/Rewaskc02-lang.png?size=112" width="56" height="56" alt="Rewaskc02-lang" title="Rewaskc02-lang — 1 PR" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/riyajath-ahamed" title="riyajath-ahamed — 1 PR"><img src="https://github.com/riyajath-ahamed.png?size=112" width="56" height="56" alt="riyajath-ahamed" title="riyajath-ahamed — 1 PR" hspace="4" style="border-radius:50%;" /></a></td></tr>
-<tr><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/sapeya-dev" title="sapeya-dev — 1 PR"><img src="https://github.com/sapeya-dev.png?size=112" width="56" height="56" alt="sapeya-dev" title="sapeya-dev — 1 PR" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/sarthakshetty94" title="sarthakshetty94 — 1 PR"><img src="https://github.com/sarthakshetty94.png?size=112" width="56" height="56" alt="sarthakshetty94" title="sarthakshetty94 — 1 PR" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/techkayacodes" title="techkayacodes — 1 PR"><img src="https://github.com/techkayacodes.png?size=112" width="56" height="56" alt="techkayacodes" title="techkayacodes — 1 PR" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/zhll6502-glitch" title="zhll6502-glitch — 1 PR"><img src="https://github.com/zhll6502-glitch.png?size=112" width="56" height="56" alt="zhll6502-glitch" title="zhll6502-glitch — 1 PR" hspace="4" style="border-radius:50%;" /></a></td></tr>
+<tr><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/RANJITHROSAN17" title="RANJITHROSAN17 — 291 PRs"><img src="https://github.com/RANJITHROSAN17.png?size=112" width="56" height="56" alt="RANJITHROSAN17" title="RANJITHROSAN17 — 291 PRs" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/apps/dependabot" title="Dependabot — 13 PRs"><img src="https://avatars.githubusercontent.com/in/29110?v=4&amp;size=112" width="56" height="56" alt="Dependabot" title="Dependabot — 13 PRs" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/gogobi-projects" title="gogobi-projects — 6 PRs"><img src="https://github.com/gogobi-projects.png?size=112" width="56" height="56" alt="gogobi-projects" title="gogobi-projects — 6 PRs" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/kaitoayohama1" title="kaitoayohama1 — 6 PRs"><img src="https://github.com/kaitoayohama1.png?size=112" width="56" height="56" alt="kaitoayohama1" title="kaitoayohama1 — 6 PRs" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/iamyakay" title="iamyakay — 5 PRs"><img src="https://github.com/iamyakay.png?size=112" width="56" height="56" alt="iamyakay" title="iamyakay — 5 PRs" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/AndreIsraelAO" title="AndreIsraelAO — 4 PRs"><img src="https://github.com/AndreIsraelAO.png?size=112" width="56" height="56" alt="AndreIsraelAO" title="AndreIsraelAO — 4 PRs" hspace="4" style="border-radius:50%;" /></a></td></tr>
+<tr><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/ui-gaurav" title="ui-gaurav — 4 PRs"><img src="https://github.com/ui-gaurav.png?size=112" width="56" height="56" alt="ui-gaurav" title="ui-gaurav — 4 PRs" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/jay23606" title="jay23606 — 3 PRs"><img src="https://github.com/jay23606.png?size=112" width="56" height="56" alt="jay23606" title="jay23606 — 3 PRs" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/ui-manshi" title="ui-manshi — 3 PRs"><img src="https://github.com/ui-manshi.png?size=112" width="56" height="56" alt="ui-manshi" title="ui-manshi — 3 PRs" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/anaydev29" title="anaydev29 — 2 PRs"><img src="https://github.com/anaydev29.png?size=112" width="56" height="56" alt="anaydev29" title="anaydev29 — 2 PRs" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/Faizan-Ahmed07" title="Faizan-Ahmed07 — 2 PRs"><img src="https://github.com/Faizan-Ahmed07.png?size=112" width="56" height="56" alt="Faizan-Ahmed07" title="Faizan-Ahmed07 — 2 PRs" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/PayalChaurasia" title="PayalChaurasia — 2 PRs"><img src="https://github.com/PayalChaurasia.png?size=112" width="56" height="56" alt="PayalChaurasia" title="PayalChaurasia — 2 PRs" hspace="4" style="border-radius:50%;" /></a></td></tr>
+<tr><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/theworker02" title="theworker02 — 2 PRs"><img src="https://github.com/theworker02.png?size=112" width="56" height="56" alt="theworker02" title="theworker02 — 2 PRs" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/Vamsi-2581" title="Vamsi-2581 — 2 PRs"><img src="https://github.com/Vamsi-2581.png?size=112" width="56" height="56" alt="Vamsi-2581" title="Vamsi-2581 — 2 PRs" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/GudavalliAchyuth" title="GudavalliAchyuth — 1 PR"><img src="https://github.com/GudavalliAchyuth.png?size=112" width="56" height="56" alt="GudavalliAchyuth" title="GudavalliAchyuth — 1 PR" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/Hongchen11" title="Hongchen11 — 1 PR"><img src="https://github.com/Hongchen11.png?size=112" width="56" height="56" alt="Hongchen11" title="Hongchen11 — 1 PR" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/maxlongartist" title="maxlongartist — 1 PR"><img src="https://github.com/maxlongartist.png?size=112" width="56" height="56" alt="maxlongartist" title="maxlongartist — 1 PR" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/onlykushalll" title="onlykushalll — 1 PR"><img src="https://github.com/onlykushalll.png?size=112" width="56" height="56" alt="onlykushalll" title="onlykushalll — 1 PR" hspace="4" style="border-radius:50%;" /></a></td></tr>
+<tr><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/rajatkolhapure" title="rajatkolhapure — 1 PR"><img src="https://github.com/rajatkolhapure.png?size=112" width="56" height="56" alt="rajatkolhapure" title="rajatkolhapure — 1 PR" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/Rewaskc02-lang" title="Rewaskc02-lang — 1 PR"><img src="https://github.com/Rewaskc02-lang.png?size=112" width="56" height="56" alt="Rewaskc02-lang" title="Rewaskc02-lang — 1 PR" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/riyajath-ahamed" title="riyajath-ahamed — 1 PR"><img src="https://github.com/riyajath-ahamed.png?size=112" width="56" height="56" alt="riyajath-ahamed" title="riyajath-ahamed — 1 PR" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/sapeya-dev" title="sapeya-dev — 1 PR"><img src="https://github.com/sapeya-dev.png?size=112" width="56" height="56" alt="sapeya-dev" title="sapeya-dev — 1 PR" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/sarthakshetty94" title="sarthakshetty94 — 1 PR"><img src="https://github.com/sarthakshetty94.png?size=112" width="56" height="56" alt="sarthakshetty94" title="sarthakshetty94 — 1 PR" hspace="4" style="border-radius:50%;" /></a></td><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/techkayacodes" title="techkayacodes — 1 PR"><img src="https://github.com/techkayacodes.png?size=112" width="56" height="56" alt="techkayacodes" title="techkayacodes — 1 PR" hspace="4" style="border-radius:50%;" /></a></td></tr>
+<tr><td align="center" valign="middle" width="16.67%" cellpadding="6"><a href="https://github.com/zhll6502-glitch" title="zhll6502-glitch — 1 PR"><img src="https://github.com/zhll6502-glitch.png?size=112" width="56" height="56" alt="zhll6502-glitch" title="zhll6502-glitch — 1 PR" hspace="4" style="border-radius:50%;" /></a></td></tr>
 </table>
 </details>
 
-<p align="center"><sub><a href="https://github.com/Quasynvo/Quasnooze/graphs/contributors">Full contributor graph →</a> · <a href="#contributing">Contribute →</a></sub></p>
+<p align="center"><sub><a href="https://github.com/RANJITHROSAN17/Quasnooze/graphs/contributors">Full contributor graph →</a> · <a href="#contributing">Contribute →</a></sub></p>
 <!-- contributors:end -->
 
 ## Community
 
-Questions, setup help, ideas, and show-and-tell live in [GitHub Discussions](https://github.com/Quasynvo/Quasnooze/discussions). Reproducible bugs and concrete features go through the [issue templates](https://github.com/Quasynvo/Quasnooze/issues/new/choose); releases are announced to repo watchers and on the [site](https://ranjithrosan17.github.io/Quasnooze/releases/).
+Questions, setup help, ideas, and show-and-tell live in [GitHub Discussions](https://github.com/RANJITHROSAN17/Quasnooze/discussions). Reproducible bugs and concrete features go through the [issue templates](https://github.com/RANJITHROSAN17/Quasnooze/issues/new/choose); releases are announced to repo watchers and on the [site](https://ranjithrosan17.github.io/Quasnooze/releases/).
 
 ## Contributing
 
-Read [Your first contribution](docs/FIRST-CONTRIBUTION.md), pick a [good first issue](https://github.com/Quasynvo/Quasnooze/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22), and check recent comments before starting. Before opening a PR, run the focused test from the issue, then `node --test --test-concurrency=4`, `npm run audit`, and `npm run bench:check`.
+Read [Your first contribution](docs/FIRST-CONTRIBUTION.md), pick a [good first issue](https://github.com/RANJITHROSAN17/Quasnooze/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22), and check recent comments before starting. Before opening a PR, run the focused test from the issue, then `node --test --test-concurrency=4`, `npm run audit`, and `npm run bench:check`.
 
-<p align="center">⭐ If Quasnooze is useful to you, a <a href="https://github.com/Quasynvo/Quasnooze">GitHub star</a> helps other developers discover it.</p>
+<p align="center">⭐ If Quasnooze is useful to you, a <a href="https://github.com/RANJITHROSAN17/Quasnooze">GitHub star</a> helps other developers discover it.</p>
 
 ## License
 

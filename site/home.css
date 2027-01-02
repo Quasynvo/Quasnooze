@@ -62,7 +62,7 @@ html:lang(hi) .home h2 {
 /* Hero */
 .hero {
   height: 360vh;
-  margin-top: -68px;
+  margin-top: calc(-1 * var(--nav-h, 68px));
   background: var(--desk);
   color: #0e0e0f;
 }
@@ -76,11 +76,53 @@ html:lang(hi) .home h2 {
   overflow: hidden;
 }
 
+.hero-visual {
+  position: absolute;
+  inset: 0;
+}
+
 .hero-canvas {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
+}
+
+/* Static stamped receipt shown when WebGL2 is unavailable or JS is disabled. */
+.hero-fallback {
+  position: absolute;
+  inset: 0;
+  display: none;
+  align-items: center;
+  justify-content: flex-end;
+  padding: calc(var(--nav-h, 68px) + 12px) var(--gut) 24px;
+  pointer-events: none;
+}
+
+.hero-fallback img {
+  width: min(32vw, 340px);
+  max-height: 100%;
+  height: auto;
+  object-fit: contain;
+  filter: drop-shadow(0 18px 30px rgb(43 10 3 / 0.28));
+}
+
+body.no-webgl .hero-fallback {
+  display: flex;
+}
+
+body.no-webgl .hero-canvas {
+  display: none;
+}
+
+@media (max-width: 820px) {
+  .hero-fallback {
+    justify-content: center;
+    opacity: 0.65;
+  }
+  .hero-fallback img {
+    width: min(62vw, 300px);
+  }
 }
 
 .hero-copy {
@@ -91,7 +133,7 @@ html:lang(hi) .home h2 {
   height: 100%;
   max-width: calc(var(--wide) + var(--gut) * 2);
   margin-inline: auto;
-  padding: 68px var(--gut) 0;
+  padding: var(--nav-h, 68px) var(--gut) 0;
   pointer-events: none;
 }
 
