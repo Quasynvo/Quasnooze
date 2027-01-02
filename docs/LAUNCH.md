@@ -34,7 +34,7 @@ A launch only works if a visitor who arrives can convert in 10 seconds.
 - [x] ✅ **Scripted proof visible without install** — the voice-engine
   showcase GIF and the `quasnooze verify` fault-injection GIF are both in
   the README *See it in action* section, each labelled *scripted*. The browser preview
-  (`https://quasynvo.github.io/Quasnooze/demo/`) needs no install, model
+  (`https://ranjithrosan17.github.io/Quasnooze/demo/`) needs no install, model
   or microphone.
 - [ ] 🔒 **Record the real demo** — one continuous take: request → action
   preview → approval → **Verified**, plus the fake-success catch. Shot

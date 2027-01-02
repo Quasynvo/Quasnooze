@@ -50,7 +50,7 @@ never listed. So whenever the configured endpoint host is
 [app attribution headers](https://openrouter.ai/docs/app-attribution)
 on every chat request (and the doctor's `/models` probe):
 
-- `HTTP-Referer: https://quasynvo.github.io/Quasnooze/` — the app identity
+- `HTTP-Referer: https://ranjithrosan17.github.io/Quasnooze/` — the app identity
 - `X-OpenRouter-Title: Quasnooze`
 - `X-OpenRouter-Categories: personal-agent,cli-agent`
 
@@ -61,7 +61,7 @@ OPENROUTER_API_KEY=sk-or-…
 ```
 
 The first attributed request creates Quasnooze's public app page
-([openrouter.ai/apps?url=…](https://openrouter.ai/apps?url=https%3A%2F%2Fquasynvo.github.io%2FQuasnooze%2F)),
+([openrouter.ai/apps?url=…](https://openrouter.ai/apps?url=https%3A%2F%2Franjithrosan17.github.io%2FQuasnooze%2F)),
 and real usage from every user choosing this preset is what moves it up
 the [personal-agent rankings](https://openrouter.ai/apps/category/productivity/personal-agent).
 The headers carry no prompt content and nothing beyond the normal

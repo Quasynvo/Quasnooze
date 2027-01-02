@@ -9,7 +9,7 @@ real URL exists (see [DISTRIBUTION-DRAFTS.md](DISTRIBUTION-DRAFTS.md) and
 Links used below:
 
 - Repo: `https://github.com/Quasynvo/Quasnooze`
-- No-install scripted demo: `https://quasynvo.github.io/Quasnooze/demo/`
+- No-install scripted demo: `https://ranjithrosan17.github.io/Quasnooze/demo/`
 - Install: `npm install -g @quasynvo/quasnooze`
 
 ---
@@ -53,7 +53,7 @@ control; physical-microphone acceptance hasn't been run on hardware yet,
 so those numbers are withheld rather than invented.
 
 Scripted browser demo (no install, labelled as scripted):
-https://quasynvo.github.io/Quasnooze/demo/
+https://ranjithrosan17.github.io/Quasnooze/demo/
 
 Happy to answer anything — especially hostile questions about the
 read-back design, which is the part I'd most like stress-tested.
@@ -239,7 +239,7 @@ questions on camera if useful — full disclosure of any access in your
 description, your call entirely.
 
 Repo: https://github.com/Quasynvo/Quasnooze
-Demo (scripted, labelled): https://quasynvo.github.io/Quasnooze/demo/
+Demo (scripted, labelled): https://ranjithrosan17.github.io/Quasnooze/demo/
 
 No pitch deck, no asks beyond an honest look.
 ```
@@ -279,7 +279,7 @@ runs, it reads the result back and labels it **Verified**,
 Quick links:
 - Try it: `npm install -g @quasynvo/quasnooze` then `quasnooze verify`
   (no model needed)
-- Scripted demo: https://quasynvo.github.io/Quasnooze/demo/
+- Scripted demo: https://ranjithrosan17.github.io/Quasnooze/demo/
 - Docs: README → Start here / User guide / Results
 
 What belongs where:

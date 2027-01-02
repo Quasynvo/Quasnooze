@@ -121,7 +121,8 @@ export const PROVIDER_PRESETS = Object.freeze({
  * with a terminal client. Headers are sent only when the endpoint host
  * actually is OpenRouter — never to any other provider.
  */
-export const OPENROUTER_APP_URL = "https://quasynvo.github.io/Quasnooze/";
+// OpenRouter app identity (HTTP-Referer): must match the live project site.
+export const OPENROUTER_APP_URL = "https://ranjithrosan17.github.io/Quasnooze/";
 export const OPENROUTER_APP_TITLE = "Quasnooze";
 export const OPENROUTER_APP_CATEGORIES = "personal-agent,cli-agent";
 

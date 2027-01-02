@@ -1,5 +1,7 @@
 # Releasing Quasnooze
 
+Downloading a release? [Check the SHA-256 hash of your download](INSTALL-VERIFY.md).
+
 The release gate is the point: a version number is a claim, and claims get
 verified (roadmap F01, issue [#202](https://github.com/Quasynvo/Quasnooze/issues/202)).
 `.github/workflows/release.yml` refuses to publish a release until the full
