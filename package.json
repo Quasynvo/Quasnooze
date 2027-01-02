@@ -148,12 +148,12 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Quasynvo/Quasnooze.git"
+    "url": "git+https://github.com/RANJITHROSAN17/Quasnooze.git"
   },
   "bugs": {
-    "url": "https://github.com/Quasynvo/Quasnooze/issues"
+    "url": "https://github.com/RANJITHROSAN17/Quasnooze/issues"
   },
-  "homepage": "https://quasynvo.github.io/Quasnooze/",
+  "homepage": "https://ranjithrosan17.github.io/Quasnooze/",
   "quasnooze": {
     "node": {
       "min": 22,
