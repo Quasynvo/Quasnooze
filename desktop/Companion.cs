@@ -2830,7 +2830,9 @@ public static class QuasnoozeCompanion {
                 ChatStarters = new Panel { Location = new Point(46, 64), Size = new Size(660, 80), AutoSize = false, Name = "chatStarters" };
                 string[] starterTexts = { "What can you do here?", "What is in this folder?", "Remind me to check the build in 20 minutes", "Which apps are running?" };
                 for (int i = 0; i < starterTexts.Length; i++) {
-                    var starter = new Button { Text = starterTexts[i], FlatStyle = FlatStyle.Flat, FlatAppearance = new FlatAppearance { BorderColor = Color.FromArgb(65, 92, 118), BackColor = surface }, ForeColor = Color.White, Size = new Size(318, 26) };
+                    var starter = new Button { Text = starterTexts[i], FlatStyle = FlatStyle.Flat, ForeColor = Color.White, Size = new Size(318, 26) };
+                    starter.FlatAppearance.BorderColor = Color.FromArgb(65, 92, 118);
+                    starter.BackColor = surface;
                     starter.Location = new Point((i % 2) * 322, (i / 2) * 32);
                     starter.Click += (s, e) => { ChatInput.Text = starter.Text; SubmitChat(); };
                     ChatStarters.Controls.Add(starter);
@@ -2882,7 +2884,7 @@ public static class QuasnoozeCompanion {
                 ChatWindow.ClientSizeChanged += (s, e) => arrange();
                 arrange();
                 ChatWindow.FormClosing += (s, e) => { e.Cancel = true; ChatWindow.Hide(); };
-                ChatWindow.FormWindowStateChanged += (s, e) => {
+                ChatWindow.WindowStateChanged += (s, e) => {
                     // Minimizing docks back to the ribbon with an unread badge; restoring clears it.
                     if (ChatWindow.WindowState == FormWindowState.Minimized && PulseRibbon != null && !PulseRibbon.IsDisposed) {
                         ChatWindow.Hide();
