@@ -22,7 +22,10 @@ test('four-repository issues have actionable structured fields and mirrored bodi
 
 test('four-repository issues obey their shipped prerequisite and closed-issue gates', () => {
   // Isolate one proposed item from the global queue to test gates regardless of cap.
-  const item = proposed.find(i => i.id === 'harness-02-config-scan');
+  // harness-02-config-scan shipped (2027-01-02 audit), and selectQueue never picks a
+  // shipped item — pinning this test to it would assert a status, not the gate.
+  // harness-06 is still backlog with a single prerequisite (agentic-11-resume).
+  const item = proposed.find(i => i.id === 'harness-06-compression-eval');
   const dep = { ...manifest.items.find(i => i.id === item.depends_on[0]), status: 'backlog' };
   const queue = { meta: { open_curated_cap: 10 }, items: [dep, item] };
   assert.ok(!selectQueue(queue, []).some(i => i.id === item.id));
