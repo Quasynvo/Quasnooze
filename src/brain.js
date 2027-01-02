@@ -302,29 +302,6 @@ export function openaiUsage(usage = {}) {
   };
 }
 
-/**
- * Provider-neutral token usage for one model call.
- *
- * Every transport reports what its API actually returned; nothing is guessed.
- * Ollama's /api/chat answers with prompt_eval_count / eval_count (its KV
- * cache is implicit, so no cache-hit counter exists). OpenAI-compatible
- * endpoints answer with usage.prompt_tokens / completion_tokens and, where
- * the provider reports it, prompt_tokens_details.cached_tokens. A field the
- * provider did not send stays null — an invented token count is worse than
- * none, because cost and cache-hit benchmarks budget against it.
- */
-export function ollamaUsage(out = {}) {
-  const input = out.prompt_eval_count;
-  const output = out.eval_count;
-  if (input === undefined && output === undefined) return null;
-  return {
-    inputTokens: input ?? null,
-    outputTokens: output ?? null,
-    cacheReadTokens: null,
-    cacheWriteTokens: null,
-  };
-}
-
 export function openaiUsage(usage = {}) {
   if (!usage || (usage.prompt_tokens === undefined && usage.completion_tokens === undefined)) return null;
   const details = usage.prompt_tokens_details || {};
