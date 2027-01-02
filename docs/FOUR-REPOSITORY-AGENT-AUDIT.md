@@ -134,9 +134,9 @@ Use deterministic fixtures, temporary workspaces and fake models/transports; no 
 
 3–4 engineer-days.
 
-## Dependencies and release window
+## Dependencies
 
-Week 1; not before 2026-11-03 UTC. Prerequisites: none.
+Prerequisites: none.
 
 ### harness-02-config-scan — feat(security): local agent configuration preflight scanner
 
@@ -176,9 +176,9 @@ Use deterministic fixtures, temporary workspaces and fake models/transports; no 
 
 3–4 engineer-days.
 
-## Dependencies and release window
+## Dependencies
 
-Week 1; not before 2026-11-03 UTC. Prerequisites: `harness-01-policy-events` (shipped).
+Prerequisites: `harness-01-policy-events` (shipped).
 
 ### harness-03-skill-evals — test(skills): local skill schema and trigger regression fixtures
 
@@ -196,8 +196,8 @@ Extend the proposed local-only agentic-05 skill loader with a versioned manifest
 ## Affected files / modules
 
 - `src/skills/loader.js` (new)
-- `src/skills/evaluate.js` (new)
-- `test/skills-evaluate.test.js` (new)
+- `src/skills/fixtures.js`
+- `test/skills-loader.test.js` (fixture coverage)
 - `src/budget.js`
 
 ## Acceptance criteria
@@ -209,7 +209,7 @@ Extend the proposed local-only agentic-05 skill loader with a versioned manifest
 ## How to verify
 
 ```bash
-node --test test/skills-evaluate.test.js test/skills-loader.test.js
+node --test test/skills-loader.test.js test/skills-agent.test.js
 ```
 
 Use deterministic fixtures, temporary workspaces and fake models/transports; no cloud account, actual network or microphone required in CI.
@@ -218,9 +218,9 @@ Use deterministic fixtures, temporary workspaces and fake models/transports; no 
 
 2–3 engineer-days.
 
-## Dependencies and release window
+## Dependencies
 
-Week 1; not before 2026-11-03 UTC. Prerequisites: `agentic-05-skills` (shipped).
+Prerequisites: `agentic-05-skills` (shipped).
 
 ### harness-04-instinct-review — feat(harness): reviewed project-scoped preference suggestions
 
@@ -261,9 +261,9 @@ Use deterministic fixtures, temporary workspaces and fake models/transports; no 
 
 2–3 engineer-days.
 
-## Dependencies and release window
+## Dependencies
 
-Week 2; not before 2026-11-10 UTC. Prerequisites: `harness-01-policy-events` (shipped), `agentic-05-skills` (shipped).
+Prerequisites: `harness-01-policy-events` (shipped), `agentic-05-skills` (shipped).
 
 ### harness-05-memory-provenance — feat(memory): scoped facts with source and correction history
 
@@ -304,9 +304,9 @@ Use deterministic fixtures, temporary workspaces and fake models/transports; no 
 
 2–3 engineer-days.
 
-## Dependencies and release window
+## Dependencies
 
-Week 2; not before 2026-11-10 UTC. Prerequisites: none.
+Prerequisites: none.
 
 ### harness-06-compression-eval — test(context): measure safe structured-data compression before adoption
 
@@ -345,9 +345,9 @@ Use deterministic fixtures, temporary workspaces and fake models/transports; no 
 
 2–3 engineer-days.
 
-## Dependencies and release window
+## Dependencies
 
-Week 2; not before 2026-11-10 UTC. Prerequisites: `agentic-11-resume` (shipped).
+Prerequisites: `agentic-11-resume` (shipped).
 
 ### harness-07-mcp-scope — feat(mcp): per-task tool visibility without weakening trust policy
 
@@ -387,9 +387,9 @@ Use deterministic fixtures, temporary workspaces and fake models/transports; no 
 
 2–3 engineer-days.
 
-## Dependencies and release window
+## Dependencies
 
-Week 2; not before 2026-11-10 UTC. Prerequisites: `harness-01-policy-events` (shipped).
+Prerequisites: `harness-01-policy-events` (shipped).
 
 ### harness-08-panel — feat(agent): optional bounded local multi-perspective panel
 
@@ -429,9 +429,9 @@ Use deterministic fixtures, temporary workspaces and fake models/transports; no 
 
 2–3 engineer-days.
 
-## Dependencies and release window
+## Dependencies
 
-Week 3; not before 2026-11-17 UTC. Prerequisites: `agentic-06-worker` (shipped).
+Prerequisites: `agentic-06-worker` (shipped).
 
 ### harness-09-scout — feat(scout): consented local schedule-backed source briefing
 
@@ -472,9 +472,9 @@ Use deterministic fixtures, temporary workspaces and fake models/transports; no 
 
 3–4 engineer-days.
 
-## Dependencies and release window
+## Dependencies
 
-Week 3; not before 2026-11-17 UTC. Prerequisites: none.
+Prerequisites: none.
 
 ### harness-10-tracker-local — feat(tracker): owner-approved per-repository local issue adapter
 
@@ -515,9 +515,9 @@ Use deterministic fixtures, temporary workspaces and fake models/transports; no 
 
 2–3 engineer-days.
 
-## Dependencies and release window
+## Dependencies
 
-Week 2; not before 2026-11-10 UTC. Prerequisites: none.
+Prerequisites: none.
 
 ### harness-11-tracker-remote — feat(tracker): explicitly authorized GitHub and GitLab adapters
 
@@ -558,9 +558,9 @@ Use deterministic fixtures, temporary workspaces and fake models/transports; no 
 
 3–4 engineer-days.
 
-## Dependencies and release window
+## Dependencies
 
-Week 3; not before 2026-11-17 UTC. Prerequisites: `harness-10-tracker-local` (shipped).
+Prerequisites: `harness-10-tracker-local` (shipped).
 
 ### harness-12-triage — feat(tracker): draft-only triage and spec-to-ticket pipeline
 
@@ -600,9 +600,9 @@ Use deterministic fixtures, temporary workspaces and fake models/transports; no 
 
 2–3 engineer-days.
 
-## Dependencies and release window
+## Dependencies
 
-Week 3; not before 2026-11-17 UTC. Prerequisites: `harness-10-tracker-local` (shipped), `agentic-01-phased-flow` (shipped).
+Prerequisites: `harness-10-tracker-local` (shipped), `agentic-01-phased-flow` (shipped).
 
 ### harness-13-local-voice — feat(voice): bounded opt-in local streaming speech interface
 
@@ -643,9 +643,9 @@ Use deterministic fixtures, temporary workspaces and fake models/transports; no 
 
 3–4 engineer-days.
 
-## Dependencies and release window
+## Dependencies
 
-Week 3; not before 2026-11-17 UTC. Prerequisites: none.
+Prerequisites: none.
 
 ### harness-14-voice-rag — feat(voice): cite local document answers in spoken sessions
 
@@ -686,9 +686,9 @@ Use deterministic fixtures, temporary workspaces and fake models/transports; no 
 
 2–3 engineer-days.
 
-## Dependencies and release window
+## Dependencies
 
-Week 4; not before 2026-11-24 UTC. Prerequisites: `harness-13-local-voice` (shipped).
+Prerequisites: `harness-13-local-voice` (shipped).
 
 ### harness-15-visualizer — feat(voice): privacy-preserving local audio activity indicator
 
@@ -727,9 +727,9 @@ Use deterministic fixtures, temporary workspaces and fake models/transports; no 
 
 2–3 engineer-days.
 
-## Dependencies and release window
+## Dependencies
 
-Week 4; not before 2026-11-24 UTC. Prerequisites: `harness-13-local-voice` (shipped).
+Prerequisites: `harness-13-local-voice` (shipped).
 
 ### harness-16-offline-gate — test(harness): integrated offline rollout and migration safety
 
@@ -770,6 +770,6 @@ Use deterministic fixtures, temporary workspaces and fake models/transports; no 
 
 3–4 engineer-days.
 
-## Dependencies and release window
+## Dependencies
 
-Week 4; not before 2026-11-24 UTC. Prerequisites: `harness-02-config-scan` (shipped), `harness-03-skill-evals` (shipped), `harness-04-instinct-review` (shipped), `harness-05-memory-provenance` (shipped), `harness-06-compression-eval` (shipped), `harness-07-mcp-scope` (shipped), `harness-08-panel` (shipped), `harness-09-scout` (shipped), `harness-11-tracker-remote` (shipped), `harness-12-triage` (shipped), `harness-14-voice-rag` (shipped), `harness-15-visualizer` (shipped).
+Prerequisites: `harness-02-config-scan` (shipped), `harness-03-skill-evals` (shipped), `harness-04-instinct-review` (shipped), `harness-05-memory-provenance` (shipped), `harness-06-compression-eval` (shipped), `harness-07-mcp-scope` (shipped), `harness-08-panel` (shipped), `harness-09-scout` (shipped), `harness-11-tracker-remote` (shipped), `harness-12-triage` (shipped), `harness-14-voice-rag` (shipped), `harness-15-visualizer` (shipped).
