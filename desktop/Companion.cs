@@ -2948,7 +2948,7 @@ public static class QuasnoozeCompanion {
     /// <summary>Sends the next queued message when the assistant is free.</summary>
     static void DrainChatQueue() {
         if (ChatInput == null || ChatInput.IsDisposed) return;
-        if (LastCommand != null && (LastCommand.busy || LastCommand.approval != null)) return;
+        if (Working || !string.IsNullOrEmpty(Approval)) return;
         if (ChatQueue.Count == 0) return;
         string next = ChatQueue[0];
         ChatQueue.RemoveAt(0);
