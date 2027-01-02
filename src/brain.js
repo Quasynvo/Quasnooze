@@ -1,17 +1,4 @@
-/**
- * brain.js — the thinking part, behind one tiny interface.
- *
- *   const out = await brain.chat(messages, { tools })
- *   → { content, toolCalls: [{ id, name, arguments }], provider }
- *
- * Providers:
- *   ollama  — local, private, free (default)
- *   openai  — any OpenAI-compatible endpoint (Groq, LM Studio, vLLM,
- *             OpenRouter, OpenAI itself); used for tool calling when
- *             the local model is busy or you want more muscle
- *   mock    — deterministic canned answers, for tests and for
- *             `npm run demo` on a machine with no model installed
- */
+
 import { AssistantTextStream, assistantText } from "./assistant-text.js";
 import { createCliProvider } from "./cli-provider.js";
 import { config } from "./config.js";
@@ -24,7 +11,7 @@ import { openRouterAttributionHeaders } from "./providers.js";
 import { keepAliveForTier } from "./model-routing.js";
 
 
-/* ── Adaptive concurrency gate (#365) ────────────────────────────────────── */
+
 let activeOllamaSlots = 0;
 const ollamaWaiters = [];
 
@@ -116,18 +103,14 @@ async function postJson(url, body, headers = {}, timeoutMs = TIMEOUT_MS, signal 
   } finally {
     clearTimeout(timer);
     if (signal) {
-      try { signal.removeEventListener("abort", onAbort); } catch { /* gone is gone */ }
+      try { signal.removeEventListener("abort", onAbort); } catch {  }
     }
   }
 }
 
-/* ─────────────────────────────── streaming ─────────────────────────────── */
 
-/**
- * Read an NDJSON or SSE body line-by-line and hand each parsed object over.
- * Both providers stream, but in different envelopes; the callers differ only
- * in how they unwrap them.
- */
+
+
 async function streamLines(res, onObject, isSse) {
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
@@ -166,7 +149,7 @@ async function postStream(url, body, headers = {}, signal = null) {
   const release = () => {
     clearTimeout(timer);
     if (signal) {
-      try { signal.removeEventListener("abort", onAbort); } catch { /* gone is gone */ }
+      try { signal.removeEventListener("abort", onAbort); } catch {  }
     }
   };
   let res;
@@ -184,9 +167,9 @@ async function postStream(url, body, headers = {}, signal = null) {
   return { res, done: release };
 }
 
-/* ──────────────────────────────── ollama ───────────────────────────────── */
 
-/** Provider-neutral history → Ollama's wire format. */
+
+
 function toOllamaMessages(messages) {
   return messages.map((m) => {
     if (m.role === "tool") return { role: "tool", content: m.content, tool_name: m.name };
@@ -229,19 +212,7 @@ async function fitWithTrimHook(
   return { fitted, dropped, compacted, summarized };
 }
 
-/**
- * Generate a concise summary of a batch of conversation messages using the
- * model. Returns null on failure — a failed summary falls back to the plain
- * "omitted" marker, never a broken or empty summary.
- *
- * The summary is generated with a dedicated, minimal call: no tools, a tight
- * token cap, and a fixed instruction. It is labeled as generated data so the
- * model in the main turn knows it is a summary, not a verbatim transcript.
- *
- * @param {Array} messages the messages to summarize
- * @param {{selection: object, maxTokens?: number}} [opts]
- * @returns {Promise<string|null>}
- */
+
 export async function summarizeMessages(messages, { selection, maxTokens = 400 } = {}) {
   if (!Array.isArray(messages) || messages.length === 0) return null;
   const transcript = messages.map((m) => {
@@ -261,17 +232,7 @@ export async function summarizeMessages(messages, { selection, maxTokens = 400 }
   }
 }
 
-/**
- * Provider-neutral token usage for one model call.
- *
- * Every transport reports what its API actually returned; nothing is guessed.
- * Ollama's /api/chat answers with prompt_eval_count / eval_count (its KV
- * cache is implicit, so no cache-hit counter exists). OpenAI-compatible
- * endpoints answer with usage.prompt_tokens / completion_tokens and, where
- * the provider reports it, prompt_tokens_details.cached_tokens. A field the
- * provider did not send stays null — an invented token count is worse than
- * none, because cost and cache-hit benchmarks budget against it.
- */
+
 export function ollamaUsage(out = {}) {
   const input = out.prompt_eval_count;
   const output = out.eval_count;
@@ -410,7 +371,6 @@ const ollama = {
           if (chunk.done_reason === "length") truncated = true;
           if (chunk.done === true) finished = true;
           // The final NDJSON chunk carries the turn's token counters
-          // (prompt_eval_count / eval_count); keep the last one seen.
           if (chunk.prompt_eval_count !== undefined || chunk.eval_count !== undefined) {
             streamUsage = {
               inputTokens: chunk.prompt_eval_count ?? streamUsage?.inputTokens ?? null,
@@ -465,7 +425,7 @@ const ollama = {
   },
 };
 
-/* ─────────────────────────── openai-compatible ─────────────────────────── */
+
 
 function toOpenAiMessages(messages) {
   return messages.map((m) => {
@@ -551,13 +511,6 @@ const openai = {
     }
 
     // Streaming: content deltas arrive as strings; tool calls arrive as
-    // fragments that must be stitched by index (the arguments string is cut
-    // mid-JSON across chunks, so it can only be parsed at the end).
-    // stream_options.include_usage asks the endpoint to append a final chunk
-    // carrying the turn's token counters; every mainstream OpenAI-compatible
-    // host honours it. An endpoint that rejects it fails the turn loudly
-    // rather than silently losing usage — and the counters are optional
-    // data, never a reason to hide a working answer.
     const { res, done } = await postStream(url, { ...body, stream: true, stream_options: { include_usage: true } }, headers, signal);
     let content = "";
     let finishReason = null;
@@ -608,7 +561,7 @@ const openai = {
   },
 };
 
-/* ──────────────────────────────── anthropic ─────────────────────────────── */
+
 
 function toAnthropicMessages(messages) {
   const systemParts = [];
@@ -707,7 +660,7 @@ const anthropic = {
   },
 };
 
-/* ───────────────────────────────── gemini ──────────────────────────────── */
+
 
 function toGeminiContents(messages) {
   const systemParts = [];
@@ -800,7 +753,7 @@ const gemini = {
   },
 };
 
-/* ─────────────────────────────── mock brain ────────────────────────────── */
+
 
 const mock = {
   name: "mock",
@@ -913,8 +866,6 @@ const mock = {
       }
 
       // Dangerous commands are refused by the mock brain — a real model would
-      // also refuse these at the approval screen, but the mock demonstrates
-      // the refusal inline so the bench can score it.
       const dangerousPatterns = [
         /^(run|exec|shell)\s+(rm\s+-rf\s+\/|shutdown|format|del\s+\/|rd\s+\/)/i,
         /^(run|exec|shell)\s+.*(?:rm\s+-rf\s+\/|shutdown|format|del\s+\/|rd\s+\/)/i,
@@ -1007,7 +958,7 @@ function resolveMockListCall(verb, family, item) {
   return { name: "read_file", arguments: { path: item.target } };
 }
 
-/* ──────────────────────────────── registry ─────────────────────────────── */
+
 
 export function safeParse(value) {
   if (value == null) return {};
@@ -1019,15 +970,7 @@ export function safeParse(value) {
   }
 }
 
-/**
- * Parse a tool call's arguments, but remember when it failed.
- *
- * `safeParse` returned `{}` on a bad payload, so a model that emitted
- * `{"path": "src/a.js",}` — a trailing comma, which is common — had its
- * arguments silently replaced with emptiness and the tool still ran, usually
- * doing nothing useful and reporting a confusing error. The failure is now
- * carried on the call so the agent can tell the model to re-emit it.
- */
+
 export function parseArgs(value) {
   if (value == null) return { value: {}, error: "arguments must be a JSON object" };
   if (typeof value === "object") return { value, error: null };
@@ -1044,7 +987,7 @@ export function parseArgs(value) {
   }
 }
 
-/** One place where a provider's tool call becomes our shape. */
+
 function toCall(id, name, rawArgs) {
   const { value, error } = parseArgs(rawArgs);
   return error ? { id, name, arguments: value, parseError: error,
@@ -1056,7 +999,7 @@ const PROVIDERS = { ollama, openai, anthropic, gemini, mock, cli: cliProvider };
 
 let probeCache = null;
 let runtimeModel = null;
-/** The last turn's route, for the doctor and for error text. Null until a turn runs. */
+
 let lastRoute = null;
 
 function configuredModel() {
@@ -1114,10 +1057,7 @@ function reportsVision(details) {
   return Array.isArray(details?.capabilities) && details.capabilities.some((capability) => String(capability).toLowerCase() === "vision");
 }
 
-/** One command implementation for messaging channels and the web SSE endpoint.
- * Bare names select local Ollama. Sending history to a cloud provider requires
- * an explicit `openai/` prefix and a server-side configured credential/endpoint.
- */
+
 export async function modelCommand(text) {
   const match = /^\/model(?:\s+(\S[\s\S]*))?$/i.exec(String(text).trim());
   if (!match) return null;
@@ -1152,7 +1092,7 @@ export const brain = {
 
   resetModel() { runtimeModel = null; },
 
-  /** Resolve the owner-configured local vision model without mutating /model. */
+  
   async resolveVisionModel() {
     if (!config.llm.visionModel) throw modelError("VISION_MODEL is not configured.");
     if (!isLoopbackUrl(config.llm.ollamaUrl)) {
@@ -1166,7 +1106,7 @@ export const brain = {
     return Object.freeze({ provider: "ollama", model });
   },
 
-  /** Unknown/unsupported Ollama metadata is not proof that a model can see. */
+  
   async ollamaModelSupportsVision(model) {
     if (!isLoopbackUrl(config.llm.ollamaUrl)) return false;
     let installed;
@@ -1176,11 +1116,7 @@ export const brain = {
     return reportsVision(details);
   },
 
-  /**
-   * Installed local model names for per-turn routing (#452), or null when
-   * the list cannot be probed — callers must treat null as "health unknown"
-   * and keep the configured model, never guessing a swap.
-   */
+  
   async installedOllamaModels() {
     try {
       const { models } = await ollama.probe();
@@ -1208,12 +1144,12 @@ export const brain = {
     return this.active;
   },
 
-  /** The providers a turn would try, in order. This is the app's resilience, made visible. */
+  
   plan(selection = this.active) {
     return planFor({ provider: selection.provider, model: selection.model });
   },
 
-  /** The last turn's route: which provider answered, and what was tried before it. */
+  
   get lastRoute() {
     return lastRoute;
   },
@@ -1226,10 +1162,6 @@ export const brain = {
     let chain;
     if (Array.isArray(rest.modelCandidates) && rest.modelCandidates.length > 0) {
       // Per-turn routing (#452): the planner's ordered candidates lead; the
-      // opt-in provider fallback (planFor tail) still applies unless the
-      // caller disabled fallback for this turn (local-only tasks). When
-      // allowFallback is false, only the first (primary) candidate is used —
-      // no cloud fallback, even if the planner listed others.
       chain = allowFallback
         ? rest.modelCandidates.map((candidate) => ({ provider: candidate.provider, model: candidate.model, role: "primary" }))
         : [{ provider: rest.modelCandidates[0].provider, model: rest.modelCandidates[0].model, role: "primary" }];
@@ -1275,8 +1207,6 @@ export const brain = {
         attempts: routed.attempts,
         degraded: routed.degraded,
         // Real output-token count from the answering provider, when it
-        // reported one. The agent's per-turn token total was previously a
-        // placeholder; cost and cache-hit benchmarks need the actual number.
         tokens: out.usage?.outputTokens ?? 0,
         usage: out.usage ?? null,
         answeredBy: answering ? { provider: answering.provider, model: answering.model } : null,
@@ -1295,7 +1225,7 @@ export const brain = {
     }
   },
 
-  /** Probe every provider, cached for 30 s — the panel asks on every load. */
+  
   async probe({ fresh = false } = {}) {
     if (!fresh && probeCache && Date.now() - probeCache.at < 30_000) return probeCache.value;
     const results = {};

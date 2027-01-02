@@ -49,7 +49,7 @@ const SCENARIOS = Object.freeze([
 
 function providerConfigured(provider) {
   const llm = config.llm;
-  if (provider === "ollama") return true; // probed for reachability below
+  if (provider === "ollama") return true;
   if (provider === "openai") return Boolean(llm.openaiKey);
   if (provider === "anthropic") return Boolean(llm.anthropicKey);
   if (provider === "gemini") return Boolean(llm.geminiKey);
@@ -139,9 +139,9 @@ async function runGate({ providers = PROVIDERS, json = false } = {}) {
       results.push({ provider, configured: false, model: providerModel(provider) });
       continue;
     }
-    // Ollama is always "configured" (loopback), but only runs the suite
-    // when a model is actually reachable — otherwise it skips like an
-    // unconfigured cloud provider.
+
+
+
     if (provider === "ollama" && !(await probeOllama(config.llm.ollamaUrl))) {
       results.push({ provider, configured: false, model: providerModel(provider), reason: "Ollama not reachable" });
       continue;
@@ -192,7 +192,7 @@ if (invokedDirectly) {
   const providers = providerArg ? [providerArg] : PROVIDERS;
   const gate = await runGate({ providers, json });
   console.log(json ? JSON.stringify(gate, null, 2) : render(gate));
-  // No configured providers = skip, not fail. At least one configured and all pass = 0.
+
   process.exit(gate.configuredCount === 0 ? 0 : gate.ok ? 0 : 1);
 }
 
