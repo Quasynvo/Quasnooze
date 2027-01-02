@@ -88,6 +88,11 @@ export function extractReadableText(html, { maxChars = 8000 } = {}) {
     out = out.replace(/<script\b[^>]*>[\s\S]*?<\/script\b[^>]*>/gi,"")
       .replace(/<(style|noscript|nav|header|footer|aside|form|svg)[\s\S]*?<\/\1>/gi,"");
   } while (out !== prev);
+  do {
+    prev = out;
+    out = out.replace(/<\s*\/\s*script\s*>/gi, "")
+      .replace(/<\s*script\b/gi, "");
+  } while (out !== prev);
   const a = out.match(/<article[^>]*>([\s\S]*?)<\/article>/i); if (a) out = a[1];
   const m = out.match(/<main[^>]*>([\s\S]*?)<\/main>/i); if (m) out = m[1];
   out = stripHtml(out).replace(/\n{3,}/g, "\n\n").replace(/[ \t]{2,}/g, " ").trim();
