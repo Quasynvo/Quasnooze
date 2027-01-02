@@ -1,5 +1,5 @@
 {
-  "name": "@quasynvo/quasnooze",
+  "name": "quasnooze",
   "version": "1.0.0",
   "description": "Quasnooze by Quasynvo — a local-first personal AI assistant with a Fluid Motion Voice Engine, everyday tools and visible permissions.",
   "type": "module",
