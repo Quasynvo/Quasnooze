@@ -47,7 +47,7 @@ README.md or docs/RESULTS.md has drifted from what the repo actually measures.
 ## v1.0.0 (released)
 
 v1.0.0 is the first tagged release. It ships the package as-is: install (`npx
-@quasynvo/quasnooze demo` or clone + `npm run setup`), the web panel, CLI,
+quasnooze demo` or clone + `npm run setup`), the web panel, CLI,
 channels, voice engine and the permission-first control plane — plus the
 skill compiler (`docs/SKILLS.md`) and the Bench (`npm run bench:check`).
 The release also carries the Windows installer, portable zip, `SHA256SUMS.txt`

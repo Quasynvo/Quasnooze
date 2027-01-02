@@ -32,7 +32,7 @@ test("fetchGrowth maps GitHub + npm shapes (subscribers_count is watchers)", asy
     if (parsed.hostname === "api.github.com") {
       return { ok: true, status: 200, json: async () => ({ stargazers_count: 42, subscribers_count: 7, watchers_count: 42, forks_count: 3 }) };
     }
-    return { ok: true, status: 200, json: async () => ({ downloads: 1234, package: "@quasynvo/quasnooze" }) };
+    return { ok: true, status: 200, json: async () => ({ downloads: 1234, package: "quasnooze" }) };
   };
   const figures = await fetchGrowth({ fetchImpl: fakeFetch, token: null, weekOf: "2026-12-28" });
   assert.deepEqual(figures, { weekOf: "2026-12-28", stars: 42, watchers: 7, forks: 3, npmWeek: 1234 });
