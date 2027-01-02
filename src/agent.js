@@ -1923,7 +1923,7 @@ async function runAgentTurn({
       for (const plan of plans) {
         // Refused calls are settled here (not in Phase A) so their trace,
         if (plan.refused) {
-          const { call, tool, label, reason, message } = plan;
+          const { call, tool, reason, message } = plan;
           const traceEntry = {
             tool: tool?.name || call.name,
             args: call.arguments,
