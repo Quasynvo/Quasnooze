@@ -185,7 +185,6 @@ const instReport = instEvidence.validForReadiness ? instEvidence.report : null;
 const testsRes = runStep(process.execPath, ["--test"]);
 const auditRes = runStep(process.execPath, ["scripts/audit.js"]);
 const benchRes = runStep(process.execPath, ["scripts/bench.js", "--check", "--no-suite"]);
-const demoRes = runStep(process.execPath, ["scripts/build-demo-site.js", "--check"]);
 const voicePrivacyRes = runStep(process.execPath, ["--test", "test/speech-privacy.test.js", "test/voice-calibration.test.js"]);
 const onboardingRes = runStep(process.execPath, ["--test", "test/onboarding.test.js"]);
 const apiDomainRes = runStep(process.execPath, ["--test", "test/phase2b-e2e-api.test.js"]);
@@ -286,7 +285,7 @@ if (wantVoiceHardware && process.platform === "win32") {
 
 const categories = [
   { id: "backend", label: "Backend reliability & audit", mandatory: true, status: (testsRes.ok && auditRes.ok && benchRes.ok) ? "PASS" : "FAIL", summary: `node --test: ${testsRes.ok ? "PASS" : "FAIL"}; audit: ${auditRes.ok ? "PASS" : "FAIL"}; bench freshness: ${benchRes.ok ? "PASS" : "FAIL"}.` },
-  { id: "frontend", label: "Frontend UI & demo parity", mandatory: true, status: demoRes.ok ? (uiStatus === "PASS" ? "PASS" : uiStatus === "FAIL" ? "FAIL" : "PARTIAL") : "FAIL", summary: `${demoRes.ok ? "Demo parity PASS" : "Demo parity FAIL"}; Chromium UI: ${uiStatus} (${uiSummary})` },
+  { id: "frontend", label: "Frontend UI", mandatory: true, status: uiStatus === "PASS" ? "PASS" : uiStatus === "FAIL" ? "FAIL" : "PARTIAL", summary: `Chromium UI: ${uiStatus} (${uiSummary})` },
   { id: "live_api", label: "Live API integration (real backend)", mandatory: true, status: (apiDomainRes.ok && e2eStatus === "PASS") ? "PASS" : (apiDomainRes.ok && e2eStatus === "BLOCKED") ? "PARTIAL" : "FAIL", summary: `API tests: ${apiDomainRes.ok ? "PASS" : "FAIL"}; real-backend Chromium E2E: ${e2eStatus}` },
   { id: "windows_packaging", label: "Windows packaging & installer", mandatory: true, status: winPackStatus, summary: winPackSummary },
   { id: "windows_installation", label: "Windows installation & uninstall", mandatory: true, status: winInstallStatus, summary: winInstallSummary },

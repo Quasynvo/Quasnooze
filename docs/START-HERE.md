@@ -69,11 +69,10 @@ flowchart TD
   G --> G1["docs/VOICE-HARDWARE-V1.md"]
 ```
 
-### I want to see it, in one click
+### I want to see the verifier in one click
 
-**[▶ Open the live demo](https://ranjithrosan17.github.io/Quasnooze/demo/)** — the real panel, scripted
-answers, no model, no microphone, no install. The five motion states are at
-[`/demo/visualizer.html`](https://ranjithrosan17.github.io/Quasnooze/demo/visualizer.html).
+**[▶ Open the interactive verifier lab](https://ranjithrosan17.github.io/Quasnooze/verify/)** — replay
+24 fault-injection and clean-baseline cases live in your browser, with zero network requests.
 
 ### I want it running locally, in about two minutes
 

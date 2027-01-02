@@ -146,7 +146,7 @@ test("flagship landing page includes all required redesign sections, CSS parity,
     assert.match(index, new RegExp(`id="${id}"`), `missing #${id} section`);
   }
   const sitemap = readFileSync(join(site, "sitemap.xml"), "utf8");
-  for (const route of ["compare/", "use-cases/", "developers/", "trust/", "roadmap/", "docs/", "releases/", "community/", "demo/verify.html"]) {
+  for (const route of ["compare/", "use-cases/", "developers/", "trust/", "roadmap/", "docs/", "releases/", "community/", "verify/"]) {
     assert.ok(sitemap.includes(route), `sitemap missing ${route}`);
   }
   // Ensure every class used across all 10 HTML pages exists in the styles that page loads.
@@ -255,8 +255,8 @@ test("active entry points use the current repository URL", () => {
   }
 });
 
-test("GitHub Pages workflow verifies both preview and site-data freshness", () => {
+test("GitHub Pages workflow verifies the verification playground and site-data freshness", () => {
   const wf = readFileSync(join(root, ".github", "workflows", "pages.yml"), "utf8");
-  assert.match(wf, /scripts\/build-demo-site\.js --check/);
+  assert.match(wf, /site\/verify\/index\.html/);
   assert.match(wf, /scripts\/build-site-data\.js --check/);
 });

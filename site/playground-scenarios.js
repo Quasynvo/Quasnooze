@@ -1,7 +1,7 @@
 /**
  * Interactive Verification Playground scenarios for the Quasnooze website.
  * Every scenario executes the real portable read-back verifier in
- * ./demo/verify-core.js against synthetic in-memory snapshots.
+ * ./verify/verify-core.js against synthetic in-memory snapshots.
  */
 import {
   verifyWithAdapter,
@@ -12,7 +12,7 @@ import {
   CONTRADICTED,
   UNVERIFIED,
   EXECUTION_STATUS,
-} from "./demo/verify-core.js";
+} from "./verify/verify-core.js";
 
 export const PLAYGROUND_SCENARIOS = Object.freeze([
   {

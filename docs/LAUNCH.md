@@ -33,14 +33,14 @@ A launch only works if a visitor who arrives can convert in 10 seconds.
   and four functional badges (supersedes the earlier star-CTA layout).
 - [x] ✅ **Scripted proof visible without install** — the voice-engine
   showcase GIF and the `quasnooze verify` fault-injection GIF are both in
-  the README *See it in action* section, each labelled *scripted*. The browser preview
-  (`https://ranjithrosan17.github.io/Quasnooze/demo/`) needs no install, model
-  or microphone.
+  the README *See it in action* section, each labelled *scripted*. The interactive
+  verifier lab (`https://ranjithrosan17.github.io/Quasnooze/verify/`) needs no
+  install, model or microphone.
 - [ ] 🔒 **Record the real demo** — one continuous take: request → action
   preview → approval → **Verified**, plus the fake-success catch. Shot
   list and rules: [DEMO-SHOTLIST.md](DEMO-SHOTLIST.md). Target length
   30–45 s; export GIF < 2 MB as `assets/demo-flow.gif`, replace the
-  scripted-preview block in `README.md`. A scripted GIF is
+  *See it in action* section in `README.md`. A scripted GIF is
   honest but cannot travel like a real catch moment — this is the single
   highest-leverage asset left.
 - [x] ✅ **Social preview image prepared** — `assets/social-preview.png`

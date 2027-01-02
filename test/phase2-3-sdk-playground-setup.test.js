@@ -2,7 +2,7 @@
  * Phase 2 & 3 tests:
  *   - #353: honest Ollama model download-size estimate for recommended vs custom tags
  *   - #339: portable zero-dependency read-back verification SDK core (src/verify-core.js)
- *   - #342: interactive browser Verification Playground (/verify.html + site/demo/verify.html)
+ *   - #342: interactive browser Verification Playground (/verify.html + site/verify/index.html)
  */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -98,8 +98,12 @@ test("#339 & #342: all 20 verification faults + 4 clean baselines pass live and 
   assert.doesNotMatch(js, /\bfetch\(/);
   assert.match(js, /runVerificationSuite/);
 
-  // Published static preview contains the built verification playground.
-  assert.equal(existsSync("site/demo/verify.html"), true);
-  assert.equal(existsSync("site/demo/verify.js"), true);
-  assert.equal(existsSync("site/demo/verify-core.js"), true);
+  // The published verification playground ships the real SDK core byte-for-byte.
+  assert.equal(existsSync("site/verify/index.html"), true);
+  assert.equal(existsSync("site/verify/verify.js"), true);
+  assert.equal(
+    readFileSync("site/verify/verify-core.js", "utf8"),
+    readFileSync("src/verify-core.js", "utf8"),
+    "site/verify/verify-core.js drifted from src/verify-core.js",
+  );
 });

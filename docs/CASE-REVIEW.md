@@ -182,7 +182,7 @@ Three pillars, each **Practical · Data-Backed · Problem-Focused · Feasible ·
 |---|---|---|
 | One key message per slide | ⚠️ **Mixed** | README: excellent. Docs: 45 files / 9,146 lines — a first-time visitor drowns. Needs a 1-page map. |
 | Use relevant charts/data | ✅ **Pass** | `results.svg`, frontier table, eval docs — data where it helps |
-| Keep design clean/consistent | ✅ **Pass** | Brand assets generated from one script; demo-site drift check in CI |
+| Keep design clean/consistent | ✅ **Pass** | Brand assets generated from one script; site-data freshness check in CI |
 | Stress-test your solution | ✅ **Pass** | Fault injection, audit probes, "what would make this wrong" sections |
 | Final check: numbers correct? | ⚠️ **One drift** | README says 1,003 tests; measured 1,014. Fix badge or add freshness test. |
 | Overcrowded slides | ❌ **Fail (docs)** | `GUIDE.md` alone is 1,251 lines; `AUDIT.md` 894. Archive or split. |

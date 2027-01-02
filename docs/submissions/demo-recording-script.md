@@ -48,7 +48,7 @@ to look like one live event.
 - [ ] GIF: `assets/demo-flow.gif`, < 2 MB, 720p or higher (MP4 link is
   acceptable instead; the repo convention is the GIF).
 - [ ] Alt text on the README image says what actually happens on screen.
-- [ ] Replace the scripted-preview block in `README.md`;
+- [ ] Add the recording to the *See it in action* section in `README.md`;
   caption keeps the words "recorded" only if Clip A is a genuine take,
   and Clip B stays labelled scripted wherever it appears.
 - [ ] No usernames/paths with personal names, no keys, no notifications.

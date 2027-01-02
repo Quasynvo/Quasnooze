@@ -65,7 +65,7 @@ for its `<!-- roadmap:ID -->` marker and refuses to re-file a closed marker.
 | Issue | Verdict | Evidence on `a58f64d` |
 |---:|---|---|
 | #458 | **Closed completed** | `printHelp()` handles `--help`/`-h` in `scripts/evaluate-voice-hardware.js`; `test/voice-hardware.test.js` ~424–443 runs both flags in subprocesses. |
-| #461 | **Closed completed** | `public/verify.html`, `site/demo/verify.html`, `public/verify-core.js` (F01–F20, C01–C04); replay asserted in `scripts/check-desktop-e2e.cjs` ~1075–1120. |
+| #461 | **Closed completed** | `public/verify.html`, `site/verify/index.html`, `public/verify-core.js` (F01–F20, C01–C04); replay asserted in `scripts/check-desktop-e2e.cjs` ~1075–1120. |
 | #459 | **Closed completed** | `docs/TRUST-ASSURANCE.md` has the control map, residency/lifecycle matrix, injection/spoken-consent boundary, DPA outline and dated quarterly checklist; all four acceptance criteria are met. |
 | #446 | **Closed not planned** | `docs/SEO-CONTENT-MAP.md` shipped; measurement plan and title/H1 wording were missing, so the remainder is #569 rather than a false `completed`. |
 | #442 | Open, medium | `RibbonLogic.AccentFor` only; no `SystemInformation.HighContrast` or `UserPreferenceChanged`. |

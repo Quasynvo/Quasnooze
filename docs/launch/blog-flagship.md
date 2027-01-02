@@ -74,7 +74,7 @@ hypothesis, and a sloppy hypothesis at that.
 
 Once you start reading back, the failure zoo gets specific. These are real
 cases from the project's fault-injection suite (all 24 run live in the
-[verification playground](https://ranjithrosan17.github.io/Quasnooze/demo/verify.html)):
+[verification playground](https://ranjithrosan17.github.io/Quasnooze/verify/)):
 
 - **Silent truncation.** Tool reports success; only the first 12 characters
   landed. Byte counts in the claim are not evidence.
