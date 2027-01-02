@@ -5,7 +5,7 @@ preview → approval → Verified result**. No such recording is published yet �
 the current GIFs are scripted previews (`assets/quasnooze-showcase.gif` shows
 voice-engine states; `assets/verify-demo.gif` renders scripted faults through
 the real verifier). Record the sequence below on a real machine with the real
-app, then replace the scripted-preview block in `README.md`.
+app, then add the recording to the *See it in action* section in `README.md`.
 
 Timed execution sheet (captions, voiceover lines, export checklist):
 [docs/submissions/demo-recording-script.md](submissions/demo-recording-script.md) (issue #497).
@@ -43,6 +43,6 @@ Timed execution sheet (captions, voiceover lines, export checklist):
 
 - Export as GIF under 2 MB (the repo keeps README animations below 2 MB) or
   link an MP4; save as `assets/demo-flow.gif`.
-- Replace the scripted-preview block in `README.md` and keep the scripted
+- Add the recording to the *See it in action* section in `README.md` and keep the scripted
   fault-injection proof clearly separate from the live flow.
 - Alt text must say what actually happens on screen.

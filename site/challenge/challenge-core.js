@@ -7,7 +7,7 @@
  * renders state produced here.
  *
  * The scenario pool is the verification engine's own VERIFICATION_CASES
- * (../demo/verify-core.js, generated from src/verify-core.js). A deck
+ * (../verify/verify-core.js, generated from src/verify-core.js). A deck
  * descriptor carries only what a player may see before answering — the
  * agent's action, its claim, and the independent read-back evidence. The
  * verdict is never stored on a card: it is computed live through
@@ -20,7 +20,7 @@ import {
   VERIFICATION_CASES,
   VERIFIED,
   verifyWithAdapter,
-} from "../demo/verify-core.js";
+} from "../verify/verify-core.js";
 
 // Frozen by case ID: shared seed/scenario links must reproduce the same
 // deck even if VERIFICATION_CASES is ever reordered in verify-core.js.

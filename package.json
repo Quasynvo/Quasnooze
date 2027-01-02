@@ -58,7 +58,6 @@
     "desktop:install": "node scripts/install-desktop.js",
     "desktop:doctor": "node scripts/desktop-doctor.js",
     "desktop:voice-hardware": "node scripts/voice-hardware-capture.js",
-    "demo:site": "node scripts/build-demo-site.js",
     "prepublishOnly": "node scripts/audit.js && node scripts/bench.js --check --no-suite",
     "site:data": "node scripts/build-site-data.js",
     "site:data:check": "node scripts/build-site-data.js --check",

@@ -4,7 +4,7 @@
 architecturally.** `src/verify-core.js` is a portable, zero-dependency ESM
 module designed to run identically in Node, browsers, and edge runtimes, with
 no host/filesystem/store/network imports. The website copy
-(`site/demo/verify-core.js`) is generated from it, `src/verify.js` registers
+(`site/verify/verify-core.js`) is generated from it, `src/verify.js` registers
 product verifiers on top of it, and the AI Trust Challenge imports it directly.
 What remains is packaging, not refactoring.
 
@@ -16,7 +16,7 @@ What remains is packaging, not refactoring.
 | Dependencies | None (Node builtins only; guarded `performance`/`Date` usage) |
 | Module system | ESM (`"type": "module"` repo-wide) |
 | Runtime targets | Node ≥22, browsers, edge runtimes (per module contract) |
-| Generated copies | `site/demo/verify-core.js` via `scripts/build-demo-site.js` |
+| Generated copies | `site/verify/verify-core.js` (byte-for-byte copy of `src/verify-core.js`) |
 | Name availability | `@quasynvo/verify` returned 404 from the npm registry when checked for this assessment (re-verify at publish time) |
 | Main package | `quasnooze@1.0.0`, no `exports` map currently |
 

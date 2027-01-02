@@ -195,7 +195,7 @@ when the gate stops the action before it starts.
 **"Does the score mean the engine is good/bad?"**
 No — your score is your prediction accuracy. The engine's own record (faults
 caught vs. silent wrong-successes) is measured live in the verification
-playground at `/demo/verify.html`, with no hardcoded totals.
+playground at `/verify/`, with no hardcoded totals.
 
 **"Can I run Quasnooze without Windows?"**
 The assistant's core runs anywhere Node 22+ does (web UI, CLI, local models

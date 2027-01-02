@@ -14,7 +14,7 @@
 
 <p align="center">
   <a href="https://ranjithrosan17.github.io/Quasnooze/">Website</a> ·
-  <a href="https://ranjithrosan17.github.io/Quasnooze/demo/">Live demo</a> ·
+  <a href="https://ranjithrosan17.github.io/Quasnooze/verify/">Verifier lab</a> ·
   <a href="https://ranjithrosan17.github.io/Quasnooze/docs/">Guides</a> ·
   <a href="https://github.com/RANJITHROSAN17/Quasnooze/discussions">Discussions</a> ·
   <a href="#contribute">Contribute</a> ·
@@ -106,7 +106,7 @@ Later, `quasnooze update` checks npm for a newer published version and prints th
 
 ## See it in action
 
-*Try the [scripted browser preview](https://ranjithrosan17.github.io/Quasnooze/demo/) — a silent, scripted walkthrough of the five voice-engine states, not live speech or model inference. No install, model, account, or microphone needed. A full request → action preview → approval → Verified screen recording is not published yet; see the [shot list](docs/DEMO-SHOTLIST.md).*
+*Try the [interactive verifier lab](https://ranjithrosan17.github.io/Quasnooze/verify/) — 24 fault-injection and clean-baseline cases replayed live in your browser, with zero network requests. A full request → action preview → approval → Verified screen recording is not published yet; see the [shot list](docs/DEMO-SHOTLIST.md).*
 
 <details>
 <summary>Static banner · reduced-motion friendly</summary>
@@ -218,7 +218,7 @@ Every number has a sample size, method, and reproduce command in [docs/RESULTS.m
 | Retrieval — Recall@1 / Recall@5 · MRR@5 | **0.93 / 1.00 · 1.00** | 7 answerable + 3 no-answer queries | `node scripts/evaluate-retrieval.js` |
 | Speech command accuracy — clean / accented / noisy / numbers-&-names | **100% / 75.0% / 75.0% / 70.0%** | 48 synthetic text utterances | `npm run speech` |
 | Physical-microphone acceptance — Windows host | **withheld — not yet run on hardware** | 0 spoken trials | `npm run speech:hardware` |
-| Full regression suite | **2121/2129 passed (8 skipped)** | 211 test files, ~46 s | `node --test --test-concurrency=4` |
+| Full regression suite | **2112/2120 passed (8 skipped)** | 210 test files, ~46 s | `node --test --test-concurrency=4` |
 | Parallel tool calls — independent read-only | **3/3 batched, 1 batch(es)** | 3 read-only calls | `node scripts/evaluate-bench-features.js` |
 | Token telemetry — provider-reported usage | **2/2 fields captured** | 2 usage fields | `node scripts/evaluate-bench-features.js` |
 | Retry with backoff — transient failures recovered | **3/3 scenarios recovered** | 3 retry scenarios | `node scripts/evaluate-bench-features.js` |
@@ -265,7 +265,7 @@ You do not need to star the repository or follow anyone to contribute.
 
 ## FAQ
 
-**Do I need a model to try Quasnooze?** No. The [browser preview](https://ranjithrosan17.github.io/Quasnooze/demo/) and source-checkout `npm run demo` use scripted responses. Real answers require a configured model; local Ollama is the default path. If the model does not respond, see [Ollama troubleshooting](docs/PROVIDERS.md#troubleshooting).
+**Do I need a model to try Quasnooze?** No. `quasnooze verify` and source-checkout `npm run demo` use scripted responses. Real answers require a configured model; local Ollama is the default path. If the model does not respond, see [Ollama troubleshooting](docs/PROVIDERS.md#troubleshooting).
 
 **Are the GIFs live demos?** No. Both animations are explicitly labelled scripted previews. The verification GIF renders real `quasnooze verify` output with injected faults; it is not a recording of a model or physical microphone.
 

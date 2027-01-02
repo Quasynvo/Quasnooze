@@ -25,7 +25,7 @@ import {
   runChallengeCase,
   scoreAnswers,
 } from "../site/challenge/challenge-core.js";
-import { CONTRADICTED, UNVERIFIED, VERIFIED } from "../site/demo/verify-core.js";
+import { CONTRADICTED, UNVERIFIED, VERIFIED } from "../site/verify/verify-core.js";
 
 function verdictCounts(deck) {
   const counts = { [VERIFIED]: 0, [CONTRADICTED]: 0, [UNVERIFIED]: 0 };

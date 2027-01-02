@@ -9,7 +9,7 @@ real URL exists (see [DISTRIBUTION-DRAFTS.md](DISTRIBUTION-DRAFTS.md) and
 Links used below:
 
 - Repo: `https://github.com/Quasynvo/Quasnooze`
-- No-install scripted demo: `https://ranjithrosan17.github.io/Quasnooze/demo/`
+- No-install verifier lab: `https://ranjithrosan17.github.io/Quasnooze/verify/`
 - Install: `npm install -g quasnooze`
 
 ---
@@ -52,8 +52,8 @@ tools run with your privileges, not in an OS sandbox — approval is the
 control; physical-microphone acceptance hasn't been run on hardware yet,
 so those numbers are withheld rather than invented.
 
-Scripted browser demo (no install, labelled as scripted):
-https://ranjithrosan17.github.io/Quasnooze/demo/
+Interactive verifier lab (no install, zero network requests):
+https://ranjithrosan17.github.io/Quasnooze/verify/
 
 Happy to answer anything — especially hostile questions about the
 read-back design, which is the part I'd most like stress-tested.
@@ -239,7 +239,7 @@ questions on camera if useful — full disclosure of any access in your
 description, your call entirely.
 
 Repo: https://github.com/Quasynvo/Quasnooze
-Demo (scripted, labelled): https://ranjithrosan17.github.io/Quasnooze/demo/
+Verifier lab: https://ranjithrosan17.github.io/Quasnooze/verify/
 
 No pitch deck, no asks beyond an honest look.
 ```
@@ -279,7 +279,7 @@ runs, it reads the result back and labels it **Verified**,
 Quick links:
 - Try it: `npm install -g quasnooze` then `quasnooze verify`
   (no model needed)
-- Scripted demo: https://ranjithrosan17.github.io/Quasnooze/demo/
+- Verifier lab: https://ranjithrosan17.github.io/Quasnooze/verify/
 - Docs: README → Start here / User guide / Results
 
 What belongs where:
