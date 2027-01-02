@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createAudioMeter, METER_STATES, METER_INTERVAL_MS } from "../public/audio-meter.js";
+import { createAudioMeter, METER_STATES } from "../public/audio-meter.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
