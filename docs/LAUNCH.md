@@ -158,7 +158,7 @@ Update weekly (5 minutes). Repo traffic/referrers: Insights → Traffic
 
 ```sh
 gh api repos/Quasynvo/Quasnooze --jq '{stars:.stargazers_count,watchers:.subscribers_count,forks:.forks_count}'
-curl -s https://api.npmjs.org/downloads/point/last-week/@quasynvo/quasnooze
+curl -s https://api.npmjs.org/downloads/point/last-week/quasnooze
 ```
 
 | Week of | Stars | Watchers | Forks | npm installs (wk) | Top referrer | Note (what shipped/said) |

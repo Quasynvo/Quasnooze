@@ -174,7 +174,7 @@ for (const sw of all("[data-privacy-toggle]")) {
 // Install
 const CLONE = `git clone ${REPO}.git\ncd Quasnooze\n`;
 const INSTALL = {
-  npm: { cmd: "npm i -g @quasynvo/quasnooze\nquasnooze verify\nquasnooze demo", note: "Needs Node.js 22 or newer." },
+  npm: { cmd: "npm i -g quasnooze\nquasnooze verify\nquasnooze demo", note: "Needs Node.js 22 or newer." },
   windows: { cmd: `${CLONE}npm run setup\nnpm run desktop`, note: "Adds the tray app and voice. The microphone starts muted." },
   macos: { cmd: `${CLONE}npm run setup\nnpm start`, note: "Opens in your browser. Setup connects a local model through Ollama." },
   linux: { cmd: `${CLONE}npm run setup\nnpm start`, note: "Opens in your browser. Works offline once the model is downloaded." },

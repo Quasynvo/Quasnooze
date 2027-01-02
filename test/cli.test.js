@@ -54,7 +54,7 @@ const npmPack = async (cwd, dryRun = true) => {
   return JSON.parse(stdout)[0];
 };
 function checkPackage(pack) {
-  assert.equal(pack.name, '@quasynvo/quasnooze');
+  assert.equal(pack.name, 'quasnooze');
   // Budget is 1 MiB + 32 KiB. History: main alone packed at 995,089 bytes,
   // so a decimal-1MB cap left <5 KB headroom and the budget became 1 MiB.
   // The merged tree then packed at 1,047,995 bytes — 581 bytes under that
@@ -138,8 +138,8 @@ function checkPackage(pack) {
     assert.ok(paths.includes(target), `missing runtime file: ${target}`);
   }
 }
-test('npm publish metadata uses @quasynvo/quasnooze, a public package, and an explicit files allowlist', () => {
-  assert.equal(metadata.name, '@quasynvo/quasnooze');
+test('npm publish metadata uses quasnooze, a public package, and an explicit files allowlist', () => {
+  assert.equal(metadata.name, 'quasnooze');
   assert.notEqual(metadata.private, true);
   assert.equal(metadata.publishConfig.access, 'public');
   assert.equal(metadata.bin.quasnooze, './bin/quasnooze.js');
