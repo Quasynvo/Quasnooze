@@ -156,16 +156,21 @@ export function classify(err, { provider = null } = {}) {
 export function planFor(selection, cfg = config) {
   const primary = { provider: selection.provider, model: selection.model, role: "primary" };
   const wanted = String(cfg.llm.fallback || "").toLowerCase();
-  const known = new Set(["ollama", "openai"]);
+  const known = new Set(["ollama", "openai", "anthropic", "gemini"]);
   const usable = (provider) =>
     provider !== selection.provider &&
     known.has(provider) &&
-    (provider !== "openai" || Boolean(cfg.llm.openaiKey));
+    (provider !== "openai" || Boolean(cfg.llm.openaiKey)) &&
+    (provider !== "anthropic" || Boolean(cfg.llm.anthropicKey)) &&
+    (provider !== "gemini" || Boolean(cfg.llm.geminiKey));
 
   if (!wanted || wanted === "off" || wanted === "none") return [primary];
-  if (wanted === "ollama" || wanted === "openai") {
+  if (wanted === "ollama" || wanted === "openai" || wanted === "anthropic" || wanted === "gemini") {
     if (!usable(wanted)) return [primary];
-    const model = wanted === "ollama" ? cfg.llm.ollamaModel : cfg.llm.openaiModel;
+    const model = wanted === "ollama" ? cfg.llm.ollamaModel
+      : wanted === "openai" ? cfg.llm.openaiModel
+      : wanted === "anthropic" ? cfg.llm.anthropicModel
+      : cfg.llm.geminiModel;
     return [primary, { provider: wanted, model, role: "fallback" }];
   }
   return [primary];

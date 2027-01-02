@@ -141,6 +141,12 @@ export const config = Object.freeze({
     openaiBaseUrl: resolved.transport === "openai" ? resolved.baseUrl : (env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/$/, ""),
     openaiKey: resolved.transport === "openai" ? resolved.key : (env.OPENAI_API_KEY || ""),
     openaiModel: resolved.transport === "openai" ? resolved.model : (env.OPENAI_MODEL || "gpt-4.1-mini"),
+    anthropicBaseUrl: resolved.transport === "anthropic" ? resolved.baseUrl : (env.ANTHROPIC_BASE_URL || "https://api.anthropic.com").replace(/\/$/, ""),
+    anthropicKey: resolved.transport === "anthropic" ? resolved.key : (env.ANTHROPIC_API_KEY || ""),
+    anthropicModel: resolved.transport === "anthropic" ? resolved.model : (env.ANTHROPIC_MODEL || "claude-sonnet-4-5"),
+    geminiBaseUrl: resolved.transport === "gemini" ? resolved.baseUrl : (env.GEMINI_BASE_URL || "https://generativelanguage.googleapis.com/v1beta").replace(/\/$/, ""),
+    geminiKey: resolved.transport === "gemini" ? resolved.key : (env.GEMINI_API_KEY || env.GOOGLE_API_KEY || ""),
+    geminiModel: resolved.transport === "gemini" ? resolved.model : (env.GEMINI_MODEL || "gemini-2.5-flash"),
     // Which provider a turn may fall back to when the selected one fails. Empty by default:
     fallback: (env.LLM_FALLBACK || "").toLowerCase(),
     searchBackend: (env.WEB_SEARCH_BACKEND || "ddg").toLowerCase(),

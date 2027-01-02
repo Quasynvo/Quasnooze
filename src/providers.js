@@ -13,10 +13,10 @@
  * local presets never need a key or an account.
  *
  * Honesty notes, kept next to the data they describe:
- * - Anthropic and Gemini are reached through their documented
- *   OpenAI-compatible endpoints, not their native APIs. Tool calling works
- *   there, but exotic native features (extended thinking, cached prompts)
- *   are not exposed by this transport.
+ * - Anthropic and Gemini have native transports (transport "anthropic" and
+ *   "gemini") that expose their full API surface: extended thinking, prompt
+ *   caching, and thought signatures. Each also has an OpenAI-compatible
+ *   endpoint via transport "openai" if a user prefers that shape.
  * - Default model names are starting points, not recommendations; override
  *   with `<PRESET>_MODEL` or `OPENAI_MODEL`, or switch at runtime with
  *   `/model openai/<name>` once the endpoint is configured.
@@ -54,14 +54,14 @@ export const PROVIDER_PRESETS = Object.freeze({
     note: "The original OpenAI-compatible endpoint.",
   }),
   anthropic: Object.freeze({
-    label: "Anthropic (Claude)", transport: "openai", local: false,
-    baseUrl: "https://api.anthropic.com/v1", keyEnv: "ANTHROPIC_API_KEY", defaultModel: "claude-sonnet-4-5",
-    note: "Via Anthropic's OpenAI-compatible endpoint, which Anthropic documents for testing/comparison rather than as its production API; native-only features are not exposed.",
+    label: "Anthropic (Claude)", transport: "anthropic", local: false,
+    baseUrl: "https://api.anthropic.com", keyEnv: "ANTHROPIC_API_KEY", defaultModel: "claude-sonnet-4-5",
+    note: "Native Anthropic Messages API. Exposes extended thinking and prompt caching (cache_control).",
   }),
   gemini: Object.freeze({
-    label: "Google Gemini", transport: "openai", local: false,
-    baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai/", keyEnv: "GEMINI_API_KEY", keyEnvFallback: "GOOGLE_API_KEY", defaultModel: "gemini-2.5-flash",
-    note: "Via Google's OpenAI-compatible endpoint.",
+    label: "Google Gemini", transport: "gemini", local: false,
+    baseUrl: "https://generativelanguage.googleapis.com/v1beta", keyEnv: "GEMINI_API_KEY", keyEnvFallback: "GOOGLE_API_KEY", defaultModel: "gemini-2.5-flash",
+    note: "Native Gemini generateContent API. Exposes thought signatures and cached content.",
   }),
   groq: Object.freeze({
     label: "Groq", transport: "openai", local: false,
@@ -186,6 +186,26 @@ export function resolveProvider(requested, env = {}) {
     return Object.freeze({
       preset: preset.id, label: preset.label, transport: "mock", local: true,
       baseUrl: "", key: "", keyEnv: null, model: "mock",
+    });
+  }
+  if (preset.transport === "anthropic") {
+    const key = (preset.keyEnv && env[preset.keyEnv]) || env.OPENAI_API_KEY || "";
+    const model = env[`${preset.id.toUpperCase()}_MODEL`] || env.ANTHROPIC_MODEL || preset.defaultModel;
+    return Object.freeze({
+      preset: preset.id, label: preset.label, transport: "anthropic", local: false,
+      baseUrl: (env.ANTHROPIC_BASE_URL || preset.baseUrl).replace(/\/$/, ""),
+      key, keyEnv: preset.keyEnv,
+      model,
+    });
+  }
+  if (preset.transport === "gemini") {
+    const key = (preset.keyEnv && env[preset.keyEnv]) || (preset.keyEnvFallback && env[preset.keyEnvFallback]) || env.OPENAI_API_KEY || "";
+    const model = env[`${preset.id.toUpperCase()}_MODEL`] || env.GEMINI_MODEL || preset.defaultModel;
+    return Object.freeze({
+      preset: preset.id, label: preset.label, transport: "gemini", local: false,
+      baseUrl: (env.GEMINI_BASE_URL || preset.baseUrl).replace(/\/$/, ""),
+      key, keyEnv: preset.keyEnv,
+      model,
     });
   }
   const key = (preset.keyEnv && env[preset.keyEnv])

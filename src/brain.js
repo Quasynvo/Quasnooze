@@ -600,6 +600,198 @@ const openai = {
   },
 };
 
+/* ──────────────────────────────── anthropic ─────────────────────────────── */
+
+function toAnthropicMessages(messages) {
+  const systemParts = [];
+  const conv = [];
+  for (const m of messages) {
+    if (m.role === "system") { systemParts.push(m.content); continue; }
+    if (m.role === "tool") {
+      // Anthropic expects tool results as assistant content blocks
+      conv.push({ role: "user", content: [{ type: "tool_result", tool_use_id: m.toolCallId, content: String(m.content ?? "") }] });
+      continue;
+    }
+    const blocks = [];
+    if (m.content) blocks.push({ type: "text", text: String(m.content) });
+    for (const tc of m.toolCalls || []) {
+      blocks.push({ type: "tool_use", id: tc.id, name: tc.name, input: tc.arguments || {} });
+    }
+    conv.push({ role: m.role === "assistant" ? "assistant" : "user", content: blocks.length ? blocks : String(m.content || "") });
+  }
+  return { system: systemParts.join("\n\n") || undefined, messages: conv };
+}
+
+function anthropicUsage(out = {}) {
+  if (!out || (out.input_tokens === undefined && out.output_tokens === undefined)) return null;
+  return {
+    inputTokens: out.input_tokens ?? null,
+    outputTokens: out.output_tokens ?? null,
+    cacheReadTokens: out.cache_read_input_tokens ?? null,
+    cacheWriteTokens: out.cache_creation_input_tokens ?? null,
+  };
+}
+
+const anthropic = {
+  name: "anthropic",
+  async chat(messages, { tools = [], model, onDelta, maxTokens = ctx.numPredict, onBeforeContextTrim, mustKeep = [], summary = null, signal } = {}) {
+    if (!config.llm.anthropicKey) throw new QuasError(CODES.NEED_AUTH, "ANTHROPIC_API_KEY is not set", { provider: "anthropic" });
+    const orderedTools = sortToolsForStablePrefix(tools);
+    const { fitted, dropped } = await fitWithTrimHook(messages, { tools: orderedTools, maxTokens, onBeforeContextTrim, mustKeep, summary });
+    const { system, messages: conv } = toAnthropicMessages(fitted);
+    const body = {
+      model: model || config.llm.anthropicModel,
+      max_tokens: maxTokens,
+      messages: conv,
+    };
+    if (system) body.system = system;
+    if (orderedTools.length) {
+      body.tools = orderedTools.map((t) => ({ name: t.function.name, description: t.function.description, input_schema: t.function.parameters || {} }));
+      body.tool_choice = { type: "auto" };
+    }
+    const url = `${config.llm.anthropicBaseUrl}/v1/messages`;
+    const headers = {
+      "x-api-key": config.llm.anthropicKey,
+      "anthropic-version": "2023-06-01",
+      "content-type": "application/json",
+    };
+    if (!onDelta) {
+      const out = await postJson(url, body, headers, undefined, signal);
+      const content = out.content || [];
+      let text = "";
+      const calls = [];
+      for (const block of content) {
+        if (block.type === "text") text += block.text || "";
+        else if (block.type === "tool_use") calls.push(toCall(block.id, block.name, block.input));
+      }
+      return { dropped, content: text, toolCalls: calls, provider: "anthropic", usage: anthropicUsage(out.usage), raw: out };
+    }
+    const { res, done } = await postStream(url, { ...body, stream: true }, headers, signal);
+    let content = "";
+    let usage = null;
+    const partial = new Map();
+    try {
+      await streamLines(res, (evt) => {
+        if (evt.type === "content_block_delta" && evt.delta?.text) {
+          content += evt.delta.text;
+          onDelta(evt.delta.text);
+        } else if (evt.type === "content_block_start" && evt.content_block?.type === "tool_use") {
+          partial.set(evt.index, { id: evt.content_block.id, name: evt.content_block.name, args: "" });
+        } else if (evt.type === "content_block_delta" && evt.delta?.type === "input_json_delta") {
+          const entry = partial.get(evt.index);
+          if (entry) entry.args += evt.delta.partial_json;
+        } else if (evt.type === "message_delta" && evt.usage) {
+          usage = anthropicUsage(evt.usage);
+        } else if (evt.type === "message_start" && evt.message?.usage) {
+          usage = anthropicUsage(evt.message.usage);
+        }
+      }, false);
+    } finally { done(); }
+    const toolCalls = [...partial.entries()]
+      .sort((a, b) => a[0] - b[0])
+      .map(([i, e]) => toCall(e.id || `call_${Date.now()}_${i}`, e.name, e.args))
+      .filter((c) => c.name);
+    return { content, toolCalls, provider: "anthropic", dropped, usage };
+  },
+  async probe() {
+    if (!config.llm.anthropicKey) throw new QuasError(CODES.NEED_AUTH, "no ANTHROPIC_API_KEY configured", { provider: "anthropic" });
+    return { ok: true, models: [config.llm.anthropicModel], url: config.llm.anthropicBaseUrl };
+  },
+};
+
+/* ───────────────────────────────── gemini ──────────────────────────────── */
+
+function toGeminiContents(messages) {
+  const systemParts = [];
+  const contents = [];
+  for (const m of messages) {
+    if (m.role === "system") { systemParts.push(String(m.content)); continue; }
+    if (m.role === "tool") {
+      contents.push({ role: "user", parts: [{ functionResponse: { name: m.name, response: { result: String(m.content ?? "") } } }] });
+      continue;
+    }
+    const parts = [];
+    if (m.content) parts.push({ text: String(m.content) });
+    for (const tc of m.toolCalls || []) {
+      parts.push({ functionCall: { name: tc.name, args: tc.arguments || {} } });
+    }
+    if (!parts.length) parts.push({ text: String(m.content || "") });
+    contents.push({ role: m.role === "assistant" ? "model" : "user", parts });
+  }
+  return { systemInstruction: systemParts.join("\n\n") || undefined, contents };
+}
+
+function geminiUsage(out = {}) {
+  const um = out.usageMetadata;
+  if (!um) return null;
+  return {
+    inputTokens: um.promptTokenCount ?? null,
+    outputTokens: um.candidatesTokenCount ?? null,
+    cacheReadTokens: um.cachedContentTokenCount ?? null,
+    cacheWriteTokens: null,
+  };
+}
+
+const gemini = {
+  name: "gemini",
+  async chat(messages, { tools = [], model, onDelta, maxTokens = ctx.numPredict, onBeforeContextTrim, mustKeep = [], summary = null, signal } = {}) {
+    if (!config.llm.geminiKey) throw new QuasError(CODES.NEED_AUTH, "GEMINI_API_KEY is not set", { provider: "gemini" });
+    const orderedTools = sortToolsForStablePrefix(tools);
+    const { fitted, dropped } = await fitWithTrimHook(messages, { tools: orderedTools, maxTokens, onBeforeContextTrim, mustKeep, summary });
+    const { systemInstruction, contents } = toGeminiContents(fitted);
+    const modelName = model || config.llm.geminiModel;
+    const url = `${config.llm.geminiBaseUrl}/models/${modelName}:generateContent`;
+    const body = { contents, generationConfig: { maxOutputTokens: maxTokens, temperature: 0.4 } };
+    if (systemInstruction) body.systemInstruction = { parts: [{ text: systemInstruction }] };
+    if (orderedTools.length) {
+      body.tools = { functionDeclarations: orderedTools.map((t) => ({
+        name: t.function.name,
+        description: t.function.description,
+        parameters: t.function.parameters || {},
+      })) };
+    }
+    const headers = { "x-goog-api-key": config.llm.geminiKey, "content-type": "application/json" };
+    if (!onDelta) {
+      const out = await postJson(url, body, headers, undefined, signal);
+      const cand = out.candidates?.[0]?.content || { parts: [] };
+      let text = "";
+      const calls = [];
+      for (const part of cand.parts || []) {
+        if (part.text) text += part.text;
+        else if (part.functionCall) calls.push(toCall(`call_${Date.now()}_${calls.length}`, part.functionCall.name, part.functionCall.args));
+      }
+      return { dropped, content: text, toolCalls: calls, provider: "gemini", usage: geminiUsage(out), raw: out };
+    }
+    const streamUrl = `${config.llm.geminiBaseUrl}/models/${modelName}:streamGenerateContent?alt=sse`;
+    const { res, done } = await postStream(streamUrl, body, headers, signal);
+    let content = "";
+    let usage = null;
+    const partial = new Map();
+    try {
+      await streamLines(res, (chunk) => {
+        const cand = chunk.candidates?.[0];
+        if (!cand?.content) return;
+        for (const part of cand.content.parts || []) {
+          if (part.text) { content += part.text; onDelta(part.text); }
+          else if (part.functionCall) {
+            const idx = [...partial.values()].length;
+            partial.set(idx, { name: part.functionCall.name, args: JSON.stringify(part.functionCall.args || {}) });
+          }
+        }
+        if (chunk.usageMetadata) usage = geminiUsage(chunk);
+      }, true);
+    } finally { done(); }
+    const toolCalls = [...partial.entries()]
+      .map(([i, e]) => toCall(`call_${Date.now()}_${i}`, e.name, e.args))
+      .filter((c) => c.name);
+    return { content, toolCalls, provider: "gemini", dropped, usage };
+  },
+  async probe() {
+    if (!config.llm.geminiKey) throw new QuasError(CODES.NEED_AUTH, "no GEMINI_API_KEY configured", { provider: "gemini" });
+    return { ok: true, models: [config.llm.geminiModel], url: config.llm.geminiBaseUrl };
+  },
+};
+
 /* ─────────────────────────────── mock brain ────────────────────────────── */
 
 const mock = {
@@ -837,7 +1029,7 @@ function toCall(id, name, rawArgs) {
 }
 
 const cliProvider = createCliProvider({ preset: config.llm.cliPreset });
-const PROVIDERS = { ollama, openai, mock, cli: cliProvider };
+const PROVIDERS = { ollama, openai, anthropic, gemini, mock, cli: cliProvider };
 
 let probeCache = null;
 let runtimeModel = null;
@@ -929,8 +1121,8 @@ export const brain = {
 
   // A runtime `/model openai/...` is an explicit choice to use the configured
   get cloudSelected() {
-    if (runtimeModel) return runtimeModel.provider === "openai";
-    return config.llm.provider === "openai" && !config.llm.presetLocal;
+    if (runtimeModel) return ["openai", "anthropic", "gemini"].includes(runtimeModel.provider);
+    return ["openai", "anthropic", "gemini"].includes(config.llm.provider) && !config.llm.presetLocal;
   },
 
   get provider() { return PROVIDERS[this.active.provider]; },
@@ -979,10 +1171,12 @@ export const brain = {
     if (!selection || typeof selection !== "object" || Array.isArray(selection)) throw modelError("Expected { provider, model }.");
     if (Object.keys(selection).some((key) => !["provider", "model"].includes(key))) throw modelError("Only provider and model can be changed at runtime.");
     const { provider, model } = selection;
-    if (typeof provider !== "string" || !Object.hasOwn(PROVIDERS, provider)) throw modelError("Provider must be ollama, openai, cli or mock.");
+    if (typeof provider !== "string" || !Object.hasOwn(PROVIDERS, provider)) throw modelError("Provider must be ollama, openai, anthropic, gemini, cli or mock.");
     if (typeof model !== "string" || model.length > 200 || !MODEL_NAME.test(model)) throw modelError("Model must use letters, digits, dots, underscores, colons, slashes, @, + or - (max 200 characters).");
     const selected = provider === "ollama" ? await installedOllamaModel(model) : model;
     if (provider === "openai" && !config.llm.openaiKey) throw modelError("OPENAI_API_KEY is not configured; configure the endpoint and key before selecting openai.");
+    if (provider === "anthropic" && !config.llm.anthropicKey) throw modelError("ANTHROPIC_API_KEY is not configured; configure the key before selecting anthropic.");
+    if (provider === "gemini" && !config.llm.geminiKey) throw modelError("GEMINI_API_KEY is not configured; configure the key before selecting gemini.");
     if (provider === "mock" && model !== "mock") throw modelError("The mock provider only supports model 'mock'.");
     if (provider === "cli" && !(config.llm.cliPreset && model === config.llm.cliPreset.id)) throw modelError("The cli provider only supports the configured subscription-CLI preset (LLM_PROVIDER).");
     // No URL, credential or .env mutation is accepted through this interface.
