@@ -46,6 +46,8 @@
 
 ## Windows desktop app
 
+[Verify the installer or portable ZIP](docs/INSTALL-VERIFY.md) before opening it.
+
 The primary experience is the native Windows assistant: a small cosmic pill sits at the top-center of your screen, waiting. Click it (or press **Ctrl+Alt+P**) to open the native chat, press **Talk** or say "Hey Quasnooze" to speak — no browser or terminal needed for ordinary use.
 
 Release builds attach `Quasnooze-Setup-<version>-win-x64.exe` (unsigned engineering preview) to GitHub Releases when a release is cut. Until the next release, or if you prefer building from source:
