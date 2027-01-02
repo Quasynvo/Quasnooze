@@ -8,7 +8,6 @@
  * Pipeline: BM25 + dense embed → Reciprocal Rank Fusion (k=60) → cross-encoder
  * rerank. Falls back to BM25-only when no Ollama model is installed.
  */
-import { approxTokens } from "./budget.js";
 
 export const RRF_K = 60;
 export const CANDIDATE_POOL = 50;
