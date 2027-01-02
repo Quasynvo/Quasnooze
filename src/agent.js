@@ -1162,8 +1162,11 @@ async function runAgentTurn({
   let rounds = 0;
   let tokens = 0;
   // Turn-level token usage from the answering provider: input/output split
+  // and cache-hit counters where the provider reports them. Aggregated over
+  // every model call in the turn (main loop, repairs, receipt corrections).
   let usageTotals = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
   // Parallel tool execution telemetry: did any round batch read-only calls,
+  // how many batches, how many calls ran concurrently.
   let parallelToolsUsed = false;
   let parallelBatches = 0;
   let parallelCalls = 0;
@@ -1307,6 +1310,14 @@ async function runAgentTurn({
       }
     } else {
       // Conversation summarization (finding #3): when the session history is
+      // long enough that trimming will drop a meaningful number of messages,
+      // generate a concise summary of the oldest messages and pass it to
+      // brain.chat. The summary replaces the plain "omitted" marker in the
+      // fitted context, giving the model context about what was discussed
+      // instead of just saying it was dropped. Compaction rewrites the
+      // prompt prefix and kills the provider's cache, so it is adaptive:
+      // it fires only when shouldSummarize() returns true (message-count
+      // floor + token threshold), not every turn.
       let turnSummary = null;
       if (shouldSummarize(session?.messages || [])) {
         const allMsgs = (session?.messages || []).filter((m) => m.role === "user" || m.role === "assistant");
@@ -1808,6 +1819,8 @@ async function runAgentTurn({
         actionPreparation,
         trackerWriteApproval,
         // A batch may only ever contain calls that cannot change state, need
+        // no human, and are not part of a macro chain. READ_ONLY_TOOL_NAMES
+        // is the fail-closed allowlist the router already maintains.
         parallelEligible:
           config.parallelTools && !call.macro && !mustAsk && READ_ONLY_TOOL_NAMES.has(tool.name),
       });
@@ -1894,6 +1907,8 @@ async function runAgentTurn({
           traceCall(call, sanitizeTraceEntry(traceEntry));
           noteRefusal(tool?.name || call.name, call.arguments || {}, reason);
           // A clarification asks a question instead of refusing to run:
+          // the trace records the non-run, but no tool_done event fires
+          // because nothing was attempted — only the clarification event.
           if (reason !== "clarification") {
             onEvent({
               type: "tool_done",
@@ -2038,6 +2053,7 @@ async function runAgentTurn({
           name: tool.name,
           ok: effectiveOk,
           // The panel shows "3 of 12" beside the step, straight from the tool's
+          // record: the reader does not have to infer progress from a sentence.
           ...(outcomeReceipt?.kind === "batch"
             ? { progress: { applied: outcomeReceipt.applied, requested: outcomeReceipt.requested, failed: outcomeReceipt.failed } }
             : {}),
@@ -2062,6 +2078,8 @@ async function runAgentTurn({
         }
 
         // A contradicted action is not allowed to be described as done: the
+        // note travels with the tool output, so the next model turn cannot
+        // miss it.
         const proof = verification?.status === VERIFY_CONTRADICTED
           ? `\n\n[verification: contradicted — ${verification.detail}. Do not describe this action as done; state what is actually true and what you will try instead.]`
           : "";
@@ -2071,6 +2089,8 @@ async function runAgentTurn({
         messages.push({ role: "tool", name: call.name, toolCallId: call.id, content: modelContent + poisonProof + proof });
 
         // A macro is a closed chain: a failing step stops the remaining
+        // steps. Read-only results that already returned stay in the
+        // transcript — they ran — but the plan ends here.
         if (call.macro && !result.ok) {
           stopMacro(call, `${tool.name} failed`);
         }
@@ -2081,6 +2101,8 @@ async function runAgentTurn({
           stopMacro(call, `${tool.name} was contradicted by read-back`);
         }
         // Two tool outputs carrying skill-shaped authority in one turn is a
+        // sustained attempt to steer the model through data (issue #151). The
+        // plan stops at the second, with the file named; nothing is obeyed.
         if (poisonedStop) {
           stopMacro(call, "tool output contained permission-shaped instructions");
         }
@@ -2339,8 +2361,12 @@ async function runAgentTurn({
     argumentRepairs,
     tools: storedTrace.length,
     // Real provider-reported token counters for the turn: input/output split
+    // plus cache-read/write where the provider exposes them. These are the
+    // numbers cost and cache-hit benchmarks measure against.
     usage: { ...usageTotals },
     // Parallel tool execution telemetry: how many read-only calls ran
+    // concurrently and in how many batches. 0 when the feature is off or no
+    // round had a batchable call set.
     parallelTools: {
       enabled: config.parallelTools,
       used: parallelToolsUsed,
@@ -2362,6 +2388,8 @@ async function runAgentTurn({
     sessionId,
     guard: guard.flags,
     // Provider-reported token usage for this whole turn (input/output plus
+    // cache-read/write counters where reported). Cheap to carry and the
+    // eval harness measures cost against it.
     usage: { ...usageTotals },
     ...(parallelToolsUsed || parallelBatches || parallelCalls
       ? {

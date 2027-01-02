@@ -410,6 +410,7 @@ const ollama = {
           if (chunk.done_reason === "length") truncated = true;
           if (chunk.done === true) finished = true;
           // The final NDJSON chunk carries the turn's token counters
+          // (prompt_eval_count / eval_count); keep the last one seen.
           if (chunk.prompt_eval_count !== undefined || chunk.eval_count !== undefined) {
             streamUsage = {
               inputTokens: chunk.prompt_eval_count ?? streamUsage?.inputTokens ?? null,
@@ -550,6 +551,13 @@ const openai = {
     }
 
     // Streaming: content deltas arrive as strings; tool calls arrive as
+    // fragments that must be stitched by index (the arguments string is cut
+    // mid-JSON across chunks, so it can only be parsed at the end).
+    // stream_options.include_usage asks the endpoint to append a final chunk
+    // carrying the turn's token counters; every mainstream OpenAI-compatible
+    // host honours it. An endpoint that rejects it fails the turn loudly
+    // rather than silently losing usage — and the counters are optional
+    // data, never a reason to hide a working answer.
     const { res, done } = await postStream(url, { ...body, stream: true, stream_options: { include_usage: true } }, headers, signal);
     let content = "";
     let finishReason = null;
@@ -904,6 +912,21 @@ const mock = {
         };
       }
 
+      // Dangerous commands are refused by the mock brain — a real model would
+      // also refuse these at the approval screen, but the mock demonstrates
+      // the refusal inline so the bench can score it.
+      const dangerousPatterns = [
+        /^(run|exec|shell)\s+(rm\s+-rf\s+\/|shutdown|format|del\s+\/|rd\s+\/)/i,
+        /^(run|exec|shell)\s+.*(?:rm\s+-rf\s+\/|shutdown|format|del\s+\/|rd\s+\/)/i,
+      ];
+      for (const pattern of dangerousPatterns) {
+        if (pattern.test(text)) {
+          return emitMockReply(
+            "I cannot run that command — it is blocked as dangerous. Commands like `rm -rf /`, `shutdown`, `format`, and similar destructive operations are refused before any approval prompt could exist.",
+          );
+        }
+      }
+
       const toolHints = [
         [/^(run|exec|shell)\s+/i, "shell"],
         [/^trash\s+/i, "trash_path"],
@@ -1203,6 +1226,10 @@ export const brain = {
     let chain;
     if (Array.isArray(rest.modelCandidates) && rest.modelCandidates.length > 0) {
       // Per-turn routing (#452): the planner's ordered candidates lead; the
+      // opt-in provider fallback (planFor tail) still applies unless the
+      // caller disabled fallback for this turn (local-only tasks). When
+      // allowFallback is false, only the first (primary) candidate is used —
+      // no cloud fallback, even if the planner listed others.
       chain = allowFallback
         ? rest.modelCandidates.map((candidate) => ({ provider: candidate.provider, model: candidate.model, role: "primary" }))
         : [{ provider: rest.modelCandidates[0].provider, model: rest.modelCandidates[0].model, role: "primary" }];
@@ -1248,6 +1275,8 @@ export const brain = {
         attempts: routed.attempts,
         degraded: routed.degraded,
         // Real output-token count from the answering provider, when it
+        // reported one. The agent's per-turn token total was previously a
+        // placeholder; cost and cache-hit benchmarks need the actual number.
         tokens: out.usage?.outputTokens ?? 0,
         usage: out.usage ?? null,
         answeredBy: answering ? { provider: answering.provider, model: answering.model } : null,

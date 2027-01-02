@@ -2544,9 +2544,37 @@ export const TOOLS = [
         const { hits, backend, fallback } = await searchWeb(query, { backend: config.searchBackend, apiKey: config.tavilyKey || config.braveKey || config.exaKey, searxngUrl: config.searxngUrl, limit: 6 });
         if (!hits.length) return { ok: false, output: "No results (or the network is unavailable)." };
         const results = [];
-        for (const hit of hits) {
-          const id = addSource(ctx.sources, { kind: "web", title: hit.title, ref: hit.url, snippet: hit.snippet });
-          results.push(`${id ? `[${id}]` : `${results.length + 1}.`} ${hit.title}\n   ${hit.url}\n   ${hit.snippet}`);
+        const re = /<a[^>]+class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?class="result__snippet"[^>]*>([\s\S]*?)<\/a>/g;
+        let m;
+        while ((m = re.exec(html)) && results.length < 6) {
+          // Search results are HTML. This text is heading for a model, not a
+          const decode = (s) => {
+            let out = s;
+            for (let pass = 0; pass < 5; pass++) {
+              const next = out.replace(/<[^>]*>/g, "");
+              if (next === out) break;
+              out = next;
+            }
+            if (/[<>]/.test(out)) out = out.replace(/[<>]/g, "");
+            return out
+              .replace(/&quot;/g, '"')
+              .replace(/&#0*39;/g, "'")
+              .replace(/&#0*27;/g, "'")
+              .replace(/&nbsp;/g, " ")
+              .replace(/&amp;/g, "&") // last: "&amp;lt;" ends as "&lt;", not "<"
+              .trim();
+          };
+          const rawUrl = m[1];
+          // decodeURIComponent throws on a malformed escape ("%zz"), and one
+          const clean = rawUrl.includes("uddg=")
+            ? safeDecode(rawUrl.split("uddg=")[1].split("&")[0])
+            : rawUrl;
+          // The number in the output is the id the model must cite. Registering
+          const title = decode(m[2]);
+          const snippet = decode(m[3]).slice(0, 220);
+          const id = addSource(ctx.sources, { kind: "web", title, ref: clean, snippet });
+          const label = id ? `[${id}]` : `${results.length + 1}.`;
+          results.push(`${label} ${title}\n   ${clean}\n   ${snippet}`);
         }
         const raw = results.join("\n\n");
         const prov = createProvenance({ origin: "web", trust: "untrusted", sourceId: "search_web", text: raw });

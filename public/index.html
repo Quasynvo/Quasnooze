@@ -2752,7 +2752,18 @@ async function loadMemory() {
       el.dataset.factId = String(f.id || "");
       const span = document.createElement("span");
       span.textContent = String(f.text || "");
-      span.style.flex = "1";
+      const meta = document.createElement("div");
+      meta.style.cssText = "color:var(--faint);font-size:.72rem;margin-top:2px";
+      const srcVal = typeof f.source === "string" ? f.source.trim() : "";
+      const metaParts = [srcVal ? t("memory.source", { source: srcVal }) : t("memory.sourceNotRecorded")];
+      const parsedAt = f.at ? new Date(f.at) : null;
+      if (parsedAt && !Number.isNaN(parsedAt.getTime())) {
+        metaParts.push(t("memory.saved", { date: parsedAt.toLocaleString() }));
+      }
+      meta.textContent = metaParts.join(" · ");
+      const body = document.createElement("div");
+      body.style.cssText = "flex:1;min-width:0";
+      body.append(span, meta);
       const editBtn = document.createElement("button");
       editBtn.type = "button";
       editBtn.title = t("memory.editTitle");
@@ -2791,7 +2802,7 @@ async function loadMemory() {
         if (!r.ok) showDrawerError((await r.json().catch(() => ({}))).error || t("memory.forgetFailed"));
         loadMemory();
       };
-      el.append(span, editBtn, btn);
+      el.append(body, editBtn, btn);
       box.appendChild(el);
     }
   } catch {}

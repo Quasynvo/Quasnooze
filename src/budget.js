@@ -104,6 +104,7 @@ export function shouldSummarize(sessionMessages, { numCtx = ctx.numCtx } = {}) {
   const count = Array.isArray(sessionMessages) ? sessionMessages.filter((m) => m.role === "user" || m.role === "assistant").length : 0;
   if (count < 12) return false;
   // Estimate: if the history alone exceeds 40% of the context window, the
+  // dropped portion is large enough to summarize rather than just omit.
   const estimatedTokens = sessionMessages.reduce((n, m) => n + approxTokens(m?.content) + 8, 0);
   return estimatedTokens > numCtx * 0.4;
 }
@@ -228,6 +229,9 @@ export function fit(messages, { tools = [], numCtx = ctx.numCtx, numPredict = ct
       announced = true;
       if (summarized) {
         // A model-generated summary of the dropped messages replaces the
+        // plain omission marker. Provenance-tagged so the model knows this
+        // is derived data, not a verbatim transcript — consistent with the
+        // honesty discipline.
         out.push({
           role: "user",
           content: `[Summary of earlier conversation — generated, not verbatim]\n${summary}`,
