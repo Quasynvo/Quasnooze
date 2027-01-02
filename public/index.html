@@ -1658,7 +1658,6 @@ window.speechSynthesis?.addEventListener?.("voiceschanged", () => speechOut.refr
 let fullDuplexSession = null, fullDuplexAudioSession = null;
 async function armFullDuplex(as) {
   if (!fullDuplexSession) {
-    if (as == null) return;
     const { createFullDuplexSession } = await import("/audio-fullduplex.js");
     fullDuplexAudioSession = as;
     fullDuplexSession = createFullDuplexSession(as);
