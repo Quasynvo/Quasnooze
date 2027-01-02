@@ -102,7 +102,6 @@ test("meter stops on destroy and does not leak listeners", () => {
   const label = fakeEl();
   const session = fakeSession([0.5]);
   let visibilityListeners = 0;
-  const origAdd = globalThis.document?.addEventListener?.bind(globalThis.document);
   // Track visibilitychange listeners by intercepting addEventListener
   const listeners = new Map();
   globalThis.document = {
