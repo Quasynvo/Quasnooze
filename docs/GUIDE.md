@@ -51,7 +51,7 @@ extra account. Browser speech recognition is supplied by the browser, though —
 table below before assuming it is on-device.
 
 - **Dictation** — tap the mic, speak, send. Language is a dropdown: `EN·IN`, `EN·US`, `தமிழ்`, `हिन्दी`.
-  (If you speak Tamil or Hindi, this is the single biggest usability upgrade — it was added for exactly that reason.)
+  (If you speak Tamil or Hindi, this is the single biggest usability upgrade — it was added for exactly that reason; see [no-model Tamil and Hindi commands](VOICE.md#what-you-can-say-without-a-model).)
   Browser speech recognition may send microphone audio to the browser vendor, depending on the
   browser and OS. The Windows voice host uses local System.Speech recognition instead.
 - **Hold-to-talk dictation (Windows desktop)** — hold **Right Alt** anywhere (changeable in the
