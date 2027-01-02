@@ -169,6 +169,15 @@ test("site-data carries the PR-author manifest for the Community page", () => {
   assert.equal(data.community.prAuthors.totalPrs, manifest.totalPrs);
 });
 
+test("contributor generator and browser helper target the current repository", async () => {
+  const { CONTRIBUTOR_REPO, CONTRIBUTOR_API } = await import("../site/contributor-data.js");
+  assert.equal(CONTRIBUTOR_REPO, "RANJITHROSAN17/Quasnooze");
+  assert.equal(CONTRIBUTOR_API, "https://api.github.com/repos/RANJITHROSAN17/Quasnooze");
+  assert.ok(read("scripts/contributors.js").includes('const REPO = "RANJITHROSAN17/Quasnooze";'));
+  const manifest = JSON.parse(read("site/data/contributors.json"));
+  assert.equal(manifest.repo, CONTRIBUTOR_REPO);
+});
+
 test("contributors refresh workflow is scheduled, SHA-pinned and read-only at the top level", () => {
   const path = join(root, ".github/workflows/contributors-refresh.yml");
   assert.ok(existsSync(path));
@@ -181,6 +190,10 @@ test("contributors refresh workflow is scheduled, SHA-pinned and read-only at th
   assert.match(yml, /pr merge .*--auto/);
   assert.match(yml, /scripts\/contributors\.js|npm run contributors/);
   assert.match(yml, /render_contributors\.py/);
+  // Unique branch per run avoids date-name push collisions; fork PRs have a
+  // read-only token so they must not attempt to push a refresh branch.
+  assert.match(yml, /contributors\/refresh-\$\{GITHUB_RUN_ID\}/);
+  assert.match(yml, /github\.event\.pull_request\.head\.repo\.full_name == github\.repository/);
   const { errors } = checkWorkflows(root);
   assert.deepEqual(errors, []);
 });
