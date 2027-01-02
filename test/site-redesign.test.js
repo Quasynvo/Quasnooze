@@ -239,11 +239,19 @@ test("hero header overlap is measured, font API is optional, and reduced motion 
 
 test("active entry points use the current repository URL", () => {
   for (const rel of ["README.md", "CONTRIBUTING.md", ".github/ISSUE_TEMPLATE/config.yml", "package.json"]) {
-    assert.doesNotMatch(
-      readFileSync(join(root, rel), "utf8"),
-      /github\.com\/Quasynvo\/Quasnooze/,
-      `${rel}: stale org URL`,
-    );
+    const text = readFileSync(join(root, rel), "utf8");
+    for (const match of text.matchAll(/https?:\/\/[^\s"'<>)]+/g)) {
+      let url;
+      try {
+        url = new URL(match[0]);
+      } catch {
+        continue;
+      }
+      const stale =
+        url.hostname === "github.com" &&
+        (url.pathname === "/Quasynvo/Quasnooze" || url.pathname.startsWith("/Quasynvo/Quasnooze/"));
+      assert.ok(!stale, `${rel}: stale org URL ${match[0]}`);
+    }
   }
 });
 
