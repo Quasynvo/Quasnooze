@@ -147,7 +147,7 @@ export const config = Object.freeze({
     ollamaThink: bool(env.OLLAMA_THINK, false),
     openaiBaseUrl: resolved.transport === "openai" ? resolved.baseUrl : (env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/$/, ""),
     openaiKey: resolved.transport === "openai" ? resolved.key : (env.OPENAI_API_KEY || ""),
-    openaiModel: resolved.transport === "openai" ? resolved.model : (env.OPENAI_MODEL || "gpt-4o-mini"),
+    openaiModel: resolved.transport === "openai" ? resolved.model : (env.OPENAI_MODEL || "gpt-4.1-mini"),
     // Which provider a turn may fall back to when the selected one fails. Empty by default:
     // failing over from a local model to a cloud endpoint would send the conversation off the
     // machine to keep a turn alive, and that is the user's decision, not a default. Set it to
@@ -171,6 +171,12 @@ export const config = Object.freeze({
   disableGuard: /^(0|false|off|no)$/i.test(env.PINCH_GUARD || ""),
   // Set PINCH_FAST_PATH=off to send deterministic turns through the model again.
   fastPath: !/^(0|false|off|no)$/i.test(env.PINCH_FAST_PATH || ""),
+  // Parallel tool execution: within one model round, independent read-only
+  // tool calls run concurrently instead of one after another. Bounded to the
+  // fail-closed READ_ONLY_TOOL_NAMES allowlist, so nothing that mutates,
+  // needs approval, or belongs to a macro ever joins a batch. Set
+  // QUASNOOZE_PARALLEL_TOOLS=off to restore strictly sequential execution.
+  parallelTools: !/^(0|false|off|no)$/i.test(env.QUASNOOZE_PARALLEL_TOOLS || env.PINCH_PARALLEL_TOOLS || ""),
   // Issue #179: speculative voice prefill is an optimization, never a required
   // path. Off restores the ordinary final-transcript turn with no preview HTTP
   // request or provider call on the server.

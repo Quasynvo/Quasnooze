@@ -235,6 +235,40 @@ async function fitWithTrimHook(
   return { fitted, dropped, compacted };
 }
 
+/**
+ * Provider-neutral token usage for one model call.
+ *
+ * Every transport reports what its API actually returned; nothing is guessed.
+ * Ollama's /api/chat answers with prompt_eval_count / eval_count (its KV
+ * cache is implicit, so no cache-hit counter exists). OpenAI-compatible
+ * endpoints answer with usage.prompt_tokens / completion_tokens and, where
+ * the provider reports it, prompt_tokens_details.cached_tokens. A field the
+ * provider did not send stays null — an invented token count is worse than
+ * none, because cost and cache-hit benchmarks budget against it.
+ */
+export function ollamaUsage(out = {}) {
+  const input = out.prompt_eval_count;
+  const output = out.eval_count;
+  if (input === undefined && output === undefined) return null;
+  return {
+    inputTokens: input ?? null,
+    outputTokens: output ?? null,
+    cacheReadTokens: null,
+    cacheWriteTokens: null,
+  };
+}
+
+export function openaiUsage(usage = {}) {
+  if (!usage || (usage.prompt_tokens === undefined && usage.completion_tokens === undefined)) return null;
+  const details = usage.prompt_tokens_details || {};
+  return {
+    inputTokens: usage.prompt_tokens ?? null,
+    outputTokens: usage.completion_tokens ?? null,
+    cacheReadTokens: details.cached_tokens ?? null,
+    cacheWriteTokens: details.cache_creation_tokens ?? null,
+  };
+}
+
 const ollama = {
   name: "ollama",
 
@@ -332,6 +366,7 @@ const ollama = {
           toolCalls: calls,
           provider: "ollama",
           appliedBudget,
+          usage: ollamaUsage(out),
           ...(out.done_reason === "length" ? { truncated: true } : {}),
           raw: out,
         };
@@ -342,12 +377,23 @@ const ollama = {
       let content = "";
       let finished = false;
       let truncated = false;
+      let streamUsage = null;
       const calls = [];
       try {
         await streamLines(res, (chunk) => {
           if (chunk.error) throw new Error(String(chunk.error));
           if (chunk.done_reason === "length") truncated = true;
           if (chunk.done === true) finished = true;
+          // The final NDJSON chunk carries the turn's token counters
+          // (prompt_eval_count / eval_count); keep the last one seen.
+          if (chunk.prompt_eval_count !== undefined || chunk.eval_count !== undefined) {
+            streamUsage = {
+              inputTokens: chunk.prompt_eval_count ?? streamUsage?.inputTokens ?? null,
+              outputTokens: chunk.eval_count ?? streamUsage?.outputTokens ?? null,
+              cacheReadTokens: null,
+              cacheWriteTokens: null,
+            };
+          }
           const piece = chunk.message?.content;
           if (piece) {
             content += piece;
@@ -377,7 +423,7 @@ const ollama = {
         }
         content += "\n\n_(the model hit its output limit — the reply was cut short)_";
       }
-      return { content, toolCalls: calls, provider: "ollama", dropped, appliedBudget, ...(truncated ? { truncated: true } : {}) };
+      return { content, toolCalls: calls, provider: "ollama", dropped, appliedBudget, usage: streamUsage, ...(truncated ? { truncated: true } : {}) };
     } finally {
       release();
     }
@@ -482,6 +528,7 @@ const openai = {
         toolCalls: (message.tool_calls || []).map((call) =>
           toCall(call.id || `call_${Date.now()}`, call.function?.name, call.function?.arguments)),
         provider: "openai",
+        usage: openaiUsage(out.usage),
         raw: out,
       };
     }
@@ -489,13 +536,20 @@ const openai = {
     // Streaming: content deltas arrive as strings; tool calls arrive as
     // fragments that must be stitched by index (the arguments string is cut
     // mid-JSON across chunks, so it can only be parsed at the end).
-    const { res, done } = await postStream(url, { ...body, stream: true }, headers, signal);
+    // stream_options.include_usage asks the endpoint to append a final chunk
+    // carrying the turn's token counters; every mainstream OpenAI-compatible
+    // host honours it. An endpoint that rejects it fails the turn loudly
+    // rather than silently losing usage — and the counters are optional
+    // data, never a reason to hide a working answer.
+    const { res, done } = await postStream(url, { ...body, stream: true, stream_options: { include_usage: true } }, headers, signal);
     let content = "";
     let finishReason = null;
+    let streamUsage = null;
     const partial = new Map();
     try {
       await streamLines(res, (chunk) => {
         if (chunk.error) throw new Error(String(chunk.error.message || chunk.error));
+        if (chunk.usage) streamUsage = openaiUsage(chunk.usage);
         const choice = chunk.choices?.[0];
         if (!choice) return;
         if (choice.finish_reason) finishReason = choice.finish_reason;
@@ -530,7 +584,7 @@ const openai = {
     } else if (!finishReason && content.trim()) {
       throw new Error("the model stream ended before it finished — the reply was cut off");
     }
-    return { content, toolCalls, provider: "openai", dropped };
+    return { content, toolCalls, provider: "openai", dropped, usage: streamUsage };
   },
 
   async probe() {
@@ -954,8 +1008,12 @@ export const brain = {
     if (Array.isArray(rest.modelCandidates) && rest.modelCandidates.length > 0) {
       // Per-turn routing (#452): the planner's ordered candidates lead; the
       // opt-in provider fallback (planFor tail) still applies unless the
-      // caller disabled fallback for this turn (local-only tasks).
-      chain = rest.modelCandidates.map((candidate) => ({ provider: candidate.provider, model: candidate.model, role: "primary" }));
+      // caller disabled fallback for this turn (local-only tasks). When
+      // allowFallback is false, only the first (primary) candidate is used —
+      // no cloud fallback, even if the planner listed others.
+      chain = allowFallback
+        ? rest.modelCandidates.map((candidate) => ({ provider: candidate.provider, model: candidate.model, role: "primary" }))
+        : [{ provider: rest.modelCandidates[0].provider, model: rest.modelCandidates[0].model, role: "primary" }];
       if (allowFallback) chain.push(...this.plan(selected).slice(1));
       const seen = new Set();
       chain = chain.filter((candidate) => {
@@ -984,7 +1042,7 @@ export const brain = {
       const out = routed.result;
       const cleaned = stream ? stream.finish(out.content) : assistantText(out.content);
       lastRoute = { ok: true, provider: routed.provider, plan: names, attempts: routed.attempts, degraded: routed.degraded, at: Date.now() };
-      const answering = chain[Math.max(0, routed.attempts.length - 1)] || null;
+      const answering = chain[routed.index ?? Math.max(0, routed.attempts.length - 1)] || null;
       let routeNotice = null;
       if (routed.degraded && answering && chain[0]) {
         const firstFailure = routed.attempts.find((attempt) => !attempt.ok);
@@ -997,6 +1055,11 @@ export const brain = {
         provider: routed.provider,
         attempts: routed.attempts,
         degraded: routed.degraded,
+        // Real output-token count from the answering provider, when it
+        // reported one. The agent's per-turn token total was previously a
+        // placeholder; cost and cache-hit benchmarks need the actual number.
+        tokens: out.usage?.outputTokens ?? 0,
+        usage: out.usage ?? null,
         answeredBy: answering ? { provider: answering.provider, model: answering.model } : null,
         routeNotice,
       };
